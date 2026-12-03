@@ -170,6 +170,7 @@ int main(){
  {
   const auto* clsa100=platform::findPlatformProfile("CLSA0100");
   const auto* clsa101=platform::findPlatformProfile("CLSA0101");
+  assert(clsa100&&!platform::permitsHardwareInitialization(*clsa100,0x17aa386fU));
   assert(clsa100&&!platform::permitsHardwareInitialization(*clsa100,0x17aa3877U));
   assert(clsa101&&!platform::permitsHardwareInitialization(*clsa101,0x17aa3847U));
  }
@@ -182,6 +183,7 @@ int main(){
   {"ASUS ROG Strix G17 G713P speaker 0",0x1043,0x1d1f,0,0,core::BusTransportType::I2C},
   {"ASUS ROG Strix G17 G713P speaker 1",0x1043,0x1d1f,1,0,core::BusTransportType::I2C},
   {"ASUS ROG Flow X13 GV302 / issue #26",0x1043,0x1533,0,0,core::BusTransportType::I2C},
+  {"Lenovo Legion 7 16IAX7 / issue #28",0x17aa,0x386f,UINT32_MAX,0,core::BusTransportType::I2C},
   {"Lenovo Legion Slim 7 Gen 7 / issue #21",0x17aa,0x3877,UINT32_MAX,0,core::BusTransportType::I2C},
   {"Alienware x17 R2 speaker 0 / issue #12",0x1028,0x0b28,0,0,core::BusTransportType::SPI},
   {"Alienware x17 R2 speaker 1 / issue #12",0x1028,0x0b28,1,0,core::BusTransportType::SPI}};
@@ -208,8 +210,8 @@ int main(){
    assert(binding.channelIndex==(physical?1-board.leftFirst:board.leftFirst)&&binding.speakerId==board.speaker);
    l41::DeviceConfiguration config;
    assert(l41::decodeDeviceConfiguration(binding.driverConfiguration,binding.driverConfigurationSize,binding.driverConfigurationKind,config));
-   assert(config.power.switched() == (board.device == 0x1683 || board.device == 0x3877));
-   if (board.device == 0x3877) {
+   assert(config.power.switched() == (board.device == 0x1683 || board.device == 0x386f || board.device == 0x3877));
+   if (board.device == 0x386f || board.device == 0x3877) {
     assert(config.power.topology == l41::BoostTopology::ExternalWithSwitch);
     assert(config.gpio1Function == 1);
     GPIO testGpio;

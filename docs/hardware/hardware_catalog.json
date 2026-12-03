@@ -8,8 +8,8 @@
   },
   "summary": {
     "total": 317,
-    "level_3_production_supported": 14,
-    "level_2_technically_supportable": 48,
+    "level_3_production_supported": 15,
+    "level_2_technically_supportable": 47,
     "level_1_recognized_candidate": 255,
     "cs35l41": 242,
     "cs35l56": 75,
@@ -5092,14 +5092,14 @@
       "subsystem": "17AA:386F",
       "subsystem_hex": "0x17AA386F",
       "oem": "Lenovo",
-      "model": "Legion Pro 7i 16IAX7",
+      "model": "Lenovo Legion 7 16IAX7 (2022)",
       "family": "CS35L41",
-      "level": 2,
+      "level": 3,
       "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "NONE",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -5109,7 +5109,8 @@
         "cirrus/cs35l41-dsp1-spk-prot-17aa386f-l0.bin",
         "cirrus/cs35l41-dsp1-spk-prot-17aa386f-r0.bin",
         "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
-      ]
+      ],
+      "level_name": "PRODUCTION_SUPPORTED"
     },
     {
       "subsystem": "17AA:3874",

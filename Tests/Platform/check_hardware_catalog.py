@@ -25,6 +25,7 @@ PRODUCTION_SUBSYSTEMS = {
     0x10431D1F,
     0x17AA382B,
     0x17AA3847,
+    0x17AA386F,
     0x17AA3877,
     0x17AA38F9,
     0x17AA391E,
@@ -81,7 +82,7 @@ def verify_catalog_sync_and_json():
 def verify_onboarding_tool():
     tool = str(ROOT / "Tools/Hardware/onboard_board.py")
     out = subprocess.check_output([sys.executable, tool, "--list-ready"], cwd=ROOT, text=True)
-    assert "Technically supportable (Level 2) boards: 48" in out
+    assert "Technically supportable (Level 2) boards: 47" in out
     assert "103C:8A28" in out and "17AA:390B" in out
 
     insp = subprocess.check_output(
@@ -177,10 +178,10 @@ int main(){
  assert(lookupCandidate(0x17AA385CU) && lookupCandidate(0x17AA385CU)->subsystem == 0x17AA3877U);
  assert(lookupCandidate(0x17AA3D3BU) && lookupCandidate(0x17AA3D3BU)->subsystem == 0x17AA38F9U);
 
- // 2. All 14 production boards must be ProductionSupported with "NONE".
+ // 2. All 15 production boards must be ProductionSupported with "NONE".
  const uint32_t l3Ids[]={
   0x10280B28U,0x103C89C6U,0x103C8A31U,0x10431533U,0x10431683U,0x10431B13U,0x10431C63U,
-  0x10431C9FU,0x10431D1FU,0x17AA382BU,0x17AA3847U,0x17AA3877U,0x17AA38F9U,0x17AA391EU
+  0x10431C9FU,0x10431D1FU,0x17AA382BU,0x17AA3847U,0x17AA386FU,0x17AA3877U,0x17AA38F9U,0x17AA391EU
  };
  size_t l3Count=0;
  for(size_t i=0;i<kHardwareCatalogCount;++i){

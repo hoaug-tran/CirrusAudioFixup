@@ -205,11 +205,12 @@ int main(){
             assert(dirty.port.values[0x7414]==0x00c82222&&dirty.port.values[0x742c]==0);
         }
     }
-    // All 11 production-supported CS35L41 profiles: real driver lifecycle with fixture transport/time and explicit DSP bypass.
+    // All 12 production-supported CS35L41 profiles: real driver lifecycle with fixture transport/time and explicit DSP bypass.
     struct Machine {uint16_t vendor,device;const char* hid;core::BusTransportType bus;BoostTopology boost;uint32_t peakMa;};
     const Machine machines[]{
         {0x17aa,0x382b,"CLSA0100",core::BusTransportType::I2C,BoostTopology::ExternalWithoutSwitch,0},
         {0x17aa,0x3847,"CLSA0100",core::BusTransportType::I2C,BoostTopology::ExternalWithoutSwitch,0},
+        {0x17aa,0x386f,"CSC3551",core::BusTransportType::I2C,BoostTopology::ExternalWithSwitch,0},
         {0x17aa,0x3877,"CSC3551",core::BusTransportType::I2C,BoostTopology::ExternalWithSwitch,0},
         {0x17aa,0x38f9,"CSC3551",core::BusTransportType::I2C,BoostTopology::ExternalWithSwitch,0},
         {0x103c,0x89c6,"CSC3551",core::BusTransportType::SPI,BoostTopology::Internal,4500},

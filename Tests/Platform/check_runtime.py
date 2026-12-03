@@ -51,6 +51,8 @@ names.extend(
         "configureAmplifierInterrupt",
         "amplifierInterruptReceived",
         "retryBringUpResources",
+        "setupAudioEvents",
+        "audioEventReceived",
     ]
 )
 functions = (
@@ -297,27 +299,43 @@ RUNTIME_BIND = BIND.replace(
 
 mock = (
     r"""
+#include "Platform/HDA/AudioRoutePolicy.hpp"
+struct OSObject {};
 namespace cirrus { namespace platform { namespace hda {
-struct AudioEventState {
-    bool routeKnown=false,speakers=false,engineKnown=false,engineRunning=false;
-    uint32_t generation=0;
-};
 struct AudioEventSource {
+    using Handler = void (*)(OSObject*, const AudioEventState&);
+    static inline bool sHooksReady = true;
+    static inline AudioEventSource* sCreated = nullptr;
     AudioEventState state;
+    unsigned refreshes = 0;
+    bool attached = false;
+    bool allowAlternate = false;
+    static bool hooksReady() { return sHooksReady; }
+    static AudioEventSource* create(OSObject*, IOService*, Handler, bool allowAlternateHost = false) {
+        if (!sCreated) return nullptr;
+        sCreated->allowAlternate = allowAlternateHost;
+        return sCreated;
+    }
+    bool attach() { attached = true; return true; }
+    void refreshRoute() { ++refreshes; }
+    void release() {}
     AudioEventState snapshot() { return state; }
     bool unchanged(uint32_t generation) { return generation == state.generation; }
 };
 
 }}}
 
-struct OSObject {};
+struct WorkLoop {
+    int addEventSource(void*) { return 0; }
+    void removeEventSource(void*) {}
+};
 struct IOInterruptEventSource {
     bool enabled=true;
     void disable() { enabled=false; }
     void enable() { enabled=true; }
 };
 #define OSDynamicCast(type, object) reinterpret_cast<type*>(object)
-class CirrusAudioFixup {
+class CirrusAudioFixup : public OSObject {
 public:
 """
     + FIELDS
@@ -350,8 +368,10 @@ public:
     cirrus::platform::hda::HDAStreamState mHdaState;
     cirrus::platform::hda::AudioEventState mAudioState;
     cirrus::platform::hda::AudioEventSource* mAudioEvents=nullptr;
+    IOService* mHdaPci=nullptr;
+    WorkLoop mDefaultWorkLoop;
+    WorkLoop* mWorkLoop=&mDefaultWorkLoop;
     uint32_t mAudioPrepareRetries=0;
-    bool setupAudioEvents() { return false; }
     bool& mHdaConverterPrepared = mHdaState.converterPrepared;
     bool& mHdaControllerObserved = mHdaState.observed;
     bool& mHdaStreamActive = mHdaState.streamActive;
@@ -462,7 +482,9 @@ public:
         if(endStreamBeforeUnmute && ++syncCalls>1) { streamEnded=true; mHdaStreamActive=false; }
         return mHdaStreamActive;
     }
+    bool altHdaOptIn=false;
     bool bootArgEnabled(const char* name) {
+        if(!strcmp(name,"-cirrushda")) return altHdaOptIn;
         return (strcmp(name,"-cirrusro")==0) ? readonly :
                (strcmp(name,"-cirrusnodsp")==0) ? bypass : false;
     }
@@ -522,6 +544,8 @@ declarations = "\n".join(
 
 declarations = declarations.replace(
     "void amplifierInterruptReceived(", "static void amplifierInterruptReceived("
+).replace(
+    "void audioEventReceived(", "static void audioEventReceived("
 )
 
 adapter = r"""
@@ -581,6 +605,29 @@ int main() {
     { CirrusAudioFixup unknownRoute;unknownRoute.mAudioState={};
       unknownRoute.runBackgroundMonitor();assert(unknownRoute.unmute==0);
       assert(unknownRoute.properties["Cirrus_Playback_Route_Policy"]=="UNKNOWN_OUTPUT_ROUTE"); }
+    // Alternate host HDA drivers (NMXAudio, VoodooHDA, HDAUniversal) fail closed unless -cirrushda is set.
+    { CirrusAudioFixup alt;Timer timer;alt.mProbeTimer=&timer;
+      alt.mAudioState={true,true,true,true,1,cirrus::platform::hda::AudioHostDriver::NMXAudio,false,false};
+      alt.runBackgroundMonitor();
+      assert(alt.unmute==0 && !alt.mAmplifiers[0].playbackActive);
+      assert(alt.properties["Cirrus_Audio_Driver"]=="NMX_AUDIO");
+      assert(alt.properties["Cirrus_Playback_Route_Policy"]=="ALT_AUDIO_DRIVER_OPT_IN_REQUIRED");
+      alt.altHdaOptIn=true;
+      alt.runBackgroundMonitor();
+      assert(alt.mAmplifiers[0].playbackActive && !alt.mAmplifiers[0].playbackFaulted);
+      assert(alt.properties["Cirrus_Playback_Route_Policy"]=="SPEAKER_OUTPUT_SELECTED"); }
+    // Registry-polled alternate hosts (VoodooHDA BL / aliased IOAudioFamily) re-arm idle polling at 100 ms.
+    { CirrusAudioFixup polled;Timer timer;polled.mProbeTimer=&timer;polled.altHdaOptIn=true;
+      polled.mAudioState={true,true,true,false,1,cirrus::platform::hda::AudioHostDriver::VoodooHDA,false,true};
+      polled.runBackgroundMonitor();
+      assert(polled.unmute==0 && timer.scheduled && timer.lastDelay==100);
+      assert(polled.properties["Cirrus_Audio_Driver"]=="VOODOO_HDA");
+      assert(polled.properties["Cirrus_Playback_Route_Policy"]=="OUTPUT_ENGINE_STOPPED"); }
+    // Ambiguous speaker engines remain fail-closed even with -cirrushda.
+    { CirrusAudioFixup amb;amb.altHdaOptIn=true;
+      amb.mAudioState={false,false,false,false,1,cirrus::platform::hda::AudioHostDriver::VoodooHDA,true,false};
+      amb.runBackgroundMonitor();
+      assert(amb.unmute==0 && amb.properties["Cirrus_Playback_Route_Policy"]=="AMBIGUOUS_SPEAKER_ENGINE"); }
     {
         using namespace cirrus::devices::amplifiers::cs35l41;
         CirrusAudioFixup stereo;
@@ -1284,6 +1331,37 @@ int main() {
     assert(boundedPll.mAmplifiers[0].playbackFaulted && boundedPll.mAmplifiers[0].pllRecoveryAttempts==3);
     CirrusAudioFixup halted; halted.mDebugPhaseHalted=true; halted.runBackgroundMonitor();
     assert(halted.ops==0 && halted.unmute==0);
+
+    // Verify real setupAudioEvents() and audioEventReceived() compiled from CirrusAudioFixupRuntime.cpp.
+    {
+        CirrusAudioFixup setupTest;
+        Timer setupTimer;
+        IOService hdaPci;
+        cirrus::platform::hda::AudioEventSource src;
+        src.state = {true, true, true, false, 7, cirrus::platform::hda::AudioHostDriver::VoodooHDA, false, true};
+        cirrus::platform::hda::AudioEventSource::sCreated = &src;
+        cirrus::platform::hda::AudioEventSource::sHooksReady = false;
+        setupTest.mHdaPci = &hdaPci;
+        setupTest.mProbeTimer = &setupTimer;
+        // Without -cirrushda and without hooks, setupAudioEvents returns false.
+        assert(!setupTest.setupAudioEvents());
+        // With -cirrushda, setupAudioEvents attaches and publishes IOAUDIO_REGISTRY_SYNC.
+        setupTest.altHdaOptIn = true;
+        assert(setupTest.setupAudioEvents() && src.attached && src.allowAlternate);
+        assert(setupTest.properties["Cirrus_Audio_Driver"] == "VOODOO_HDA");
+        assert(setupTest.properties["Cirrus_Audio_Event_Mode"] == "IOAUDIO_REGISTRY_SYNC");
+        // audioEventReceived updates state, driver, event mode, and cancels timer before monitoring.
+        cirrus::platform::hda::AudioEventState liveState = src.state;
+        liveState.engineRunning = true;
+        liveState.requiresRegistryPoll = false;
+        liveState.generation = 8;
+        src.state = liveState;
+        CirrusAudioFixup::audioEventReceived(reinterpret_cast<OSObject*>(&setupTest), liveState);
+        assert(setupTest.properties["Cirrus_Audio_Event_Mode"] == "IOAUDIO_FAMILY_EVENTS");
+        assert(setupTimer.cancelled == 1);
+        cirrus::platform::hda::AudioEventSource::sCreated = nullptr;
+        cirrus::platform::hda::AudioEventSource::sHooksReady = true;
+    }
     puts("PASS configuration, external boost invariants, protection and active-state loss checks");
 }
 """

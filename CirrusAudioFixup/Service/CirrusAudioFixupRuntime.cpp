@@ -415,16 +415,22 @@ bool CirrusAudioFixup::synchronizeHdaStream() {
 }
 
 bool CirrusAudioFixup::setupAudioEvents() {
+    const bool allowAlternateHost = bootArgEnabled("-cirrushda");
+    auto publishAudioEventMode = [&]() {
+        setProperty("Cirrus_Audio_Driver", cirrus::platform::hda::audioHostDriverName(mAudioState.driver));
+        setProperty("Cirrus_Audio_Event_Mode", cirrus::platform::hda::audioEventModeName(
+                                                   mAudioState, allowAlternateHost, cirrus::platform::hda::AudioEventSource::hooksReady()));
+    };
     if (mAudioEvents) {
         mAudioEvents->refreshRoute();
         mAudioState = mAudioEvents->snapshot();
-        setProperty("Cirrus_Audio_Event_Mode", mAudioState.routeKnown ? "IOAUDIO_FAMILY_EVENTS" : "IOAUDIO_HOOKS_WAITING_FOR_OUTPUT");
+        publishAudioEventMode();
         return true;
     }
-    if (!mHdaPci || !cirrus::platform::hda::AudioEventSource::hooksReady()) {
+    if (!mHdaPci || (!cirrus::platform::hda::AudioEventSource::hooksReady() && !allowAlternateHost)) {
         return false;
     }
-    auto* source = cirrus::platform::hda::AudioEventSource::create(this, mHdaPci, audioEventReceived);
+    auto* source = cirrus::platform::hda::AudioEventSource::create(this, mHdaPci, audioEventReceived, allowAlternateHost);
     if (!source) {
         return false;
     }
@@ -439,7 +445,7 @@ bool CirrusAudioFixup::setupAudioEvents() {
     }
     mAudioEvents = source;
     mAudioState = source->snapshot();
-    setProperty("Cirrus_Audio_Event_Mode", mAudioState.routeKnown ? "IOAUDIO_FAMILY_EVENTS" : "IOAUDIO_HOOKS_WAITING_FOR_OUTPUT");
+    publishAudioEventMode();
     return true;
 }
 
@@ -461,9 +467,10 @@ void CirrusAudioFixup::audioEventReceived(OSObject* owner, const cirrus::platfor
         return;
     }
     self->mAudioState = state;
-    if (state.routeKnown) {
-        self->setProperty("Cirrus_Audio_Event_Mode", "IOAUDIO_FAMILY_EVENTS");
-    }
+    self->setProperty("Cirrus_Audio_Driver", cirrus::platform::hda::audioHostDriverName(state.driver));
+    self->setProperty("Cirrus_Audio_Event_Mode",
+                      cirrus::platform::hda::audioEventModeName(state, self->bootArgEnabled("-cirrushda"),
+                                                                cirrus::platform::hda::AudioEventSource::hooksReady()));
     self->mAudioPrepareRetries = state.routeKnown && state.speakers ? 40 : 0;
     if (self->mProbeTimer) {
         self->mProbeTimer->cancelTimeout();
@@ -565,20 +572,18 @@ void CirrusAudioFixup::runBackgroundMonitor() {
         return;
     }
     bool hdaStreamActive = synchronizeHdaStream();
-    setupAudioEvents();
-    if (mAudioEvents) {
-        mAudioState = mAudioEvents->snapshot();
-    }
+    const bool audioEventsActive = setupAudioEvents();
+    const bool allowAlternateHost = bootArgEnabled("-cirrushda");
     const uint32_t routeGeneration = mAudioState.generation;
     const bool eventRoute = mAudioState.routeKnown;
     // A DMA stream may belong to headphones/HDMI. An unknown output is not
     // permission to unmute board speakers, even when its format is compatible.
-    const bool routePermitsPlayback = eventRoute && mAudioState.speakers && mAudioState.engineKnown && mAudioState.engineRunning;
-    setProperty("Cirrus_Playback_Route_Policy", !eventRoute                ? "UNKNOWN_OUTPUT_ROUTE"
-                                                : !mAudioState.speakers    ? "NON_SPEAKER_OUTPUT"
-                                                : !mAudioState.engineKnown ? "UNKNOWN_OUTPUT_ENGINE"
-                                                : !routePermitsPlayback    ? "OUTPUT_ENGINE_STOPPED"
-                                                                           : "SPEAKER_OUTPUT_SELECTED");
+    const auto routeDecision = cirrus::platform::hda::evaluateAudioRoutePolicy(mAudioState, allowAlternateHost);
+    const bool routePermitsPlayback = routeDecision.permitsPlayback;
+    if (!audioEventsActive) {
+        setProperty("Cirrus_Audio_Driver", cirrus::platform::hda::audioHostDriverName(mAudioState.driver));
+    }
+    setProperty("Cirrus_Playback_Route_Policy", routeDecision.policy);
     bool hasAudio = mHdaState.observed && hdaStreamActive && routePermitsPlayback;
     if (!mAmplifierManager.bound() || (mAmplifierManager.stage() != cirrus::core::AmplifierStage::Ready &&
                                        mAmplifierManager.stage() != cirrus::core::AmplifierStage::Playing)) {
@@ -662,7 +667,15 @@ void CirrusAudioFixup::runBackgroundMonitor() {
                 // Observe format changes without an IOAudio event. A waiting
                 // stream cannot start AMP preparation until its format is valid.
                 mProbeTimer->setTimeoutMS(250);
+            } else if (mAudioState.requiresRegistryPoll) {
+                // Alternate host drivers that embed or alias IOAudioFamily do not
+                // invoke system IOAudioFamily hooks; poll registry state at 10 Hz.
+                mProbeTimer->setTimeoutMS(100);
             }
+            return;
+        }
+        if (mAudioState.ambiguous || (cirrus::platform::hda::isAlternateAudioHost(mAudioState.driver) && !allowAlternateHost)) {
+            mProbeTimer->setTimeoutMS(1000);
             return;
         }
         mProbeTimer->setTimeoutMS(mHdaState.streamActive ? 100 : 50);

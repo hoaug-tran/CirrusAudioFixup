@@ -26,7 +26,7 @@ CirrusAudioFixup enables internal speakers driven by Cirrus Logic smart amplifie
 
 **CS35L41 and CS35L56 are currently supported over I2C and SPI.** See [amplifier families](#amplifier-families) for other models.
 
-AppleHDA and AppleALC provide the codec route. CirrusAudioFixup manages the amplifiers on that route. Firmware and tuning are embedded in the kext, with no separate firmware installation or userspace service.
+AppleHDA and AppleALC provide the default codec route (including `SimpleHDA` on macOS 26+); standalone HDA audio kexts are also supported via `-cirrushda`. CirrusAudioFixup manages the amplifiers on that route. Firmware and tuning are embedded in the kext, with no separate firmware installation or userspace service.
 
 ---
 
@@ -98,12 +98,12 @@ Native SPI uses the built-in controller drivers and does **not** require VoodooI
 
 | Endpoint                 | Responsible driver                     | Configuration notes                                                                                      |
 | ------------------------ | -------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Internal speakers        | CirrusAudioFixup + host codec route    | Requires a supported board profile and codec route; this kext loads DSP firmware and tuning              |
-| 3.5 mm headphones        | AppleHDA + AppleALC                    | Jack routing and detection belong to the codec layout; CirrusAudioFixup follows the speaker-output state |
-| Internal microphone      | AppleHDA + AppleALC                    | Input routing and gain are configured by the codec driver                                                |
-| HDMI / DisplayPort audio | Host audio stack and GPU configuration | Independent of the internal speaker amplifier driver                                                     |
+| Internal speakers        | CirrusAudioFixup + host codec route           | Requires a supported board profile and codec route; this kext loads DSP firmware and tuning              |
+| 3.5 mm headphones        | Host HDA driver (AppleHDA + AppleALC default) | Jack routing and detection belong to the codec driver; CirrusAudioFixup follows the speaker-output state |
+| Internal microphone      | Host HDA driver (AppleHDA + AppleALC default) | Input routing and gain are configured by the codec driver                                                |
+| HDMI / DisplayPort audio | Host audio stack and GPU configuration        | Independent of the internal speaker amplifier driver                                                     |
 
-AppleALC must configure the actual speaker output path for the machine. A matching codec name or a visible audio device alone is not enough: the route must reach the codec output feeding the Cirrus amplifiers.
+The host HDA driver must configure the actual speaker output path for the machine. A matching codec name or a visible audio device alone is not enough: the route must reach the codec output feeding the Cirrus amplifiers.
 
 ## macOS compatibility
 
@@ -118,9 +118,12 @@ AppleALC must configure the actual speaker output path for the machine. A matchi
 
 Builds target x86_64. Confirmed OS support applies to the working hardware configurations, not every laptop containing a Cirrus amplifier.
 
-### Tahoe: restore and validate the host audio stack first
+### Tahoe: restore or opt in to a host HDA audio driver first
 
-CirrusAudioFixup needs an operational HDA controller and codec route. It does not install or restore AppleHDA. In macOS 26, stock AppleHDA is absent, so the host audio stack must be injected at the OpenCore level (e.g. via AppleHDA injection or SimpleHDA) alongside AppleALC before amplifier initialization can succeed. VoodooHDA combinations are not supported.
+CirrusAudioFixup needs an operational HDA controller and codec route. It does not install or restore AppleHDA. In macOS 26, stock AppleHDA is absent:
+
+- **Native AppleHDA path (default, no extra boot arguments):** Restore AppleHDA via OpenCore injection or `SimpleHDA` (with or without its HAL plugin) alongside `AppleALC`.
+- **Standalone HDA audio kexts (opt-in via `-cirrushda`):** Add `-cirrushda` to OpenCore `boot-args` to enable fail-closed speaker-route tracking for non-AppleHDA drivers such as `NMXAudio`, `VoodooHDA` 3.7.0x (LE and BL), `WTLAudio`, `VoodooHDA-SOF`, `HDAUniversal` (stock and aliased `IOAudioFamily`), and other `IOAudioFamily`-based HDA kexts. Without `-cirrushda`, non-AppleHDA hosts remain safely muted (`ALT_AUDIO_DRIVER_OPT_IN_REQUIRED`).
 
 ## Sound compared with Windows
 
@@ -166,7 +169,7 @@ The first field identifies the bus of each bound Cirrus device. If nothing appea
 | ---------------------------------------------------------- | ------------------------------------- | ------------------------------------- |
 | OpenCore with a working macOS installation                 | Required                              | Required                              |
 | Lilu 1.7.2 or newer                                        | Required                              | Required                              |
-| Working AppleHDA + AppleALC with the correct speaker route | Required for the supported audio path | Required for the supported audio path |
+| Working host HDA audio driver with the correct speaker route (`AppleHDA` + `AppleALC` default, or `-cirrushda`) | Required for the supported audio path | Required for the supported audio path |
 | Custom VoodooI2C addressed-transfer provider               | Required                              | Not required                          |
 | Supported serial-bus controller and ACPI resources         | Required                              | Required                              |
 | Matching board configuration, firmware and speaker tuning  | Required                              | Required                              |
@@ -279,7 +282,7 @@ The audio path and the control path serve different purposes:
 ```mermaid
 flowchart TD
     A[Applications and system audio] --> B[CoreAudio]
-    B --> C[AppleHDA with AppleALC codec routing]
+    B --> C[Host HDA audio driver]
     C --> D[HDA controller and codec]
     D -->|ASP / I2S audio samples| E[Cirrus smart amplifiers]
     E --> F[Internal speakers]
@@ -324,6 +327,7 @@ Current board discovery supports up to two endpoints with distinct left/right ch
 | `-cirrusdbg`   | Enable routine driver logs in a Release build; Debug already enables them                                                  |
 | `-cirrusro`    | Inspect hardware without amplifier register writes, platform reset or normal initialization; playback stays disabled       |
 | `-cirrusnodsp` | Test the direct DAC path during controlled bring-up (CS35L41 only); skips DSP firmware and removes DSP acoustic protection |
+| `-cirrushda`   | Opt in to non-AppleHDA host audio kexts on macOS 26+ (`NMXAudio`, `VoodooHDA` LE/BL, `WTLAudio`, `VoodooHDA-SOF`, `HDAUniversal`, generic `IOAudioFamily`); not needed for `AppleHDA` + `AppleALC` or `SimpleHDA` |
 
 For a diagnostic capture, start with `-cirrusdbg`. Use `-cirrusdbg -cirrusro` when the board has not been validated. Remove diagnostic arguments after testing.
 
@@ -346,6 +350,7 @@ Query the `CirrusAudioFixup` service in **IOService**. A matching ACPI node alon
 | `Cirrus_Driver_Verdict`                                              | Overall initialization and power state                                |
 | `Cirrus_Detected_Amplifiers`                                         | Discovered count; compare with the configured topology                |
 | `Cirrus_Communication_Status` / `Cirrus_Amplifier_Status`            | Transport readiness versus amplifier readiness                        |
+| `Cirrus_Audio_Driver` / `Cirrus_Playback_Route_Policy`               | Detected host HDA driver and speaker-route gate status                |
 | `Cirrus_Playback_Verdict_<channel>`                                  | Per-amplifier playback state                                          |
 | `Cirrus_Diag_FirstFailure_<channel>`                                 | Original failure, preserved through later cleanup                     |
 | `Cirrus_Attach_First_*` / `Cirrus_Attach_Latest_*`                   | Attachment stage, reason and original return value                    |
@@ -382,7 +387,7 @@ The collector creates a ZIP archive on your Desktop.
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | No sound or distorted audio                   | In **Audio MIDI Setup** (`/Applications/Utilities/Audio MIDI Setup.app`), set **Internal Speakers** format to **48,000 Hz**.               |
 | No driver logs appear in `dmesg`              | Install **[DebugEnhancer](https://github.com/acidanthera/DebugEnhancer)** and add boot-arg `-dbgenhdbg`.                                   |
-| No internal speaker output                    | Confirm AppleALC provides the correct speaker route, then check dependencies, driver service and both amplifier verdicts                   |
+| No internal speaker output                    | Confirm the host HDA driver provides the speaker route (add `-cirrushda` if using a non-AppleHDA kext and `Cirrus_Playback_Route_Policy` is `ALT_AUDIO_DRIVER_OPT_IN_REQUIRED`), then check dependencies, driver service and both amplifier verdicts |
 | I2C provider missing or transfers fail        | Use the custom provider's `main` branch; check controller components, ACPI resources and native I/O errors                                 |
 | SPI initialization fails                      | Check controller identity, PCI association, ACPI endpoint/chip-select/reset resources and transfer failures                                |
 | Only one speaker works                        | Verify endpoint count, channel positions and separate left/right coefficients                                                              |

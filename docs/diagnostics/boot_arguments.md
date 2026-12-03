@@ -17,6 +17,7 @@ Add arguments to your OpenCore configuration under `NVRAM → Add → 7C436110-A
 | `-cirrusdbg`   | **Debug logging**: Enables routine `IOLog` messages in Release builds (already enabled in Debug). If `dmesg` shows no logs, install [DebugEnhancer](https://github.com/acidanthera/DebugEnhancer) and add `-dbgenhdbg`. |
 | `-cirrusoff`   | **Disable kext**: Stops the driver before touching any hardware. Useful for isolating boot issues.                                                                                                                      |
 | `-cirrusnodsp` | **DAC bypass mode (CS35L41 only)**: Skips DSP firmware upload and runs in direct DAC bypass without acoustic speaker protection.                                                                                        |
+| `-cirrushda`   | **Non-AppleHDA audio driver opt-in**: Enables speaker-route observation for standalone macOS 26+ HDA audio kexts (`NMXAudio`, `VoodooHDA` 3.7.0x LE/BL, `WTLAudio`, `VoodooHDA-SOF`, `HDAUniversal`, and other `IOAudioFamily`-based HDA drivers). Native `AppleHDA` + `AppleALC` and `SimpleHDA` work without this flag. |
 
 ---
 

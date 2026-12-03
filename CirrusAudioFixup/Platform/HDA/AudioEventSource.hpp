@@ -2,21 +2,10 @@
 // See LICENSE for distribution terms.
 #pragma once
 
+#include "Platform/HDA/AudioRoutePolicy.hpp"
 #include <IOKit/IOEventSource.h>
 #include <IOKit/IOLib.h>
 #include <IOKit/IOService.h>
-
-namespace cirrus::platform::hda {
-
-    struct AudioEventState {
-        bool routeKnown{false};
-        bool speakers{false};
-        bool engineKnown{false};
-        bool engineRunning{false};
-        uint32_t generation{0};
-    };
-
-}
 
 // Hooks never acquire the amplifier workloop gate. This event source owns a
 // short mailbox lock; the workloop consumes the latest state, so a rapid series
@@ -29,7 +18,7 @@ class CirrusAudioEventSource : public IOEventSource {
   public:
     using AudioEventState = cirrus::platform::hda::AudioEventState;
     using Handler = void (*)(OSObject*, const AudioEventState&);
-    static CirrusAudioEventSource* create(OSObject* owner, IOService* controller, Handler handler);
+    static CirrusAudioEventSource* create(OSObject* owner, IOService* controller, Handler handler, bool allowAlternateHost = false);
     static bool hooksReady();
     bool attach();
     void refreshRoute();
@@ -47,10 +36,16 @@ class CirrusAudioEventSource : public IOEventSource {
     AudioEventState mState{};
     bool mPending{false};
     bool mAttached{false};
-    // The selected engine is retained for this source's lifetime. Observations
-    // from HDMI, input engines and another output engine cannot control it.
+    bool mAllowAlternateHost{false};
+    bool mLiveHookObserved{false};
+    bool mDedicatedEngine{false};
+    uint8_t mSpeakerPromoteTick{0};
+    // The selected engine and optional selector are retained for this source's
+    // lifetime so HDMI, input and unrelated output engines cannot control it.
     IORegistryEntry* mEngine{nullptr};
-    bool belongsToController(IORegistryEntry* entry);
+    IORegistryEntry* mSelector{nullptr};
+    void resetBindingLocked(bool ambiguous, IORegistryEntry*& staleEngine, IORegistryEntry*& staleSelector);
+    void syncBoundEngineFromRegistry();
 };
 
 namespace cirrus::platform::hda {

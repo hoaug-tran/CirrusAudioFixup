@@ -2,10 +2,10 @@
 
 Internal laptop speakers driven by Cirrus smart amplifiers depend on two distinct components working together:
 
-1. **AppleHDA & AppleALC**: Route decoded PCM audio through the onboard HDA codec to its line/speaker output pins.
+1. **Host HDA audio driver (`AppleHDA` + `AppleALC` by default, or an alternate HDA kext with `-cirrushda`)**: Routes decoded 48 kHz PCM audio through the onboard HDA codec to its speaker output pins.
 2. **CirrusAudioFixup**: Configures the external amplifiers over I2C or SPI, uploads DSP firmware, and unmutes the physical speakers.
 
-If AppleALC routes audio to the wrong codec pins, the amplifiers will produce no sound even when initialized successfully (`READY_DSP`).
+If the host HDA driver routes audio to the wrong codec pins, the amplifiers will produce no sound even when initialized successfully (`READY_DSP`). The sections below cover AppleALC layouts (including `SimpleHDA` on macOS 26+); standalone kexts (`NMXAudio`, `VoodooHDA`, `WTLAudio`, `VoodooHDA-SOF`, `HDAUniversal`) additionally require `-cirrushda` in `boot-args` and must still enable the codec pin feeding the Cirrus amplifiers at 48 kHz.
 
 ---
 

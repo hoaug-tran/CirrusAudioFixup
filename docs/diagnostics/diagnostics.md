@@ -19,9 +19,9 @@ sw_vers
 ioreg -lw0 -p IOService -r -c CirrusAudioFixup
 
 # Check loaded kernel extensions
-kmutil showloaded | grep -Ei 'Cirrus|AppleALC|Lilu|VoodooI2C'
+kmutil showloaded | grep -Ei 'Cirrus|AppleALC|SimpleHDA|NMXAudio|VoodooHDA|HDAUniversal|Lilu|VoodooI2C'
 
-# Inspect the AppleHDA controller and audio output status
+# Inspect the HDA controller and audio output status (or the host HDA kext service)
 ioreg -lw0 -p IOService -r -c AppleHDAController
 system_profiler SPAudioDataType
 ```
@@ -32,6 +32,7 @@ system_profiler SPAudioDataType
 - **`Cirrus_Driver_Verdict`**: Should show `READY_DSP` during normal operation (or `READ_ONLY` when `-cirrusro` is set).
 - **`Cirrus_Bus`**: Confirms the transport bus (`I2C` or `SPI`).
 - **`Cirrus_Detected_Amplifiers`**: Shows the count of active amplifiers (usually `2`).
+- **`Cirrus_Audio_Driver`** / **`Cirrus_Audio_Event_Mode`** / **`Cirrus_Playback_Route_Policy`**: Reports the detected host HDA driver (`APPLE_HDA`, `HDA_UNIVERSAL`, `VOODOO_HDA`, `NMX_AUDIO`, `GENERIC_IOAUDIO`), observation mode (`IOAUDIO_FAMILY_EVENTS` for live hooks or `IOAUDIO_REGISTRY_SYNC` for embedded/aliased `IOAudioFamily`), and route gate decision (`SPEAKER_OUTPUT_SELECTED`). Non-AppleHDA drivers report `ALT_AUDIO_DRIVER_OPT_IN_REQUIRED` until `-cirrushda` is added to `boot-args`, and conflicting multi-speaker engines fail closed with `AMBIGUOUS_SPEAKER_ENGINE`.
 
 ### Checking Support Status for Unlisted Laptops
 
@@ -162,6 +163,10 @@ Cirrus smart amplifiers require a **48 kHz** hardware clock on the serial audio 
 
 1. Open **Audio MIDI Setup** (`/Applications/Utilities/Audio MIDI Setup.app`).
 2. Select **Internal Speakers** and set **Format** to **48,000 Hz** (2 ch 16-bit or 24-bit).
+
+### Non-AppleHDA Audio Driver Blocked (`ALT_AUDIO_DRIVER_OPT_IN_REQUIRED`)
+
+When running standalone macOS 26+ HDA kexts (such as `NMXAudio`, `VoodooHDA` LE/BL, `WTLAudio`, `VoodooHDA-SOF`, or `HDAUniversal`), `Cirrus_Playback_Route_Policy` reports `ALT_AUDIO_DRIVER_OPT_IN_REQUIRED` by default so third-party route assumptions never unmute speakers unintentionally. Add `-cirrushda` to OpenCore `boot-args` and restart. Native `AppleHDA` + `AppleALC` and `SimpleHDA` do not need `-cirrushda`.
 
 ### Sound Differences Compared to Windows
 

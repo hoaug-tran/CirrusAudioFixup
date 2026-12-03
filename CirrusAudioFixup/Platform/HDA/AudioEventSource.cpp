@@ -112,6 +112,11 @@ namespace {
                readNumber(entry, "IOAudioControlValue", value);
     }
 
+    bool isEntryInactive(IORegistryEntry* entry) {
+        auto* service = OSDynamicCast(IOService, entry);
+        return service && service->isInactive();
+    }
+
     bool isAudioEngineEntry(IORegistryEntry* entry) {
         if (!entry) {
             return false;
@@ -220,7 +225,7 @@ namespace {
                 continue;
             }
             auto* engine = service->copyParentEntry(gIOServicePlane);
-            if (!engine || engine->isInactive() || !isAudioEngineEntry(engine)) {
+            if (!engine || isEntryInactive(engine) || !isAudioEngineEntry(engine)) {
                 OSSafeReleaseNULL(engine);
                 continue;
             }
@@ -532,7 +537,7 @@ void CirrusAudioEventSource::refreshRoute() {
     }
     if (boundEngine) {
         // Release dead engines regardless of hook mode so teardown fails closed.
-        const bool inactive = boundEngine->isInactive() || (boundSelector && boundSelector->isInactive());
+        const bool inactive = isEntryInactive(boundEngine) || isEntryInactive(boundSelector);
         if (inactive) {
             IORegistryEntry* staleEngine = nullptr;
             IORegistryEntry* staleSelector = nullptr;
@@ -659,7 +664,7 @@ void CirrusAudioEventSource::refreshRoute() {
         if (engineIter) {
             while (auto* entry = engineIter->getNextObject()) {
                 auto* engine = OSDynamicCast(IORegistryEntry, entry);
-                if (!engine || engine->isInactive() || !isAudioEngineEntry(engine)) {
+                if (!engine || isEntryInactive(engine) || !isAudioEngineEntry(engine)) {
                     continue;
                 }
                 char description[128]{};

@@ -2,6 +2,10 @@
 
 ## [1.2.2] - 2026-12-03
 
+### CS35L41
+
+- Added Lenovo Legion 7 16IAX7 (2022) support (`CSC3551`, subsystem `17AA:386F`) over Intel I2C2 (`8086:7ACE`) with switched external boost topology, shared active-low reset on `INTC1056` GPIO pin 39, and embedded Rev B2 speaker protection tuning ([#28](https://github.com/hoaug-tran/CirrusAudioFixup/issues/28)).
+
 ### Platform & Infrastructure
 
 - Added opt-in support (`-cirrushda`) for standalone macOS 26+ HDA audio drivers (`NMXAudio`, `VoodooHDA` 3.7.0x LE/BL, `WTLAudio`, `VoodooHDA-SOF`, `HDAUniversal`, and generic `IOAudioFamily`-based HDA kexts) while keeping native `AppleHDA` + `AppleALC` and `SimpleHDA` default behavior unchanged.

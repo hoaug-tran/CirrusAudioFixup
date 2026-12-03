@@ -74,6 +74,7 @@ AppleHDA and AppleALC provide the default codec route (including `SimpleHDA` on 
 | HP ZBook Fury 16 G9                | `103C:89C6`  | CS35L41   | SPI | ALC245 | Working |
 | Lenovo Legion 5 Pro 16ACH6H (2021) | `17AA:382B`  | CS35L41   | I2C | ALC287 | Working |
 | Lenovo Legion 7 16ACHg6 (2021)     | `17AA:3847`  | CS35L41   | I2C | ALC287 | Working |
+| Lenovo Legion 7 16IAX7 (2022)      | `17AA:386F`  | CS35L41   | I2C | ALC287 | Working |
 | Lenovo Legion Slim 7 Gen 7 (2022)  | `17AA:3877`  | CS35L41   | I2C | ALC287 | Working |
 | Lenovo ThinkBook 16P G5 IRX        | `17AA:38F9`  | CS35L41   | I2C | ALC287 | Working |
 | ASUS ROG Zephyrus G14 GA403UV      | `1043:1B13`  | CS35L56   | I2C | ALC285 | Working |

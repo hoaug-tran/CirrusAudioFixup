@@ -394,7 +394,7 @@ namespace cirrus::platform::catalog {
         {0x17AA3865U, AmplifierFamily::CS35L41, SupportLevel::TechnicallySupportable, 2, MissingReason::MissingEmbeddedFwAndHwValidation},
         {0x17AA3866U, AmplifierFamily::CS35L41, SupportLevel::TechnicallySupportable, 2, MissingReason::MissingEmbeddedFwAndHwValidation},
         {0x17AA386EU, AmplifierFamily::CS35L41, SupportLevel::RecognizedCandidate, 2, MissingReason::AmbiguousBusTopology},
-        {0x17AA386FU, AmplifierFamily::CS35L41, SupportLevel::TechnicallySupportable, 2, MissingReason::MissingEmbeddedFwAndHwValidation},
+        {0x17AA386FU, AmplifierFamily::CS35L41, SupportLevel::ProductionSupported, 2, MissingReason::None},
         {0x17AA3874U, AmplifierFamily::CS35L41, SupportLevel::RecognizedCandidate, 2, MissingReason::MissingUpstreamFirmware},
         {0x17AA3877U, AmplifierFamily::CS35L41, SupportLevel::ProductionSupported, 2, MissingReason::None},
         {0x17AA3878U, AmplifierFamily::CS35L41, SupportLevel::TechnicallySupportable, 2, MissingReason::MissingEmbeddedFwAndHwValidation},

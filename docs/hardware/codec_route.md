@@ -194,6 +194,7 @@ The following table summarizes real-world hardware where this diagnostic methodo
 | **Lenovo ThinkBook 16p G6 IAX** (`17AA:391E`)        | ALC287 | 2x CS35L56 (I2C) | Node `0x14`        | Node `0x17` | Node `0x02`                              | `01770100 01770500 0173b000 01770740`                                                                                                | Verified (#16) |
 | **ASUS ROG Zephyrus G14 GA403UV** (`1043:1B13`)      | ALC285 | 2x CS35L56 (I2C) | Node `0x14`        | Node `0x17` | Node `0x03`                              | `alcid=33` (or `01770c02 01770740`)                                                                                                  | Verified (#18) |
 | **HP ENVY x360 15-ey0xxx** (`103C:8A31`)             | ALC245 | 2x CS35L41 (I2C) | N/A (dual)         | Node `0x17` | Node `0x03`                              | Routed via Layout 13 (`01770740`, no EAPD)                                                                                           | Verified (#14) |
+| **Lenovo Legion 7 16IAX7** (`17AA:386F`)             | ALC287 | 2x CS35L41 (I2C) | N/A (dual)         | Node `0x17` | Node `0x03` (L11) / Node `0x02` (L13/21) | AppleALC Layout 11 (`alcid=11`, recommended zero-config) or Layout 13/21 + Node `0x17` verbs (`01770100 01770500 0173b000 01770740`) | Verified (#28) |
 | **Lenovo Legion Slim 7 Gen 7** (`17AA:3877`)         | ALC287 | 2x CS35L41 (I2C) | N/A (dual)         | Node `0x17` | Node `0x02`                              | AppleALC Layout 21 (`alcid=21`) + Node `0x17` verbs (`01770100 01770500 0173b000 01770740`)                                          | Verified (#21) |
 | **Lenovo ThinkBook 16P G5 IRX** (`17AA:38F9`)        | ALC287 | 2x CS35L41 (I2C) | N/A (dual)         | Node `0x17` | Node `0x03` (L11) / Node `0x02` (L13/21) | AppleALC Layout 11 (`alcid=11`, recommended zero-config) or Layout 13/21 + Node `0x17` verbs (`01770100 01770500 0173b000 01770740`) | Verified (#24) |
 | **ASUS ROG Strix G17 G713P** (`1043:1D1F`)           | ALC294 | 2x CS35L41 (I2C) | Node `0x17` (dual) | N/A         | Node `0x03`                              | AppleALC Layout 13 (`alcid=13`), no extra verbs; 48 kHz required                                                                     | Verified (#22) |
@@ -242,6 +243,15 @@ The following table summarizes real-world hardware where this diagnostic methodo
 - **Problem**: Internal speakers silent on generic layouts despite "Built-in Output" appearing in Sound Settings.
 - **Root cause**: Node `0x17` pincap (`0x0000001c`) lacks an internal EAPD widget. Output depends entirely on CS35L41 receiving power over I2C.
 - **Solution**: Layout 13 connects Node `0x17` to DAC `0x03`, allowing CS35L41 amplifiers to receive the PCM stream.
+
+#### Lenovo Legion 7 16IAX7 (`17AA:386F`, Realtek ALC287)
+
+- **AppleALC Layout**:
+    - **Recommended (Zero-Configuration)**: AppleALC Layout 11 (`alcid=11`). Node `0x17` (`0x90170110`, `[Fixed] Speaker`, pincap `0x0000001c` without EAPD) routes directly from DAC Node `0x03`, while combo headphone jack Node `0x21` (`0x04211020`) routes from DAC Node `0x02` and headset mic uses Node `0x19` (`0x04a11040`).
+    - **Alternative (Layout 13 or 21 with alc-verbs)**: If using `alcid=13` or `alcid=21`, initialize Node `0x17` to DAC Node `0x02` (`01770100 01770500 0173b000 01770740`; omit `01770c02` because Node `0x17` lacks EAPD).
+- **Amplifiers & I2C Bus**: Dual CS35L41 Rev B2 (`CSC3551`, `\_SB.PC00.I2C2.SPK1`) over Intel Alder Lake-S/HX I2C2 (`00:15.2`, PCI `8086:7ACE`) at addresses `0x40` (Left, channel 0) and `0x41` (Right, channel 1). Ensure the custom `VoodooI2C` provider attaches to `I2C2@15,2` (`8086:7ACE`).
+- **Topology & Reset**: Switched external boost (`ExternalWithSwitch`), shared active-low reset on ACPI `_CRS` index 0 (GPIO pin 39 on `\_SB.GPI0`, `INTC1056`), no speaker ID GPIO (`SPKID` unused).
+- **Firmware & Tuning**: Embedded CS35L41 Rev B2 DSP1 firmware `halo_cspl_RAM_revB2_29.63.1.wmfw` and verified `17AA:386F` speaker protection tunings (`cs35l41-dsp1-spk-prot-17aa386f-l0.bin` / `-r0.bin`, 48 kHz, +17.5 dB gain). ACPI `_SUB` evaluates to `17AA:386F` (independent of `HDAS@1F,3` PCI subsystem `17AA:382B`).
 
 #### Lenovo Legion Slim 7 Gen 7 (`17AA:3877` / `17AA:385C`, Realtek ALC287)
 

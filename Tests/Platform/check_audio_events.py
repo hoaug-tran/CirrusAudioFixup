@@ -89,8 +89,6 @@ struct IORegistryEntry : OSObject {
     std::map<std::string,OSObject*> properties;
     const char* kind="IOService";
     const char* baseKind=nullptr;
-    bool inactive=false;
-    bool isInactive() const { return inactive; }
     OSObject* getProperty(const char* key) { return properties[key]; }
     OSObject* copyProperty(const char* key) { auto* value=getProperty(key); if(value) value->retain(); return value; }
     IORegistryEntry* copyParentEntry(int) { if(parent) parent->retain(); return parent; }
@@ -100,7 +98,11 @@ struct IORegistryEntry : OSObject {
         return nullptr;
     }
 };
-struct IOService : IORegistryEntry { virtual bool start(IOService*) { return true; } };
+struct IOService : IORegistryEntry {
+    bool inactive=false;
+    bool isInactive() const { return inactive; }
+    virtual bool start(IOService*) { return true; }
+};
 struct IOLock { std::mutex mutex; };
 IOLock* IOLockAlloc() { return new IOLock; }
 void IOLockFree(IOLock* lock) { delete lock; }

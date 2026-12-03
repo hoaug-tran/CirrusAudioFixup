@@ -238,7 +238,7 @@
 				MODULE_NAME = com.hoaugtr.CirrusAudioFixup;
 				MODULE_START = CirrusAudioFixup_start;
 				MODULE_STOP = CirrusAudioFixup_stop;
-				MODULE_VERSION = 1.2.1;
+				MODULE_VERSION = 1.2.2;
 				OTHER_CFLAGS = (
 					"-DDEBUG=1",
 					"-DKERNEL",
@@ -286,7 +286,7 @@
 				MODULE_NAME = com.hoaugtr.CirrusAudioFixup;
 				MODULE_START = CirrusAudioFixup_start;
 				MODULE_STOP = CirrusAudioFixup_stop;
-				MODULE_VERSION = 1.2.1;
+				MODULE_VERSION = 1.2.2;
 				OTHER_CFLAGS = (
 					"-DKERNEL",
 					"-DKERNEL_PRIVATE",
@@ -870,6 +870,12 @@
 			path = AudioEventSource.hpp;
 			sourceTree = "<group>";
 		};
+		79C731287875A3F568EE7385 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.cpp.h;
+			path = AudioRoutePolicy.hpp;
+			sourceTree = "<group>";
+		};
 		DC4498D631C3CF6EF1CBABAB = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.cpp.h;
@@ -887,6 +893,7 @@
 			children = (
 				CAFE00000004,
 				79C731287875A3F568EE7384,
+				79C731287875A3F568EE7385,
 				DC4498D631C3CF6EF1CBABAB,
 				B8ADFE1DB47399E479E14F55,
 			);

@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.2] - 2026-12-03
+
+### Platform & Infrastructure
+
+- Added opt-in support (`-cirrushda`) for standalone macOS 26+ HDA audio drivers (`NMXAudio`, `VoodooHDA` 3.7.0x LE/BL, `WTLAudio`, `VoodooHDA-SOF`, `HDAUniversal`, and generic `IOAudioFamily`-based HDA kexts) while keeping native `AppleHDA` + `AppleALC` and `SimpleHDA` default behavior unchanged.
+- Added host HDA driver classification and fail-closed speaker-route policy (`AudioRoutePolicy`), including registry-sync observation for drivers that embed or alias `IOAudioFamily`, dedicated-engine matching for `NMXAudio`, `'espk'` speaker selector mapping for `VoodooHDA`, and ambiguity rejection for conflicting speaker engines.
+- Published `Cirrus_Audio_Driver` alongside `Cirrus_Audio_Event_Mode` and `Cirrus_Playback_Route_Policy` diagnostics in IORegistry (`ALT_AUDIO_DRIVER_OPT_IN_REQUIRED`, `AMBIGUOUS_SPEAKER_ENGINE`, `IOAUDIO_REGISTRY_SYNC`).
+
 ## [1.2.1] - 2026-11-24
 
 ### CS35L41

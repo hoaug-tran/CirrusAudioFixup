@@ -68,8 +68,20 @@ def verify_catalog_sync_and_json():
             assert entry["upstream_firmware_available"] is True
             assert len(entry.get("upstream_firmware_files", [])) >= 3
         assert entry["family"] in ("CS35L41", "CS35L56")
+        expected_status = {
+            1: "RECOGNIZED_CANDIDATE",
+            2: "TECHNICALLY_SUPPORTABLE",
+            3: "PRODUCTION_SUPPORTED",
+        }[entry["level"]]
+        assert entry["status"] == expected_status, (
+            f"Status mismatch for {entry['subsystem']}: {entry['status']} != {expected_status}"
+        )
+        assert "level_name" not in entry, f"Unexpected level_name key on {entry['subsystem']}"
         if entry["level"] == 3:
             assert entry["missing_reason"] == "NONE"
+            assert "cirrusaudiofixup:readme+firmware" in entry.get("provenance", []), (
+                f"Missing cirrusaudiofixup provenance on {entry['subsystem']}"
+            )
             l3.add(ssid)
         else:
             assert entry["missing_reason"] != "NONE"

@@ -139,19 +139,19 @@ The output archive will be placed at `~/Desktop/cirrus-evidence.XXXXXX.zip`.
 
 When an attachment or runtime failure occurs, `Cirrus_Attach_First_Reason` or `Cirrus_Diag_FirstFailure` records the primary cause:
 
-| Code                                   | Meaning                                                                    | Recommended Action                                                                         |
-| :------------------------------------- | :------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------- |
-| `PROVIDER_MISSING`                     | Required SPI or I2C communication provider was not found.                  | Check ACPI tables, controller drivers, and VoodooI2C installation.                         |
-| `I2C_TRANSFER` / `SPI_TRANSFER`        | Low-level bus read/write failed.                                           | Check bus wiring, ACPI resources, clock rates, and pull-up configuration.                  |
-| `RESET_GPIO` / `RESET_WRITE`           | Amplifier hardware reset pulse failed.                                     | Check GPIO controller pin ownership and reset pin index in ACPI.                           |
-| `DEVICE_ID`                            | Readout ID did not match a supported Cirrus chip (`0x35A40` or `0x35A56`). | Verify chip model; unsupported revisions (e.g., CS35L41 A0) are rejected.                  |
-| `OTP_BOOT_ERROR` / `OTP_TIMEOUT`       | OTP memory trim readout failed.                                            | Inspect hardware supply voltages and power sequencing.                                     |
-| `FIRMWARE_MISSING`                     | No matching WMFW or BIN tuning files found in kext.                        | Check subsystem ID and speaker ID; verify resources in `FirmwareData.inc`.                 |
-| `FIRMWARE_PARSE` / `COEFFICIENT_PARSE` | WMFW header, memory map, or BIN data corrupted.                            | File issue with original Linux/Windows firmware dump.                                      |
-| `DSP_BOOT` / `DSP_MAILBOX`             | DSP core did not boot or mailbox command timed out.                        | Check clock delivery (ASP bit clock) and boost power supply.                               |
-| `PLL_UNLOCKED`                         | Audio PLL lost lock on the incoming stream clock.                          | Verify AppleALC output format is set to **48 kHz** (stereo or supported 4-channel format). |
-| `AMP_PROTECTION`                       | Silicon protection triggered (overcurrent, overtemperature).               | Stop playback immediately; check speaker impedance and tuning coefficients.                |
-| `PLAYBACK_INVARIANT`                   | Register readback did not match active playback state.                     | Review unified logs for transfer errors during unmute.                                     |
+| Code                                   | Meaning                                                                    | Recommended Action                                                                             |
+| :------------------------------------- | :------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------- |
+| `PROVIDER_MISSING`                     | Required SPI or I2C communication provider was not found.                  | Check ACPI tables, controller drivers, and VoodooI2C installation.                             |
+| `I2C_TRANSFER` / `SPI_TRANSFER`        | Low-level bus read/write failed.                                           | Check bus wiring, ACPI resources, clock rates, and pull-up configuration.                      |
+| `RESET_GPIO` / `RESET_WRITE`           | Amplifier hardware reset pulse failed.                                     | Check GPIO controller pin ownership and reset pin index in ACPI.                               |
+| `DEVICE_ID`                            | Readout ID did not match a supported Cirrus chip (`0x35A40` or `0x35A56`). | Verify chip model; unsupported revisions (e.g., CS35L41 A0) are rejected.                      |
+| `OTP_BOOT_ERROR` / `OTP_TIMEOUT`       | OTP memory trim readout failed.                                            | Inspect hardware supply voltages and power sequencing.                                         |
+| `FIRMWARE_MISSING`                     | No matching WMFW or BIN tuning files found in kext.                        | Check subsystem ID and speaker ID; verify resources in `FirmwareData.inc`.                     |
+| `FIRMWARE_PARSE` / `COEFFICIENT_PARSE` | WMFW header, memory map, or BIN data corrupted.                            | File issue with original Linux/Windows firmware dump.                                          |
+| `DSP_BOOT` / `DSP_MAILBOX`             | DSP core did not boot or mailbox command timed out.                        | Check clock delivery (ASP bit clock) and boost power supply.                                   |
+| `PLL_UNLOCKED`                         | Audio PLL lost lock on the incoming stream clock.                          | Verify the host HDA output format is set to **48 kHz** (stereo or supported 4-channel format). |
+| `AMP_PROTECTION`                       | Silicon protection triggered (overcurrent, overtemperature).               | Stop playback immediately; check speaker impedance and tuning coefficients.                    |
+| `PLAYBACK_INVARIANT`                   | Register readback did not match active playback state.                     | Review unified logs for transfer errors during unmute.                                         |
 
 ---
 

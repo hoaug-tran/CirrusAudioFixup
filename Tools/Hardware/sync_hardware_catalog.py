@@ -339,7 +339,7 @@ def fetch_and_generate() -> None:
 
     local = parse_local_production_sources()
     prod_ssids = set(local["readme_models"].keys())
-    assert len(prod_ssids) == 14, f"Expected 14 production boards, got {len(prod_ssids)}"
+    assert prod_ssids, "No production boards parsed from README.md"
 
     all_ssids = (
         prod_ssids

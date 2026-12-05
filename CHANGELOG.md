@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.2.2] - 2026-12-03
+## [1.2.2] - 2026-12-05
 
 ### CS35L41
 
@@ -8,9 +8,13 @@
 
 ### Platform & Infrastructure
 
-- Added opt-in support (`-cirrushda`) for standalone macOS 26+ HDA audio drivers (`NMXAudio`, `VoodooHDA` 3.7.0x LE/BL, `WTLAudio`, `VoodooHDA-SOF`, `HDAUniversal`, and generic `IOAudioFamily`-based HDA kexts) while keeping native `AppleHDA` + `AppleALC` and `SimpleHDA` default behavior unchanged.
-- Added host HDA driver classification and fail-closed speaker-route policy (`AudioRoutePolicy`), including registry-sync observation for drivers that embed or alias `IOAudioFamily`, dedicated-engine matching for `NMXAudio`, `'espk'` speaker selector mapping for `VoodooHDA`, and ambiguity rejection for conflicting speaker engines.
-- Published `Cirrus_Audio_Driver` alongside `Cirrus_Audio_Event_Mode` and `Cirrus_Playback_Route_Policy` diagnostics in IORegistry (`ALT_AUDIO_DRIVER_OPT_IN_REQUIRED`, `AMBIGUOUS_SPEAKER_ENGINE`, `IOAUDIO_REGISTRY_SYNC`).
+- Added opt-in support (`-cirrushda`) for standalone macOS 26+ HDA audio drivers (`NMXAudio`, `VoodooHDA` 3.7.0x LE/BL, `WTLAudio`, `VoodooHDA-SOF`, `HDAUniversal`, and generic `IOAudioFamily`-based HDA kexts), while keeping native `AppleHDA` + `AppleALC` and `SimpleHDA` default behavior unchanged.
+- Added host HDA driver detection, fail-closed speaker-route policy (registry-sync observation for embedded/aliased `IOAudioFamily`, dedicated-engine matching for `NMXAudio`, `'espk'` speaker selector mapping for `VoodooHDA`, and ambiguity rejection), and `Cirrus_Audio_Driver` / `Cirrus_Audio_Event_Mode` / `Cirrus_Playback_Route_Policy` IORegistry diagnostics.
+- Fixed SPI sleep/wake handling by deferring amplifier suspend cleanup when the native SPI controller is already powered down, re-asserting authorized platform GPIO hardware reset on SPI wake, and clearing stale playback faults on clean reinitialization ([#25](https://github.com/hoaug-tran/CirrusAudioFixup/issues/25)).
+
+### Acknowledgments
+
+- Thanks to [@vorobevv910-cpu](https://github.com/vorobevv910-cpu) for hardware dumps and on-device testing of Lenovo Legion 7 16IAX7 (`17AA:386F`) and `-cirrushda` (`NMXAudio`) on macOS 26 Tahoe ([#28](https://github.com/hoaug-tran/CirrusAudioFixup/issues/28)).
 
 ## [1.2.1] - 2026-11-24
 

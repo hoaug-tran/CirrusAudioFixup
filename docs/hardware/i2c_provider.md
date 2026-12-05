@@ -39,7 +39,8 @@ ioreg -lw0 -p IOService -r -c VoodooI2CDeviceNub
 
 If transfers fail, check `Cirrus_Communication_Status` in IORegistry. Ensure that:
 
-- `VoodooI2C.kext` and the required platform I2C controller plugin (for your Intel/AMD I2C controller) are loaded.
+- `VoodooI2CServices.kext`, `VoodooGPIO.kext`, and `VoodooInput.kext` are enabled and ordered **before** `VoodooI2C.kext` in OpenCore's `Kernel → Add`.
+- `VoodooI2C.kext` and the required platform I2C controller plugin (for your Intel/AMD I2C controller) are loaded. On newer Intel PCHs whose I2C PCI ID is not listed in `VoodooI2C/Info.plist` (such as Alder Lake-S/HX `8086:7ACE`), add a compatible Intel LPSS I2C `device-id` property (e.g., `<e8340000>`) on the I2C PCI controller under `DeviceProperties`.
 - `CirrusAudioFixup.kext` is loaded **after** `VoodooI2C.kext` in OpenCore's `Kernel → Add`.
 
 [Back to main guide](../../README.md#requirements)

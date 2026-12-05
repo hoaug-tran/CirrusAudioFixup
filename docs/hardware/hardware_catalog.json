@@ -5095,22 +5095,17 @@
       "model": "Lenovo Legion 7 16IAX7 (2022)",
       "family": "CS35L41",
       "level": 3,
-      "status": "TECHNICALLY_SUPPORTABLE",
+      "status": "PRODUCTION_SUPPORTED",
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
       "missing_reason": "NONE",
       "provenance": [
+        "cirrusaudiofixup:readme+firmware",
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
         "linux-firmware:WHENCE"
-      ],
-      "upstream_firmware_files": [
-        "cirrus/cs35l41-dsp1-spk-prot-17aa386f-l0.bin",
-        "cirrus/cs35l41-dsp1-spk-prot-17aa386f-r0.bin",
-        "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
-      ],
-      "level_name": "PRODUCTION_SUPPORTED"
+      ]
     },
     {
       "subsystem": "17AA:3874",

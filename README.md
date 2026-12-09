@@ -183,7 +183,7 @@ The first field identifies the bus of each bound Cirrus device. If nothing appea
 | Supported serial-bus controller and ACPI resources                                                              | Required                              | Required                              |
 | Matching board configuration, firmware and speaker tuning                                                       | Required                              | Required                              |
 
-The I2C provider is available in **[hoaug-tran/VoodooI2C, branch `main`](https://github.com/hoaug-tran/VoodooI2C/tree/main)**. It exposes `VoodooI2CTransferToAddress`, the interface used by this driver. The fork's `master` branch is not interchangeable with `main` for this interface. Use the compatible provider and controller components for your platform; the VoodooI2C version number alone does not establish compatibility.
+The I2C provider requires a `VoodooI2C.kext` build that exposes `VoodooI2CTransfer` on `VoodooI2CDeviceNub` (available in [hoaug-tran/VoodooI2C](https://github.com/hoaug-tran/VoodooI2C); see [`docs/hardware/i2c_provider.md`](docs/hardware/i2c_provider.md)). Use the compatible provider and controller components for your platform; the VoodooI2C version number alone does not establish compatibility.
 
 > [!IMPORTANT]
 > Supported machines do not need an amplifier SSID override, a bus-selection argument or DSP bypass for normal playback. The host HDA driver (`AppleHDA` + `AppleALC` by default, or a standalone kext with `-cirrushda`) must provide the correct speaker route first; CirrusAudioFixup then manages the amplifiers on that path.
@@ -215,7 +215,7 @@ Load `Lilu.kext` before `AppleALC.kext` and `CirrusAudioFixup.kext`.
 | **I2C**            | Lilu → AppleALC (or standalone HDA kext) → custom VoodooI2C → CirrusAudioFixup                         |
 | **SPI**            | Lilu → AppleALC (or standalone HDA kext) → CirrusAudioFixup; VoodooI2C is not needed for the amplifier |
 
-For I2C, install the complete [custom VoodooI2C package](https://github.com/hoaug-tran/VoodooI2C/tree/main) and load CirrusAudioFixup after VoodooI2C. See [how to identify the bus](#identify-i2c-or-spi) if you are unsure.
+For I2C, install the complete [VoodooI2C package with `VoodooI2CTransfer` support](https://github.com/hoaug-tran/VoodooI2C) and load CirrusAudioFixup after VoodooI2C. See [how to identify the bus](#identify-i2c-or-spi) if you are unsure.
 
 Keep existing ACPI and controller configuration required by the machine. No fixed namespace such as `_SB.I2C0` is required across all supported boards. Remove duplicate CirrusAudioFixup entries and validate the OpenCore configuration after changing it.
 
@@ -501,7 +501,7 @@ Thanks to **Cirrus Logic**, the **Linux ALSA/ASoC contributors**, **Acidanthera*
 - [Lilu](https://github.com/acidanthera/Lilu) - kernel patching and integration framework.
 - [AppleALC](https://github.com/acidanthera/AppleALC) - host codec support.
 - [MacKernelSDK](https://github.com/acidanthera/MacKernelSDK) - kernel headers and build support.
-- [VoodooI2C](https://github.com/VoodooI2C/VoodooI2C) - I2C controller framework; [the custom provider fork](https://github.com/hoaug-tran/VoodooI2C/tree/main) supplies the addressed-transfer interface used here.
+- [VoodooI2C](https://github.com/VoodooI2C/VoodooI2C) - I2C controller framework; [hoaug-tran/VoodooI2C](https://github.com/hoaug-tran/VoodooI2C) provides the `VoodooI2CTransfer` interface used here.
 - [OpenCorePkg](https://github.com/acidanthera/OpenCorePkg) - bootloader and kernel extension injection.
 
 ## License

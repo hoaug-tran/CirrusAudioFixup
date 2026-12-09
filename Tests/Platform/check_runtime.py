@@ -197,7 +197,8 @@ using UInt32=uint32_t;
 using IOReturn=int;
 struct RegisterSequence { UInt32 reg,mask,value,delayUs; bool updateBits; };
 constexpr bool kOSBooleanTrue=true;
-#define VOODOO_I2C_TRANSFER_TO_ADDRESS "VoodooI2CTransferToAddress"
+#define kVoodooI2CTransferKey "VoodooI2CTransfer"
+#define kVoodooI2CTransfer10Bit 0x0001
 static unsigned hostSleepCount = 0;
 inline void IOSleep(unsigned) { ++hostSleepCount; }
 static uint64_t hostNowNs = 0;
@@ -210,7 +211,7 @@ struct OSString {
     void release() { delete this; }
 };
 struct Timer { unsigned scheduled=0,cancelled=0,lastDelay=0; void setTimeoutMS(unsigned delay) { ++scheduled; lastDelay=delay; } void cancelTimeout() { ++cancelled; } };
-struct VoodooI2CAddressedTransfer { UInt8 address; UInt8* writeBuffer; UInt16 writeLength; UInt8* readBuffer; UInt16 readLength; };
+struct VoodooI2CTransferRequest { const UInt8* writeBuffer; UInt8* readBuffer; UInt16 writeLength; UInt16 readLength; UInt16 address; UInt16 flags; };
 class IOService {
 public:
     unsigned calls=0;
@@ -220,14 +221,15 @@ using Provider=IOService;
 namespace cirrus::transport {
 class VoodooI2CProvider {
     IOService* provider;
-    UInt8 address;
+    UInt16 address;
+    bool tenBit{false};
     IOReturn result{kIOReturnNotReady};
 public:
-    VoodooI2CProvider(IOService* p, UInt8 a) : provider(p), address(a) {}
-    bool transfer(UInt8* writeBuffer, UInt16 writeLength, UInt8* readBuffer, UInt16 readLength) {
+    VoodooI2CProvider(IOService* p, UInt16 a, bool t = false) : provider(p), address(a), tenBit(t) {}
+    bool transfer(const UInt8* writeBuffer, UInt16 writeLength, UInt8* readBuffer, UInt16 readLength) {
         if (!provider) { result=kIOReturnNotReady; return false; }
-        VoodooI2CAddressedTransfer request{address,writeBuffer,writeLength,readBuffer,readLength};
-        result=provider->callPlatformFunction(VOODOO_I2C_TRANSFER_TO_ADDRESS,false,&request,nullptr,nullptr,nullptr);
+        VoodooI2CTransferRequest request{writeBuffer,readBuffer,writeLength,readLength,address,UInt16(tenBit ? kVoodooI2CTransfer10Bit : 0)};
+        result=provider->callPlatformFunction(kVoodooI2CTransferKey,false,&request,nullptr,nullptr,nullptr);
         return result==0;
     }
     IOReturn lastReturn() const { return result; }

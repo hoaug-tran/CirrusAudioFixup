@@ -1,41 +1,48 @@
-// Custom VoodooI2C addressed provider ABI. This adapter dispatches a combined
+// VoodooI2C addressed-transfer provider ABI. This adapter dispatches a combined
 // transaction; register width, endian and silicon rules belong to RegisterMap.
 #pragma once
 #include <IOKit/IOLib.h>
 #include <IOKit/IOService.h>
 #include <stddef.h>
 
-#ifndef VOODOO_I2C_TRANSFER_TO_ADDRESS
-#define VOODOO_I2C_TRANSFER_TO_ADDRESS "VoodooI2CTransferToAddress"
+#ifndef kVoodooI2CTransferKey
+#define kVoodooI2CTransferKey "VoodooI2CTransfer"
 #endif
 
-struct VoodooI2CAddressedTransfer {
-    // Layout must match the provider's callPlatformFunction implementation.
+#ifndef kVoodooI2CTransfer10Bit
+#define kVoodooI2CTransfer10Bit 0x0001
+#endif
+
+struct VoodooI2CTransferRequest {
+    // Layout must match VoodooI2CDeviceNub::callPlatformFunction.
     // Buffers are borrowed for the synchronous call and must remain valid.
-    uint8_t address;
-    uint8_t* writeBuffer;
-    uint16_t writeLength;
+    const uint8_t* writeBuffer;
     uint8_t* readBuffer;
+    uint16_t writeLength;
     uint16_t readLength;
+    uint16_t address;
+    uint16_t flags;
 };
 
-// Request layout shared with the custom provider; see docs/hardware/i2c_provider.md.
-// Never pack or reorder this private ABI.
-#if UINTPTR_MAX == UINT64_MAX
-static_assert(sizeof(VoodooI2CAddressedTransfer) == 40 && alignof(VoodooI2CAddressedTransfer) == 8, "custom provider request ABI");
-static_assert(offsetof(VoodooI2CAddressedTransfer, address) == 0 && offsetof(VoodooI2CAddressedTransfer, writeBuffer) == 8 &&
-                  offsetof(VoodooI2CAddressedTransfer, writeLength) == 16 && offsetof(VoodooI2CAddressedTransfer, readBuffer) == 24 &&
-                  offsetof(VoodooI2CAddressedTransfer, readLength) == 32,
-              "custom provider request field offsets");
+// Request layout shared with VoodooI2CDeviceNub; see docs/hardware/i2c_provider.md.
+// Never pack or reorder this ABI.
+#if defined(__LP64__) && __LP64__
+static_assert(sizeof(VoodooI2CTransferRequest) == 24 && alignof(VoodooI2CTransferRequest) == 8, "VoodooI2C transfer request ABI");
+static_assert(offsetof(VoodooI2CTransferRequest, writeBuffer) == 0 && offsetof(VoodooI2CTransferRequest, readBuffer) == 8 &&
+                  offsetof(VoodooI2CTransferRequest, writeLength) == 16 && offsetof(VoodooI2CTransferRequest, readLength) == 18 &&
+                  offsetof(VoodooI2CTransferRequest, address) == 20 && offsetof(VoodooI2CTransferRequest, flags) == 22,
+              "VoodooI2C transfer request field offsets");
 #endif
 
 namespace cirrus::transport {
     class VoodooI2CProvider final {
       public:
-        VoodooI2CProvider(IOService* provider, uint8_t targetAddress) : mProvider(provider), mTargetAddress(targetAddress) {}
+        VoodooI2CProvider(IOService* provider, uint16_t targetAddress, bool tenBit = false, const OSSymbol* transferSymbol = nullptr)
+            : mProvider(provider), mTransferSymbol(transferSymbol), mTargetAddress(targetAddress), mTenBit(tenBit) {}
         IOReturn lastReturn() const { return mLastReturn; }
-        bool transfer(uint8_t* writeBuf, uint16_t writeLen, uint8_t* readBuf, uint16_t readLen) {
-            if (mTargetAddress > 0x7F || (writeLen && !writeBuf) || (readLen && !readBuf) || (!writeLen && !readLen)) {
+        bool transfer(const uint8_t* writeBuf, uint16_t writeLen, uint8_t* readBuf, uint16_t readLen) {
+            const uint16_t maxAddress = mTenBit ? 0x3FF : 0x7F;
+            if (mTargetAddress > maxAddress || (writeLen && !writeBuf) || (readLen && !readBuf) || (!writeLen && !readLen)) {
                 mLastReturn = kIOReturnBadArgument;
                 return false;
             }
@@ -44,21 +51,26 @@ namespace cirrus::transport {
                 return false;
             }
 
-            VoodooI2CAddressedTransfer request{};
-            request.address = mTargetAddress;
+            VoodooI2CTransferRequest request{};
             request.writeBuffer = writeBuf;
-            request.writeLength = writeLen;
             request.readBuffer = readBuf;
+            request.writeLength = writeLen;
             request.readLength = readLen;
+            request.address = mTargetAddress;
+            request.flags = mTenBit ? kVoodooI2CTransfer10Bit : 0;
 
-            mLastReturn = mProvider->callPlatformFunction(VOODOO_I2C_TRANSFER_TO_ADDRESS, true, &request, nullptr, nullptr, nullptr);
+            mLastReturn =
+                mTransferSymbol ? mProvider->callPlatformFunction(mTransferSymbol, false, &request, nullptr, nullptr, nullptr)
+                                : mProvider->callPlatformFunction(kVoodooI2CTransferKey, false, &request, nullptr, nullptr, nullptr);
             return mLastReturn == kIOReturnSuccess;
         }
 
       private:
         // Borrowed through the synchronous call.
         IOService* mProvider{nullptr};
-        uint8_t mTargetAddress{0};
+        const OSSymbol* mTransferSymbol{nullptr};
+        uint16_t mTargetAddress{0};
+        bool mTenBit{false};
         IOReturn mLastReturn{kIOReturnSuccess};
     };
 }

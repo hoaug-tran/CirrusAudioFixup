@@ -120,9 +120,11 @@ inline void IOSleep(unsigned) {}
         r"""
 #pragma once
 #include "IOLib.h"
+class OSSymbol;
 class IOService {
 public:
     virtual ~IOService()=default;
+    virtual IOReturn callPlatformFunction(const OSSymbol*,bool,void*,void*,void*,void*)=0;
     virtual IOReturn callPlatformFunction(const char*,bool,void*,void*,void*,void*)=0;
 };
 """,
@@ -140,15 +142,24 @@ public:
 #include "Core/RegisterMap.hpp"
 bool gCirrusDebug=false;
 struct Provider final : IOService {
-    IOReturn result=0; unsigned calls=0; uint8_t address=0; std::vector<uint8_t> bytes;
-    IOReturn callPlatformFunction(const char* name,bool wait,void* ptr,void*,void*,void*) override {
-        assert(std::strcmp(name,VOODOO_I2C_TRANSFER_TO_ADDRESS)==0 && wait);
-        auto& request=*static_cast<VoodooI2CAddressedTransfer*>(ptr);
-        ++calls; address=request.address;
+    IOReturn result=0; unsigned calls=0; unsigned symbolCalls=0; uint16_t address=0; uint16_t flags=0; std::vector<uint8_t> bytes;
+    IOReturn handleRequest(void* ptr) {
+        auto& request=*static_cast<VoodooI2CTransferRequest*>(ptr);
+        ++calls; address=request.address; flags=request.flags;
+        bytes.clear();
         if(request.writeBuffer) bytes.assign(request.writeBuffer,request.writeBuffer+request.writeLength);
         if(result==0 && request.readBuffer)
             for(unsigned i=0;i<request.readLength;++i) request.readBuffer[i]=uint8_t(0x11*(i+1));
         return result;
+    }
+    IOReturn callPlatformFunction(const OSSymbol* sym,bool wait,void* ptr,void*,void*,void*) override {
+        assert(sym!=nullptr && !wait);
+        ++symbolCalls;
+        return handleRequest(ptr);
+    }
+    IOReturn callPlatformFunction(const char* name,bool wait,void* ptr,void*,void*,void*) override {
+        assert(std::strcmp(name,kVoodooI2CTransferKey)==0 && !wait);
+        return handleRequest(ptr);
     }
 };
 int main() {
@@ -170,7 +181,10 @@ int main() {
     assert(generic.write(0x2018,0x12345678));
     assert(provider.bytes==std::vector<uint8_t>({0,0,0x20,0x18,0x12,0x34,0x56,0x78}));
     uint8_t prefix[4]{};
-    assert(controller.transfer({0x41,true},prefix,4,nullptr,0)==kIOReturnBadArgument);
+    assert(controller.transfer({0x141,true},prefix,4,nullptr,0)==kIOReturnSuccess);
+    assert(provider.address==0x141 && provider.flags==kVoodooI2CTransfer10Bit);
+    assert(controller.transfer({0x400,true},prefix,4,nullptr,0)==kIOReturnBadArgument);
+    assert(controller.transfer({0x80,false},prefix,4,nullptr,0)==kIOReturnBadArgument);
     provider.result=-77;
     assert(!bus.write(0x2018,0) && bus.lastReturn()==-77);
     unsigned beforePoll=provider.calls;
@@ -180,6 +194,14 @@ int main() {
     assert(!missing.transfer(prefix,4,nullptr,0) && missing.lastReturn()==kIOReturnNotReady);
     cirrus::transport::VoodooI2CProvider invalid(&provider,0x80);
     assert(!invalid.transfer(prefix,4,nullptr,0) && invalid.lastReturn()==kIOReturnBadArgument);
+    provider.result=0;
+    uint8_t rxOnly[2]{};
+    const auto* dummySym=reinterpret_cast<const OSSymbol*>(uintptr_t(0x1));
+    cirrus::transport::VoodooI2CProvider symProvider(&provider,0x41,false,dummySym);
+    assert(symProvider.transfer(nullptr,0,rxOnly,2) && provider.symbolCalls==1 && rxOnly[0]==0x11 && rxOnly[1]==0x22);
+    assert(!symProvider.transfer(nullptr,0,nullptr,0) && symProvider.lastReturn()==kIOReturnBadArgument);
+    assert(!symProvider.transfer(nullptr,4,nullptr,0) && symProvider.lastReturn()==kIOReturnBadArgument);
+    assert(!symProvider.transfer(nullptr,0,nullptr,4) && symProvider.lastReturn()==kIOReturnBadArgument);
 }
 """,
         encoding="utf-8",

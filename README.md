@@ -183,7 +183,7 @@ The first field identifies the bus of each bound Cirrus device. If nothing appea
 | Supported serial-bus controller and ACPI resources                                                              | Required                              | Required                              |
 | Matching board configuration, firmware and speaker tuning                                                       | Required                              | Required                              |
 
-The I2C provider requires a `VoodooI2C.kext` build that exposes `VoodooI2CTransfer` on `VoodooI2CDeviceNub` (available in [hoaug-tran/VoodooI2C](https://github.com/hoaug-tran/VoodooI2C); see [`docs/hardware/i2c_provider.md`](docs/hardware/i2c_provider.md)). Use the compatible provider and controller components for your platform; the VoodooI2C version number alone does not establish compatibility.
+The I2C provider requires a `VoodooI2C.kext` build that exposes `VoodooI2CTransfer` on `VoodooI2CDeviceNub` (see [`docs/hardware/i2c_provider.md`](docs/hardware/i2c_provider.md)). Support has been submitted upstream in [VoodooI2C/VoodooI2C#601](https://github.com/VoodooI2C/VoodooI2C/pull/601); until an official VoodooI2C release includes it, use a build from [hoaug-tran/VoodooI2C](https://github.com/hoaug-tran/VoodooI2C). Use the compatible provider and controller components for your platform; the VoodooI2C version number alone does not establish compatibility.
 
 > [!IMPORTANT]
 > Supported machines do not need an amplifier SSID override, a bus-selection argument or DSP bypass for normal playback. The host HDA driver (`AppleHDA` + `AppleALC` by default, or a standalone kext with `-cirrushda`) must provide the correct speaker route first; CirrusAudioFixup then manages the amplifiers on that path.
@@ -501,7 +501,7 @@ Thanks to **Cirrus Logic**, the **Linux ALSA/ASoC contributors**, **Acidanthera*
 - [Lilu](https://github.com/acidanthera/Lilu) - kernel patching and integration framework.
 - [AppleALC](https://github.com/acidanthera/AppleALC) - host codec support.
 - [MacKernelSDK](https://github.com/acidanthera/MacKernelSDK) - kernel headers and build support.
-- [VoodooI2C](https://github.com/VoodooI2C/VoodooI2C) - I2C controller framework; [hoaug-tran/VoodooI2C](https://github.com/hoaug-tran/VoodooI2C) provides the `VoodooI2CTransfer` interface used here.
+- [VoodooI2C](https://github.com/VoodooI2C/VoodooI2C) - I2C controller framework; `VoodooI2CTransfer` support is submitted upstream in [VoodooI2C/VoodooI2C#601](https://github.com/VoodooI2C/VoodooI2C/pull/601) and currently built from [hoaug-tran/VoodooI2C](https://github.com/hoaug-tran/VoodooI2C).
 - [OpenCorePkg](https://github.com/acidanthera/OpenCorePkg) - bootloader and kernel extension injection.
 
 ## License

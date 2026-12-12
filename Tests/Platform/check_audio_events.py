@@ -442,6 +442,34 @@ int main() {
         assert(deliveries==2 && delivered.speakers && delivered.engineRunning && delivered.requiresRegistryPoll);
         regPromote->free(); delete regPromote;
         assert(pciAlias.refs==1 && hpAlias.refs==1 && hpAliasSel.refs==1 && spkAlias.refs==1 && spkAliasSel.refs==1);
+
+        // Late second speaker engine published after binding a registry-polled speaker must fail closed as ambiguous.
+        IOService pciLateAmb,hdauLateAmb,lateSpk1,lateSel1,lateSpk2,lateSel2;
+        child(hdauLateAmb,pciLateAmb,"HDAUniversalDevice");
+        hdauLateAmb.properties["CFBundleIdentifier"]=new OSString("org.olarila.driver.HDAUniversal");
+        child(lateSpk1,hdauLateAmb,"HDAUniversalEngine","IOAudioEngine"); child(lateSel1,lateSpk1,"IOAudioSelectorControl");
+        selector(lateSel1,0x6F757470,0x6973706B);
+        baseState(&lateSpk1,1);
+        deliveries=0;
+        auto* regLateAmb=AudioEventSource::create(&pciLateAmb,&pciLateAmb,receive,true);
+        assert(regLateAmb && regLateAmb->attach()); regLateAmb->checkForWork();
+        assert(deliveries==1 && delivered.speakers && delivered.engineRunning && delivered.requiresRegistryPoll && !delivered.ambiguous);
+        // Advance past the initial tick, then publish a second speaker engine and verify ambiguity fails closed.
+        regLateAmb->refreshRoute(); regLateAmb->checkForWork();
+        assert(deliveries==1 && !regLateAmb->snapshot().ambiguous);
+        child(lateSpk2,hdauLateAmb,"HDAUniversalEngine","IOAudioEngine"); child(lateSel2,lateSpk2,"IOAudioSelectorControl");
+        selector(lateSel2,0x6F757470,0x6973706B);
+        baseState(&lateSpk2,1);
+        for (int tick = 0; tick < 10 && !regLateAmb->snapshot().ambiguous; ++tick) {
+            regLateAmb->refreshRoute();
+            regLateAmb->checkForWork();
+        }
+        auto lateAmbSnap=regLateAmb->snapshot();
+        assert(deliveries==2 && lateAmbSnap.ambiguous && !lateAmbSnap.routeKnown && !lateAmbSnap.speakers && !lateAmbSnap.engineRunning);
+        auto lateAmbDecision=evaluateAudioRoutePolicy(lateAmbSnap,true);
+        assert(!lateAmbDecision.permitsPlayback && !strcmp(lateAmbDecision.policy,"AMBIGUOUS_SPEAKER_ENGINE"));
+        regLateAmb->free(); delete regLateAmb;
+        assert(pciLateAmb.refs==1 && lateSpk1.refs==1 && lateSel1.refs==1 && lateSpk2.refs==1 && lateSel2.refs==1);
         controlHook=true; engineHook=true;
     }
 

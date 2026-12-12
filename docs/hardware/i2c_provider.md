@@ -1,6 +1,6 @@
 # Custom I2C Provider Interface
 
-Cirrus smart amplifiers on I2C buses (such as Lenovo Legion, Lenovo ThinkBook 16p G6, ASUS Zenbook 14, ASUS ROG Zephyrus G14 GA403UV, and HP ENVY x360 15-ey0xxx laptops) require a `VoodooI2C.kext` build with `VoodooI2CTransfer` support (available in [hoaug-tran/VoodooI2C](https://github.com/hoaug-tran/VoodooI2C)).
+Cirrus smart amplifiers on I2C buses (such as Lenovo Legion, Lenovo ThinkBook 16p G6, ASUS Zenbook 14, ASUS ROG Zephyrus G14 GA403UV, and HP ENVY x360 15-ey0xxx laptops) require a `VoodooI2C.kext` build with `VoodooI2CTransfer` support. This interface has been submitted upstream in [VoodooI2C/VoodooI2C#601](https://github.com/VoodooI2C/VoodooI2C/pull/601); until an official VoodooI2C release includes it, use a build from [hoaug-tran/VoodooI2C](https://github.com/hoaug-tran/VoodooI2C).
 
 The provider exposes the `VoodooI2CTransfer` platform function, which allows CirrusAudioFixup to communicate with multiple amplifier addresses through a single device nub.
 

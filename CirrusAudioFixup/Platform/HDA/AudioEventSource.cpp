@@ -557,29 +557,29 @@ void CirrusAudioEventSource::refreshRoute() {
         if (needsPoll) {
             syncBoundEngineFromRegistry();
             IOLockLock(mMailboxLock);
-            bool runPromoteScan = false;
+            bool runSelectorScan = false;
             const auto currentDriver = mState.driver;
             auto* currentEngine = mEngine;
-            if (mAttached && mEngine != nullptr && mState.requiresRegistryPoll && !mState.speakers && !mDedicatedEngine &&
-                mAllowAlternateHost && cirrus::platform::hda::isAlternateAudioHost(mState.driver)) {
-                runPromoteScan = (mSpeakerPromoteTick == 0);
+            if (mAttached && mEngine != nullptr && mState.requiresRegistryPoll && !mDedicatedEngine && mAllowAlternateHost &&
+                cirrus::platform::hda::isAlternateAudioHost(mState.driver)) {
+                runSelectorScan = (mSpeakerPromoteTick == 0);
                 mSpeakerPromoteTick = uint8_t((mSpeakerPromoteTick + 1) % 10);
             } else {
                 mSpeakerPromoteTick = 0;
             }
             IOLockUnlock(mMailboxLock);
-            if (runPromoteScan) {
+            if (runSelectorScan) {
                 auto scan = scanOutputSelectors(mController, currentDriver);
                 uint32_t promotedState = 0;
-                const bool hasPromotedState =
-                    scan.speakerCount == 1 && scan.speakerEngine && readNumber(scan.speakerEngine, "IOAudioEngineState", promotedState);
+                const bool hasPromotedState = scan.speakerCount == 1 && scan.speakerEngine && scan.speakerEngine != currentEngine &&
+                                              readNumber(scan.speakerEngine, "IOAudioEngineState", promotedState);
                 IORegistryEntry* staleEngine = nullptr;
                 IORegistryEntry* staleSelector = nullptr;
                 IOLockLock(mMailboxLock);
-                if (mAttached && mEngine == currentEngine && mState.requiresRegistryPoll && !mState.speakers && !mDedicatedEngine) {
+                if (mAttached && mEngine == currentEngine && mState.requiresRegistryPoll && !mDedicatedEngine) {
                     if (scan.speakerCount > 1) {
                         resetBindingLocked(true, staleEngine, staleSelector);
-                    } else if (scan.speakerCount == 1 && scan.speakerEngine && scan.speakerEngine != currentEngine) {
+                    } else if (!mState.speakers && scan.speakerCount == 1 && scan.speakerEngine && scan.speakerEngine != currentEngine) {
                         staleEngine = mEngine;
                         staleSelector = mSelector;
                         mEngine = scan.speakerEngine;

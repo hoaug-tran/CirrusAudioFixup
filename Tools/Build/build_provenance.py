@@ -10,8 +10,28 @@ import subprocess
 import datetime
 
 
+PINNED_DEPENDENCIES = {
+    "MacKernelSDK": "7af1933c27aefcbdf4809ee44478829aad30f9c1",
+    "Lilu": "e4748cc081bf060302c7d3c44a643ce1d11b7e1d",
+}
+
+
 def git(root, *args):
     return subprocess.check_output(["git", "-C", str(root), *args])
+
+
+def verify_dependencies(root):
+    for name, revision in PINNED_DEPENDENCIES.items():
+        dependency = root / name
+        top = Path(os.fsdecode(git(dependency, "rev-parse", "--show-toplevel")).strip())
+        if top.resolve() != dependency.resolve():
+            raise ValueError(f"{name} must be an independent dependency checkout")
+        actual = git(dependency, "rev-parse", "HEAD").decode().strip()
+        if actual != revision:
+            raise ValueError(f"{name}: expected {revision}, found {actual}; checkout was not changed")
+        if git(dependency, "status", "--porcelain=v1", "--untracked-files=all").strip():
+            raise ValueError(f"{name}: dependency checkout is modified; changes were preserved")
+        print(f"PASS pinned dependency: {name} {revision}")
 
 
 def snapshot(root):
@@ -129,14 +149,19 @@ def finalize(root, baseline, bundle, configuration, binary_uuid, symbols_uuid):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("snapshot", "finalize"))
+    parser.add_argument("action", choices=("verify-dependencies", "snapshot", "finalize"))
     parser.add_argument("--root", type=Path, required=True)
-    parser.add_argument("--snapshot", type=Path, required=True)
+    parser.add_argument("--snapshot", type=Path)
     parser.add_argument("--bundle", type=Path)
     parser.add_argument("--configuration")
     parser.add_argument("--binary-uuid")
     parser.add_argument("--symbols-uuid")
     args = parser.parse_args()
+    if args.action == "verify-dependencies":
+        verify_dependencies(args.root)
+        return
+    if args.snapshot is None:
+        parser.error("--snapshot is required for snapshot and finalize")
     if args.action == "snapshot":
         args.snapshot.write_text(
             json.dumps(snapshot(args.root), sort_keys=True), encoding="utf-8"

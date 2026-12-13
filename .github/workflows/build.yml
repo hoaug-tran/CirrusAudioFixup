@@ -42,7 +42,9 @@ jobs:
           python3 --version
 
       - name: Run host regression test suite
-        run: python3 Tests/run.py
+        run: |
+          python3 Tools/Build/build_provenance.py verify-dependencies --root "$GITHUB_WORKSPACE"
+          python3 Tests/run.py
 
       - name: Record build source identity
         run: python3 Tools/Build/build_provenance.py snapshot --root "$GITHUB_WORKSPACE" --snapshot "$RUNNER_TEMP/cirrus-source.json"

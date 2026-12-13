@@ -10,6 +10,7 @@ import os
 import tempfile
 import textwrap
 import shutil
+import plistlib
 
 ROOT = Path(__file__).resolve().parents[2]
 bash = shutil.which("bash")
@@ -95,6 +96,31 @@ spec = importlib.util.spec_from_file_location(
 )
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
+with tempfile.TemporaryDirectory(prefix="cirrus-firmware-notices-") as directory:
+    notice_root = Path(directory)
+    bundle = notice_root / "CirrusAudioFixup.kext"
+    resources = bundle / "Contents/Resources"
+    resources.mkdir(parents=True)
+    sources = (notice_root / "LICENSE.cirrus", notice_root / "docs/firmware/WHENCE.cirrus")
+    for source in sources:
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_bytes(b"notice\r\n" + source.name.encode())
+        (resources / source.name).write_bytes(source.read_bytes())
+    module.validate_firmware_resources(notice_root, bundle)
+    for source in sources:
+        packaged = resources / source.name
+        for data in (None, source.read_bytes() + b"modified"):
+            if data is None:
+                packaged.unlink()
+            else:
+                packaged.write_bytes(data)
+            try:
+                module.validate_firmware_resources(notice_root, bundle)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Missing or altered firmware notice accepted")
+            packaged.write_bytes(source.read_bytes())
 info = {"CFBundleVersion": "1.0.1", "CFBundleShortVersionString": "1.0.1"}
 notes = "## [1.0.1] - 2026-10-10\n\nFixes.\n\n## [1.0.0]\nOld notes.\n"
 assert module.validate(notes, info, "v1.0.1") == ("1.0.1", "Fixes.")

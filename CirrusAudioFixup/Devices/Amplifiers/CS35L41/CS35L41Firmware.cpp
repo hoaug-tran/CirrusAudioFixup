@@ -1,6 +1,7 @@
 #include "Devices/Amplifiers/CS35L41/CS35L41Internal.hpp"
 #include "Devices/Amplifiers/CS35L41/Resources/FirmwareData.hpp"
 #include "Devices/Amplifiers/CS35L41/Resources/FirmwareSelection.hpp"
+#include "Devices/Amplifiers/CS35L41/Resources/FirmwareResolver.hpp"
 #include "Firmware/Calibration/EFICalibration.hpp"
 #include "Firmware/Calibration/EFICalibrationSource.hpp"
 #include "Firmware/WMFW/WMFWParser.hpp"
@@ -792,7 +793,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         amp.firmwareIdentityDeadlineMs = 0;
 
         const FirmwareResource* foundRes =
-            selectFirmwareResource(cs35l41Firmware, cs35l41FirmwareCount, uint16_t(subVendor), uint16_t(subDevice), spkid);
+            resolveFirmwareResource(uint16_t(subVendor), uint16_t(subDevice), spkid, amp.revisionId);
 
         if (!foundRes) {
             if (spkid == UINT32_MAX) {

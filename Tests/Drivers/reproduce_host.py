@@ -5,6 +5,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Fixtures"))
 import re
 import subprocess
 import tempfile
+from host_build import sanitizer_flags
 
 ROOT = Path(__file__).resolve().parents[2]
 CODEC = ROOT / "CirrusAudioFixup/Firmware/WMFW"
@@ -114,5 +115,6 @@ public:
         "-o",
         str(tmp / "check.exe"),
     ]
-    subprocess.run(command, check=True)
-    subprocess.run([str(tmp / "check.exe")], check=True)
+    for flags in sanitizer_flags():
+        subprocess.run(command + flags, check=True)
+        subprocess.run([str(tmp / "check.exe")], check=True)

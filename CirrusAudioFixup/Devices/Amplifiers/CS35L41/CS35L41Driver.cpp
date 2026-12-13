@@ -285,6 +285,22 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             return result;
         }
         mAmplifier.deviceId = id;
+        uint32_t revision = 0;
+        if (!readRegister(mAmplifier, registers::kRegRevisionId, &revision, TRACE_PROBE)) {
+            const auto result = mLastTransferReturn == kIOReturnSuccess || mLastTransferReturn == -1 ? kIOReturnNotReady
+                                                                                                  : mLastTransferReturn;
+            mAmplifier.playbackFaulted = true;
+            recordDiagnosticFailure(mAmplifier, DIAG_DEVICE_ID, registers::kRegRevisionId, 0xB2, revision, result);
+            return result;
+        }
+        // The installed errata sequence supports B2 only. Reject other metal
+        // revisions before reset, interrupt masks or protected-register writes.
+        if ((revision & 0xFF) != 0xB2) {
+            mAmplifier.playbackFaulted = true;
+            recordDiagnosticFailure(mAmplifier, DIAG_DEVICE_ID, registers::kRegRevisionId, 0xB2, revision, kIOReturnUnsupported);
+            return kIOReturnUnsupported;
+        }
+        mAmplifier.revisionId = revision;
         return kIOReturnSuccess;
     }
 

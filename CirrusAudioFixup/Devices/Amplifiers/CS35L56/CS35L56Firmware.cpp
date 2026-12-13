@@ -110,7 +110,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
                 return fail(work.session->nativeError, diagnostics::DIAG_DSP_BOOT);
             }
         }
-        if (!DSPControl::readAlgorithms(mContext.io, image, kFirmwareId, 0)) {
+        if (!DSPControl::readAlgorithms(mContext.io, image, kFirmwareId, mRequiredFirmwareVersion)) {
             return transferFailure(diagnostics::DIAG_DSP_BOOT, kRegDspXMemory);
         }
         mAmplifier.firmwareVersion = image.haloFirmwareVersion;

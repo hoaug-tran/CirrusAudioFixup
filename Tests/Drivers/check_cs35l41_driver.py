@@ -18,6 +18,7 @@ CPP = r"""
 #include "Devices/Amplifiers/CS35L41/CS35L41DriverFactory.hpp"
 #include "Devices/Amplifiers/CS35L41/CS35L41Driver.hpp"
 #include "Devices/Amplifiers/CS35L41/DeviceConfiguration.hpp"
+#include "Devices/Amplifiers/CS35L41/Resources/FirmwareResolver.hpp"
 #include "Devices/Amplifiers/CS35L41/DSPControl.hpp"
 #include "Devices/AmplifierDriverModules.hpp"
 #include "Runtime/AmplifierManager.hpp"
@@ -41,7 +42,7 @@ struct Port:core::RegisterIO {
     bool write(uint32_t r,uint32_t v)override{++writes;if(!step())return false;if(r==0x10010 || r==0x10018 || r==0x1001c)values[r]&=~v;else values[r]=v;if(r==0x20)values[0x1001c]=2;if(emulatePowerAck&&r==0x2014)values[0x10010]|=(v&1)?0x01000000U:0x00800000U;return true;}
     bool updateBits(uint32_t r,uint32_t m,uint32_t v)override{uint32_t old=0;return read(r,&old) && write(r,(old&~m)|(v&m));}
     bool bulkRead(uint32_t,uint8_t* p,size_t n)override{if(!step())return false;memset(p,0,n);return true;}
-    bool bulkWrite(uint32_t,const uint8_t*,size_t)override{return step();}
+    bool bulkWrite(uint32_t,const uint8_t*,size_t)override{++writes;return step();}
     bool pollBit(uint32_t r,uint32_t m,uint32_t v,uint32_t)override{uint32_t old=0;return read(r,&old) && (old&m)==v;}
     bool readWithTrace(uint32_t r,uint32_t* p,diagnostics::TraceSource s)override{sources.push_back(s);if(s==diagnostics::TRACE_DUMP)++diagnosticReads;return read(r,p);}
     bool writeWithTrace(uint32_t r,uint32_t v,diagnostics::TraceSource s)override{sources.push_back(s);return write(r,v);}
@@ -91,6 +92,8 @@ struct Fixture {
     void bind(){assert(runtime.bind(registry,&context,1)==0);}
 };
 int main(){
+    assert(resolveFirmwareResource(0x1025,0x182c,UINT32_MAX,0xb2));
+    assert(!protectionResourceAvailable(0x1025,0x182c,UINT32_MAX));
     {
         Fixture f;
         const auto* registered = f.registry.find("CSC3551", 0x35a40, core::BusTransportType::SPI);
@@ -287,6 +290,13 @@ int main(){
     }
     Fixture identity;identity.port.failAt=1;identity.bind();assert(identity.runtime.bringUp()==-99);assert(identity.host.diag.ioReturn==-99);
     Fixture unknown;unknown.port.values[0]=0x35a41;unknown.bind();assert(unknown.runtime.bringUp()==kIOReturnNotFound && unknown.port.writes==0);
+    for(uint32_t revision:{0U,0xb0U,0xb1U,0xb3U,0xffU}){
+        Fixture unsupported;unsupported.port.values[4]=revision;unsupported.bind();
+        assert(unsupported.runtime.bringUp()==kIOReturnUnsupported && unsupported.port.writes==0);
+        assert(unsupported.runtime.status(0)->firstFailureStage==core::AmplifierStage::Identify);
+    }
+    Fixture revisionRead;revisionRead.port.failAt=2;revisionRead.bind();
+    assert(revisionRead.runtime.bringUp()==-99 && revisionRead.port.writes==0);
     Fixture deny;deny.host.allow=false;deny.bind();assert(deny.runtime.bringUp()==kIOReturnNotPermitted && deny.port.writes==0);
     for(const char* phase:{"probe","otp","errata","clock","asp","gpio","platform","firmware","dsp"}){
         Fixture f;f.host.phase=phase;f.bind();assert(f.runtime.bringUp()==kIOReturnNotReady);assert(f.runtime.stage()==core::AmplifierStage::DebugHalted);assert(!f.runtime.report(0).initialized);

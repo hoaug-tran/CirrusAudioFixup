@@ -18,6 +18,8 @@ for dependency in MacKernelSDK/Headers/IOKit/IOService.h Lilu/Lilu/Headers/kern_
     [[ -f "$dependency" ]] || { echo "error: missing dependency $dependency" >&2; exit 1; }
 done
 
+python3 Tools/Build/build_provenance.py verify-dependencies --root "$root"
+
 # Verify the source and real embedded payloads before spending time on Xcode.
 python3 Tests/run.py
 python3 Tools/Build/release_metadata.py

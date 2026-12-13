@@ -29,7 +29,10 @@ namespace cirrus::devices::amplifiers::cs35l56 {
             return fail(kIOReturnUnsupported, diagnostics::DIAG_DSP_BOOT, kRegRestricted);
         }
         mAmplifier.firmwareMissing = (protection & kFirmwareMissingMask) != 0;
-        if (!mAmplifier.firmwareMissing && !isSupportedFirmwareVersion(mAmplifier.firmwareVersion)) {
+        // New bundles must match a preloaded program exactly. Existing OEM
+        // resources retain their established version policy (required == 0).
+        if (!mAmplifier.firmwareMissing && (!isSupportedFirmwareVersion(mAmplifier.firmwareVersion) ||
+                                            (mRequiredFirmwareVersion && mAmplifier.firmwareVersion != mRequiredFirmwareVersion))) {
             return fail(kIOReturnUnsupported, diagnostics::DIAG_DSP_BOOT, kRegFirmwareVersion);
         }
         // From here cleanup must be attempted even if the first write fails.
@@ -46,7 +49,8 @@ namespace cirrus::devices::amplifiers::cs35l56 {
             return transferFailure(diagnostics::DIAG_DSP_BOOT);
         }
         mAmplifier.firmwareMissing = (protection & kFirmwareMissingMask) != 0;
-        if (!mAmplifier.firmwareMissing && !isSupportedFirmwareVersion(mAmplifier.firmwareVersion)) {
+        if (!mAmplifier.firmwareMissing && (!isSupportedFirmwareVersion(mAmplifier.firmwareVersion) ||
+                                            (mRequiredFirmwareVersion && mAmplifier.firmwareVersion != mRequiredFirmwareVersion))) {
             return fail(kIOReturnUnsupported, diagnostics::DIAG_DSP_BOOT, kRegFirmwareVersion);
         }
         if (!mContext.io.write(kRegAspEnables, 0) || !mContext.io.write(kRegUserMute, 1) || !mContext.io.write(kRegIrqMask20, 0xFFFFFFFF)) {

@@ -40,6 +40,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
         platform::AmplifierHost& mHost;
         InstanceState mAmplifier{};
         const FirmwareResource* mResource{nullptr};
+        uint32_t mRequiredFirmwareVersion{0};
         void probeAmplifier();
         bool writable() const;
         bool stopAt(const char*);

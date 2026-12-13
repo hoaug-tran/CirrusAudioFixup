@@ -25,6 +25,7 @@ CPP = r"""
 #include "Devices/Amplifiers/CS35L56/DSPControl.hpp"
 #include "Devices/Amplifiers/CS35L56/CS35L56DriverRegistration.hpp"
 #include "Devices/Amplifiers/CS35L56/Resources/FirmwareData.hpp"
+#include "Devices/Amplifiers/CS35L56/Resources/FirmwareResolver.hpp"
 #include "Firmware/Calibration/EFICalibration.hpp"
 #include "Firmware/WMFW/WMFWParser.hpp"
 using namespace cirrus;
@@ -34,7 +35,7 @@ struct IO : core::RegisterIO {
  std::map<uint32_t,uint32_t> regs;
  std::map<uint32_t,uint8_t> bytes;
  unsigned scalar=0,failAt=0,writes=0,sequences=0,uploads=0,pauses=0,failBulkWrites=0;
- uint32_t failedReadRegister=0xffffffff,corruptRegister=0xffffffff;
+ uint32_t failedReadRegister=0xffffffff,corruptRegister=0xffffffff,resetVersion=0,programVersion=0;
  unsigned irqMask20Reads=0,irqMask20Writes=0;bool failMask20Configuration=false;
  int error=0;bool failed=false,stuckMailbox=false,stuckBoot=false,stuckPower=false,failUpload=false;
  std::vector<uint8_t> tuning;
@@ -43,14 +44,18 @@ struct IO : core::RegisterIO {
   regs[kRegDspHaloState]=2;regs[kRegDspVirtualMailbox2]=1;regs[kRegDspPowerState]=1;
   regs[kRegProtectionStatus]=1;regs[kRegFirmwareVersion]=0x030404;
   regs[kRegUserMute]=1;regs[kRegAspEnables]=0;regs[kRegTransducerState]=0;
+  program(cs35l56Firmware[0]);
+ }
+ void program(const FirmwareResource& resource) {
   auto image=std::make_unique<FirmwareImage>();auto mapped=std::make_unique<MappedImage>();
-  assert(WMFWParser::parseWMFW(cs35l56Firmware[0].wmfw,cs35l56Firmware[0].wmfwSize,image.get()));
+  assert(WMFWParser::parseWMFW(resource.wmfw,resource.wmfwSize,image.get()));
   assert(WMFWMemoryMapper::mapFirmwareImage(*image,*mapped));
   const auto& r=mapped->regions[1];assert(r.regionType==RegionType::XM_PACKED&&r.firmwareAddress==0);
   std::vector<uint8_t> packed;
   for(size_t i=0;i<r.size;i+=4)for(int b=3;b>=0;--b)packed.push_back(r.data.begin[i+b]);
   uint32_t address=kRegDspXMemory;
   for(size_t i=0;i+3<=packed.size();i+=3){bytes[address++]=0;bytes[address++]=packed[i+2];bytes[address++]=packed[i+1];bytes[address++]=packed[i];}
+  programVersion=uint32_t(bytes[kRegFirmwareVersion+1])<<16|uint32_t(bytes[kRegFirmwareVersion+2])<<8|bytes[kRegFirmwareVersion+3];
  }
  bool operation(){error=0;if(++scalar==failAt){failed=true;error=-77;return false;}return true;}
  int32_t lastError()const override{return error;}
@@ -81,7 +86,8 @@ struct IO : core::RegisterIO {
  bool writeSequence(const uint32_t* addresses,const uint32_t* values,size_t count,uint32_t delay)override{
   assert(count==2&&addresses[0]==kRegDspVirtualMailbox1&&addresses[1]==kRegDspRawMailbox1&&delay==4700);
   assert(values[0]==kCommandSystemReset&&values[1]==kCommandPing);++sequences;
-  if(!operation())return false;regs[kRegDspHaloState]=2;regs[kRegDspVirtualMailbox2]=1;return true;
+  if(!operation())return false;regs[kRegDspHaloState]=2;regs[kRegDspVirtualMailbox2]=1;
+  if(resetVersion)regs[kRegFirmwareVersion]=resetVersion;return true;
  }
  bool bulkRead(uint32_t reg,uint8_t* out,size_t n)override{
   error=0;assert(n&&n<=252&&!(reg&3)&&!(n&3));
@@ -91,7 +97,7 @@ struct IO : core::RegisterIO {
   assert(n&&n<=252&&dspMemoryRegister(reg)&&dspMemoryRegister(reg+uint32_t(n)-4));
   if(failUpload||failBulkWrites){if(failBulkWrites)--failBulkWrites;error=-77;return false;}error=0;++uploads;
   for(size_t i=0;i<n;++i)bytes[reg+uint32_t(i)]=data[i];
-  regs[kRegFirmwareVersion]=kFirmwareVersion;
+  if(reg==0x02000000)regs[kRegFirmwareVersion]=programVersion;
   tuning.insert(tuning.end(),data,data+n);
   return true;
  }
@@ -173,7 +179,11 @@ int main(){
   gpio.speaker[0]=gpio.speaker[1]=0;props.boost[0]=1;assert(!resolveBoardConfiguration(c,reason));props.boost[0]=0;
   props.indices[1]=0;assert(!resolveBoardConfiguration(c,reason));props.indices[1]=1;
   endpoints[1].spiChipSelect=1;assert(!resolveBoardConfiguration(c,reason));endpoints[1].spiChipSelect=0;
-  c.identity.subsystemDevice=0xffff;assert(!resolveBoardConfiguration(c,reason));}
+  c.identity.subsystemDevice=0xffff;assert(!resolveBoardConfiguration(c,reason));
+  // Upstream firmware cannot replace the production discovery authorization.
+  c.identity.subsystemVendor=0x17aa;c.identity.subsystemDevice=0x390b;
+  assert(resolveFirmwareResource(0x17aa,0x390b,UINT32_MAX,0xb0));
+  assert(!resolveBoardConfiguration(c,reason));}
  {Fixture f;f.data.bytes.assign(capturedCalibration,capturedCalibration+sizeof(capturedCalibration));
   const auto result=f.lifecycle.bringUp();
   if(result)fprintf(stderr,"captured readback replay: stage=%u result=0x%08x reg0xe0dc=0x%08x\n",unsigned(f.lifecycle.status().stage),uint32_t(result),f.io.regs[kRegIrqMask20]);
@@ -206,6 +216,29 @@ int main(){
   assert(f.io.sequences==3);assert(f.driver.safeShutdown()==0);f.idle();
  }
  assert(left!=right);
+ // Exercise every retained and newly resolvable bundle with its actual program.
+ std::vector<const FirmwareResource*> resources;
+ for(size_t i=0;i<cs35l56FirmwareCount;++i)resources.push_back(&cs35l56Firmware[i]);
+ for(size_t i=0;i<cs35l56FirmwareCatalogCount;++i){
+  const auto& resource=cs35l56FirmwareCatalog[i].resource;
+  if(resolveFirmwareResource(resource.subsystemVendor,resource.subsystemDevice,
+                             resource.genericSpeaker?UINT32_MAX:resource.spkid,0xb0)==&resource)resources.push_back(&resource);
+ }
+ for(const auto* selected:resources)for(unsigned channel:{0U,1U})for(bool preloaded:{false,true}){
+  const auto& resource=*selected;Fixture f;
+  f.identity.subsystemVendor=resource.subsystemVendor;f.identity.subsystemDevice=resource.subsystemDevice;
+  f.board.identity=f.identity;f.context.actualBoard=f.identity;
+  f.assets.target.subsystemVendor=resource.subsystemVendor;f.assets.target.subsystemDevice=resource.subsystemDevice;
+  f.binding.speakerId=f.assets.target.speakerId=resource.genericSpeaker?UINT32_MAX:resource.spkid;
+  f.binding.channelIndex=f.assets.target.channelIndex=channel;
+  f.context.endpoint.spiChipSelect=f.endpoint.spiChipSelect=f.binding.endpoint.spiChipSelect=channel;
+  f.io.program(resource);f.io.regs[kRegProtectionStatus]=preloaded?0:1;
+  f.io.regs[kRegFirmwareVersion]=preloaded?f.io.programVersion:0x030404;
+  assert(f.lifecycle.bringUp()==0&&f.driver.report().initialized&&!f.driver.report().faulted);
+  assert(f.io.regs[kRegFirmwareVersion]==f.io.programVersion);f.idle();
+  assert(f.lifecycle.suspend()==0&&f.lifecycle.resume()==0);
+  assert(f.io.regs[kRegFirmwareVersion]==f.io.programVersion);f.idle();assert(f.driver.safeShutdown()==0);
+ }
  for(unsigned failure=1;failure<=scalarCount;++failure){
   Fixture f;f.io.failAt=failure;const auto result=f.lifecycle.bringUp();assert(f.io.failed);
   if(result==0){assert(f.driver.report().initialized&&!f.driver.report().faulted);
@@ -229,6 +262,28 @@ int main(){
  }
  for(bool secured:{false,true}){Fixture f;f.io.regs[secured?kRegRestricted:kRegFirmwareVersion]=secured?7:0x030902;f.io.regs[kRegProtectionStatus]=0;
   assert(f.lifecycle.bringUp()==kIOReturnUnsupported&&f.io.writes==0&&f.io.uploads==0);}
+ // A newly imported exact bundle requires its own program version, before writes.
+ for(uint32_t version:{kFirmwareVersion,kFirmwareVersionRev3_11_21}){
+  Fixture f;f.identity.subsystemDevice=0x1024;f.board.identity=f.identity;f.context.actualBoard=f.identity;f.assets.target.subsystemDevice=0x1024;
+  f.io.regs[kRegProtectionStatus]=0;f.io.regs[kRegFirmwareVersion]=version;
+  if(version==kFirmwareVersion){assert(f.lifecycle.bringUp()==0);f.idle();assert(f.driver.safeShutdown()==0);}
+  else assert(f.lifecycle.bringUp()==kIOReturnUnsupported&&f.io.writes==0&&f.io.uploads==0&&f.io.sequences==0);
+ }
+ // Reset can invalidate the identity accepted before the first hardware write.
+ {Fixture f;f.identity.subsystemDevice=0x1024;f.board.identity=f.identity;f.context.actualBoard=f.identity;f.assets.target.subsystemDevice=0x1024;
+  f.io.regs[kRegProtectionStatus]=0;f.io.regs[kRegFirmwareVersion]=kFirmwareVersion;
+  f.io.resetVersion=kFirmwareVersionRev3_11_21;
+  assert(f.lifecycle.bringUp()==kIOReturnUnsupported&&f.io.sequences==1&&f.io.uploads==0);f.idle();}
+ // A matching version register cannot substitute for the live program table.
+ for(unsigned word:{3U,4U}){Fixture f;
+  f.identity.subsystemDevice=0x1024;f.board.identity=f.identity;f.context.actualBoard=f.identity;f.assets.target.subsystemDevice=0x1024;
+  f.io.regs[kRegProtectionStatus]=0;f.io.regs[kRegFirmwareVersion]=kFirmwareVersion;
+  const uint32_t value=word==3?kFirmwareId+1:kFirmwareVersionRev3_11_21;
+  for(unsigned byte=0;byte<4;++byte)f.io.bytes[kRegDspXMemory+word*4+byte]=uint8_t(value>>(24-byte*8));
+  assert(f.lifecycle.bringUp()!=0&&f.io.uploads==0);f.idle();}
+ {Fixture f;f.identity.subsystemVendor=0x1028;f.identity.subsystemDevice=0x0d12;f.board.identity=f.identity;f.context.actualBoard=f.identity;
+  f.assets.target.subsystemVendor=0x1028;f.assets.target.subsystemDevice=0x0d12;
+  assert(f.lifecycle.bringUp()==kIOReturnNotFound&&f.io.writes==0&&f.io.uploads==0&&f.io.sequences==0);}
  {Fixture f;f.io.regs[kRegProtectionStatus]=0;f.io.regs[kRegFirmwareVersion]=kFirmwareVersion;
   assert(f.lifecycle.bringUp()==0&&f.io.sequences==1);f.idle();assert(f.driver.safeShutdown()==0);}
  for(const char* phase:{"probe","firmware","dsp"}){Fixture f;f.host.phase=phase;

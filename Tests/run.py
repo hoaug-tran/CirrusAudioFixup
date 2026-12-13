@@ -57,6 +57,8 @@ suites = (
     "Platform/check_runtime",
     "Platform/check_audio_events",
     "Drivers/check_firmware_identity",
+    "Build/check_linux_firmware_import",
+    "Drivers/check_firmware_catalog",
     "Architecture/check_architecture",
     "Build/check_release",
     "Build/check_build_policy",

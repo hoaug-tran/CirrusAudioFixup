@@ -71,6 +71,9 @@ gates = [
 assert len(gates) == 1 and gates[0]["alwaysOutOfDate"] == "1"
 assert "verify_kext_vtables.py" in gates[0]["shellScript"]
 assert "${TARGET_BUILD_DIR}/${EXECUTABLE_PATH}" in gates[0]["shellScript"]
+for path in gates[0]["inputPaths"]:
+    if path.startswith("$(SRCROOT)/"):
+        assert (ROOT / path.removeprefix("$(SRCROOT)/")).is_file(), path
 print(
     "PASS Xcode: every source/header visible, paths resolve, source membership preserved, vtable gate installed"
 )

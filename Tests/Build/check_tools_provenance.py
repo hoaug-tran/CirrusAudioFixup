@@ -32,6 +32,13 @@ def module(name):
 
 build = module("build_provenance")
 compare = module("compare_macos_evidence")
+workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+build_script = (ROOT / "Tools/Build/build_macos.sh").read_text(encoding="utf-8")
+for name, revision in build.PINNED_DEPENDENCIES.items():
+    checkout = workflow.split(f"repository: acidanthera/{name}\n", 1)[1].split("\n      - name:", 1)[0]
+    assert f"ref: {revision}\n" in checkout and f"path: {name}\n" in checkout
+for source in (workflow, build_script):
+    assert source.index("build_provenance.py verify-dependencies") < source.index("python3 Tests/run.py")
 with tempfile.TemporaryDirectory(prefix="cirrus-provenance-") as directory:
     root = Path(directory)
 
@@ -97,7 +104,28 @@ with tempfile.TemporaryDirectory(prefix="cirrus-provenance-") as directory:
         stdout=subprocess.DEVNULL,
     )
     dep_clean = build.snapshot(root)
+    revision = git("-C", str(dependency), "rev-parse", "HEAD").decode().strip()
+    with patch.object(build, "PINNED_DEPENDENCIES", {"Lilu": revision}):
+        build.verify_dependencies(root)
+    (root / "MacKernelSDK").mkdir()
+    for pins in ({"MacKernelSDK": revision}, {"Lilu": "0" * 40}):
+        with patch.object(build, "PINNED_DEPENDENCIES", pins):
+            try:
+                build.verify_dependencies(root)
+            except (ValueError, subprocess.CalledProcessError):
+                pass
+            else:
+                raise AssertionError("Missing or unpinned dependency accepted")
+    (root / "MacKernelSDK").rmdir()
     (dependency / "header.h").write_text("dirty dependency")
+    with patch.object(build, "PINNED_DEPENDENCIES", {"Lilu": revision}):
+        try:
+            build.verify_dependencies(root)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Modified dependency accepted")
+    assert (dependency / "header.h").read_text() == "dirty dependency"
     dep_dirty = build.snapshot(root)
     assert dep_dirty["dependency_status"]["Lilu"]
     assert dep_clean["source_sha256"] != dep_dirty["source_sha256"]

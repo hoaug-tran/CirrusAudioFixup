@@ -439,6 +439,8 @@ Add `-IncludeDriverFiles` on Windows or `--include-firmware` on Linux when match
 
 For a new board or amplifier family, follow [the contribution requirements](CONTRIBUTING.md). Include matching Linux/Windows data, firmware and board wiring. Importing firmware alone does not add hardware support.
 
+The [firmware catalog](docs/firmware/README.md) documents pinned upstream coverage, production-resource precedence, reproducible generation and validation limits.
+
 If your laptop is not listed above, you can check whether it is already recognized in the hardware catalog by running `python3 Tools/Hardware/onboard_board.py --inspect <SSID>` (for example, `103C:8A28`) or by inspecting the `Cirrus_Candidate_*` fields in IORegistry (see [checking support status for unlisted laptops](docs/diagnostics/diagnostics.md#checking-support-status-for-unlisted-laptops)). Catalog lookup is informational only and never enables unverified hardware.
 
 ## Build from source

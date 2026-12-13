@@ -516,7 +516,7 @@ class WMFWParser {
             return false;
         }
 
-        uint32_t pos = 0;
+        size_t pos = 0;
 
         if (pos + 4 > size) {
             return false;
@@ -568,7 +568,7 @@ class WMFWParser {
 
         for (uint32_t i = 0; i < ncoeff; i++) {
             if (pos + 8 > size) {
-                CIRRUS_LOG("Sanity Check Failed: pos (0x%04X) exceeds payload size", pos);
+                CIRRUS_LOG("Sanity Check Failed: pos (0x%04zX) exceeds payload size", pos);
                 return false;
             }
 
@@ -576,11 +576,11 @@ class WMFWParser {
             uint16_t c_type = readLE16(&data[pos + 2]);
             uint32_t c_size = readLE32(&data[pos + 4]);
 
-            uint32_t payload_start = pos + 8;
+            size_t payload_start = pos + 8;
             if (c_size > size - payload_start) {
                 return false;
             }
-            uint32_t coeff_end = payload_start + c_size;
+            size_t coeff_end = payload_start + c_size;
 
             if (c_size < 8) {
                 CIRRUS_LOG("Sanity Check Failed: Coeff[%u] c_size (%u) is suspiciously small", i, c_size);
@@ -591,7 +591,7 @@ class WMFWParser {
                 return false;
             }
 
-            uint32_t inner_pos = payload_start;
+            size_t inner_pos = payload_start;
 
             if (inner_pos + 1 > coeff_end) {
                 return false;
@@ -812,6 +812,11 @@ class WMFWParser {
         }
         outImage->coefficientCount = outImage->totalCoeffPayloadBytes = 0;
         if (!data || size < 16 || size > 0xFFFFFFFFULL || memcmp(data, "WMDR", 4)) {
+            return false;
+        }
+        // Linux cs_dsp_load_coeff accepts format revisions 1, 2 and 3.
+        // The revision is the low byte of the big-endian header field.
+        if (data[11] < 1 || data[11] > 3) {
             return false;
         }
         uint32_t headerLength = readLE32(data + 4);

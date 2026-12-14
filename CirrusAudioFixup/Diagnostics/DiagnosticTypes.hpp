@@ -180,15 +180,4 @@ namespace cirrus::diagnostics {
         uint32_t retries;
     };
 
-    enum class DriverVerdict : uint32_t {
-        Unknown = 0,
-        Success,
-        HardwareMissing,
-        FirmwareMissing,
-        OtpTimeout,
-        DspBootFailed,
-        PllUnlocked,
-        BusTransferError,
-    };
-
 }

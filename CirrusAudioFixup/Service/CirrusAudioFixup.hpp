@@ -196,6 +196,8 @@ class CirrusAudioFixup : public IOService {
                            failure.reason, static_cast<unsigned long>(failure.index), failure.detail, ret);
             } else if (mPlatformAuthorized && !bootArgEnabled("-cirrusro") && !bootArgStrEquals("-cirrusphase", "probe")) {
                 if (!performPlatformHardwareReset()) {
+                    mAttachment.communication = "FAILED";
+                    publishAttachmentStatus();
                     CIRRUS_ERR("SPI wake hardware reset failed; amplifiers remain suspended");
                     return false;
                 }

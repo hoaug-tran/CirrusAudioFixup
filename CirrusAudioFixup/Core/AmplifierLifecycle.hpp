@@ -73,6 +73,8 @@ namespace cirrus::core {
         virtual IOReturn stopPlayback() = 0;
         // Bounded, usable after partial initialization.
         virtual IOReturn safeShutdown() = 0;
+        // Confirmed power removal/reset: clear live hardware state without bus IO.
+        virtual void powerLost() {}
     };
     struct AmplifierLifecycleStatus {
         AmplifierStage stage{AmplifierStage::Detached};
@@ -158,9 +160,11 @@ namespace cirrus::core {
             if (mStatus.stage != AmplifierStage::Suspended) {
                 return kIOReturnNotReady;
             }
+            const bool shouldResumePlayback = mResumePlayback;
+            mResumePlayback = false;
             mStatus.stage = AmplifierStage::Detached;
             IOReturn ret = bringUp();
-            return ret == kIOReturnSuccess && mResumePlayback ? startPlayback() : ret;
+            return ret == kIOReturnSuccess && shouldResumePlayback ? startPlayback() : ret;
         }
         IOReturn detach() {
             if (mStatus.stage == AmplifierStage::Faulted) {
@@ -208,6 +212,7 @@ namespace cirrus::core {
         void powerLost() {
             mHardwareTouched = false;
             mResumePlayback = false;
+            mHooks.powerLost();
             mStatus.stage = AmplifierStage::Detached;
         }
 
@@ -226,7 +231,8 @@ namespace cirrus::core {
                     return kIOReturnNotReady;
                 }
             }
-            if (stage == AmplifierStage::Start && ret == kIOReturnNotReady && mHooks.playbackStartCancelled()) {
+            if (stage == AmplifierStage::Start && ret == kIOReturnNotReady && mHooks.playbackStartCancelled() &&
+                !mHooks.playbackFaulted()) {
                 mStatus.stage = AmplifierStage::Ready;
                 return ret;
             }
@@ -247,6 +253,7 @@ namespace cirrus::core {
             } else if (stage == AmplifierStage::Shutdown) {
                 mStatus.cleanupResult = ret;
             }
+            mResumePlayback = false;
             mStatus.stage = AmplifierStage::Faulted;
             return ret;
         }

@@ -37,7 +37,8 @@ struct IO : core::RegisterIO {
  unsigned scalar=0,failAt=0,writes=0,sequences=0,uploads=0,pauses=0,failBulkWrites=0;
  uint32_t failedReadRegister=0xffffffff,corruptRegister=0xffffffff,resetVersion=0,programVersion=0;
  unsigned irqMask20Reads=0,irqMask20Writes=0;bool failMask20Configuration=false;
- int error=0;bool failed=false,stuckMailbox=false,stuckBoot=false,stuckPower=false,failUpload=false;
+ int error=0;bool failed=false,stuckMailbox=false,stuckBoot=false,stuckPower=false,failUpload=false,stuckUnmuted=false;
+ bool* dropRouteOnUnmute=nullptr;unsigned failMuteWrites=0;
  std::vector<uint8_t> tuning;
  IO() {
   regs[kRegDeviceId]=kValDeviceId;regs[kRegRevisionId]=0xb0;regs[kRegOtpId]=3;
@@ -71,7 +72,11 @@ struct IO : core::RegisterIO {
  bool write(uint32_t reg,uint32_t value)override{
   if(!operation())return false;
   if(reg==kRegIrqMask20&&++irqMask20Writes==2&&failMask20Configuration){error=-77;return false;}
-  ++writes;regs[reg]=reg==kRegIrqMask20 ? value & CAPTURED_IRQ_MASK20_READBACK : value;
+  if(reg==kRegUserMute&&value==1&&failMuteWrites){--failMuteWrites;error=-77;return false;}
+  ++writes;
+  if(reg==kRegUserMute&&value==1&&stuckUnmuted){regs[reg]=0;}
+  else{regs[reg]=reg==kRegIrqMask20 ? value & CAPTURED_IRQ_MASK20_READBACK : value;}
+  if(reg==kRegUserMute&&value==0&&dropRouteOnUnmute){*dropRouteOnUnmute=false;}
   if(reg==kRegDspVirtualMailbox1){
    if(value==kCommandShutdown)regs[kRegDspPowerState]=1;
    if(value==kCommandAudioPause){++pauses;regs[kRegTransducerState]=3;}
@@ -346,6 +351,90 @@ int main(){
   f.host.route=true;assert(f.driver.runtimeTick(f.playback())==0);
   assert(f.lifecycle.startPlayback()==0&&!f.driver.playbackStartCancelled());
   assert(f.lifecycle.stopPlayback()==0);f.idle();assert(f.driver.safeShutdown()==0);}
+ // Route change right after unmute must mute cleanly once when rollback succeeds.
+ {Fixture f;assert(f.lifecycle.bringUp()==0);assert(f.driver.runtimeTick(f.playback())==0);
+  const auto pausesBefore=f.io.pauses;
+  f.io.dropRouteOnUnmute=&f.host.route;
+  assert(f.lifecycle.startPlayback()==kIOReturnNotReady);
+  assert(f.driver.playbackStartCancelled()&&!f.driver.report().faulted);
+  assert(f.lifecycle.status().stage==core::AmplifierStage::Ready);
+  assert(f.io.pauses==pausesBefore+1);f.idle();
+  f.io.dropRouteOnUnmute=nullptr;f.host.route=true;assert(f.driver.runtimeTick(f.playback())==0);
+  assert(f.lifecycle.startPlayback()==0&&!f.driver.playbackStartCancelled());
+  assert(f.lifecycle.stopPlayback()==0);f.idle();assert(f.driver.safeShutdown()==0);}
+ // Rollback transfer failure during route cancellation must fault lifecycle and invoke safeShutdown.
+ {Fixture f;assert(f.lifecycle.bringUp()==0);assert(f.driver.runtimeTick(f.playback())==0);
+  f.io.dropRouteOnUnmute=&f.host.route;f.io.failMuteWrites=100;
+  assert(f.lifecycle.startPlayback()==-77);
+  assert(!f.driver.playbackStartCancelled()&&f.driver.report().faulted);
+  assert(f.lifecycle.status().stage==core::AmplifierStage::Faulted);
+  assert(f.lifecycle.status().firstFailure==-77&&f.lifecycle.status().cleanupResult==-77);
+  f.io.failMuteWrites=0;assert(f.driver.safeShutdown()==0);f.idle();}
+ // Transient rollback failure still latches Faulted even when safeShutdown mutes on retry.
+ {Fixture f;assert(f.lifecycle.bringUp()==0);assert(f.driver.runtimeTick(f.playback())==0);
+  f.io.dropRouteOnUnmute=&f.host.route;f.io.failMuteWrites=1;
+  assert(f.lifecycle.startPlayback()==-77);
+  assert(!f.driver.playbackStartCancelled()&&f.driver.report().faulted);
+  assert(f.lifecycle.status().stage==core::AmplifierStage::Faulted);
+  assert(f.lifecycle.status().firstFailure==-77&&f.lifecycle.status().cleanupResult==0);
+  f.idle();}
+ // Rollback mute-readback mismatch (returning kIOReturnNotReady) must NOT be treated as healthy cancel.
+ {Fixture f;assert(f.lifecycle.bringUp()==0);assert(f.driver.runtimeTick(f.playback())==0);
+  f.io.dropRouteOnUnmute=&f.host.route;f.io.stuckUnmuted=true;
+  assert(f.lifecycle.startPlayback()==kIOReturnNotReady);
+  assert(!f.driver.playbackStartCancelled()&&f.driver.report().faulted);
+  assert(f.lifecycle.status().stage==core::AmplifierStage::Faulted);
+  assert(f.lifecycle.status().firstFailure==kIOReturnNotReady&&f.lifecycle.status().cleanupResult==kIOReturnNotReady);
+  f.io.stuckUnmuted=false;assert(f.driver.safeShutdown()==0);f.idle();}
+ // Stereo group: second member cleanly cancels after unmute -> first member rolled back, group stays Ready and recovers.
+ {Fixture a,b;b.binding.channelIndex=b.assets.target.channelIndex=1;b.context.endpoint.spiChipSelect=b.endpoint.spiChipSelect=b.binding.endpoint.spiChipSelect=1;
+  core::AmplifierLifecycle* members[]{&a.lifecycle,&b.lifecycle};core::AmplifierGroup group;
+  assert(group.configure(members,2,false)&&group.bringUp()==0);
+  assert(a.driver.runtimeTick(a.playback())==0&&b.driver.runtimeTick(b.playback())==0);
+  b.io.dropRouteOnUnmute=&b.host.route;
+  assert(group.startPlayback()==kIOReturnNotReady);
+  assert(group.stage()==core::AmplifierStage::Ready);
+  assert(a.lifecycle.status().stage==core::AmplifierStage::Ready&&b.lifecycle.status().stage==core::AmplifierStage::Ready);
+  assert(!a.driver.report().faulted&&!b.driver.report().faulted&&b.driver.playbackStartCancelled());
+  a.idle();b.idle();
+  b.io.dropRouteOnUnmute=nullptr;b.host.route=true;
+  assert(a.driver.runtimeTick(a.playback())==0&&b.driver.runtimeTick(b.playback())==0);
+  assert(group.startPlayback()==0&&group.stage()==core::AmplifierStage::Playing);
+  assert(group.stopPlayback()==0);a.idle();b.idle();assert(group.detach()==0);}
+ // Group rollback when second member faults during cancellation cleanup shuts down first peer.
+ {Fixture a,b;b.binding.channelIndex=b.assets.target.channelIndex=1;b.context.endpoint.spiChipSelect=b.endpoint.spiChipSelect=b.binding.endpoint.spiChipSelect=1;
+  core::AmplifierLifecycle* members[]{&a.lifecycle,&b.lifecycle};core::AmplifierGroup group;
+  assert(group.configure(members,2,false)&&group.bringUp()==0);
+  assert(a.driver.runtimeTick(a.playback())==0&&b.driver.runtimeTick(b.playback())==0);
+  b.io.dropRouteOnUnmute=&b.host.route;b.io.failMuteWrites=1;
+  assert(group.startPlayback()==-77);
+  assert(group.stage()==core::AmplifierStage::Faulted);
+  assert(a.lifecycle.status().stage==core::AmplifierStage::Detached);
+  assert(b.lifecycle.status().stage==core::AmplifierStage::Faulted&&b.driver.report().faulted);
+  a.idle();b.idle();}
+ // DebugHalt at probe (before hardwareTouched) resets cleanly on detach and retry.
+ {Fixture f;f.host.phase="probe";
+  assert(f.lifecycle.bringUp()==kIOReturnNotReady&&f.lifecycle.status().stage==core::AmplifierStage::DebugHalted);
+  assert(f.lifecycle.detach()==0&&f.driver.disposition()==core::BringUpDisposition::Continue);
+  f.host.phase=nullptr;
+  assert(f.lifecycle.bringUp()==0&&f.lifecycle.status().stage==core::AmplifierStage::Ready);
+  f.idle();assert(f.driver.safeShutdown()==0);}
+ // powerLost() notifies CS35L56Driver so the same driver instance can cleanly re-bringUp after power removal (from Playing and Faulted).
+ {Fixture f;assert(f.lifecycle.bringUp()==0);assert(f.driver.runtimeTick(f.playback())==0);
+  assert(f.lifecycle.startPlayback()==0);
+  f.lifecycle.powerLost();
+  f.io.regs[kRegProtectionStatus]=1;f.io.regs[kRegFirmwareVersion]=0x030404;f.io.regs[kRegUserMute]=1;f.io.regs[kRegAspEnables]=0;
+  assert(f.lifecycle.bringUp()==0&&f.lifecycle.status().stage==core::AmplifierStage::Ready&&!f.driver.report().faulted);
+  // Also recover via powerLost() after a latched Faulted state while preserving lifecycle firstFailure evidence.
+  assert(f.driver.runtimeTick(f.playback())==0);
+  f.io.dropRouteOnUnmute=&f.host.route;f.io.failMuteWrites=1;
+  assert(f.lifecycle.startPlayback()==-77&&f.lifecycle.status().stage==core::AmplifierStage::Faulted&&f.driver.report().faulted);
+  f.io.dropRouteOnUnmute=nullptr;f.host.route=true;
+  f.lifecycle.powerLost();
+  f.io.regs[kRegProtectionStatus]=1;f.io.regs[kRegFirmwareVersion]=0x030404;f.io.regs[kRegUserMute]=1;f.io.regs[kRegAspEnables]=0;
+  assert(f.lifecycle.status().firstFailure==-77);
+  assert(f.lifecycle.bringUp()==0&&f.lifecycle.status().stage==core::AmplifierStage::Ready&&!f.driver.report().faulted);
+  f.idle();assert(f.driver.safeShutdown()==0);}
  // A failure on the second member must mute the already-started first member.
  {Fixture a,b;b.binding.channelIndex=b.assets.target.channelIndex=1;b.context.endpoint.spiChipSelect=b.endpoint.spiChipSelect=b.binding.endpoint.spiChipSelect=1;
   core::AmplifierLifecycle* members[]{&a.lifecycle,&b.lifecycle};core::AmplifierGroup group;

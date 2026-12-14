@@ -331,6 +331,126 @@ int main(){
         assert((port.values[registers::kRegDsp1CoreSoftReset] & 1U) == 1U);
     }
 
+    // Core lifecycle invariant: a faulted hook cannot masquerade as a healthy playback cancellation,
+    // and resume consumes mResumePlayback even if auto-resumed startPlayback cancels cleanly.
+    {
+        struct SyntheticHooks final : core::AmplifierLifecycleHooks {
+            bool faultOnStart{false};
+            bool cancelOnStart{false};
+            bool faulted{false};
+            unsigned startCalls{0};
+            unsigned shutdownCalls{0};
+            IOReturn identify() override { return kIOReturnSuccess; }
+            IOReturn authorizeBoard() override { return kIOReturnSuccess; }
+            IOReturn initialize() override { return kIOReturnSuccess; }
+            IOReturn loadFirmware() override { return kIOReturnSuccess; }
+            IOReturn verifyReady() override { return kIOReturnSuccess; }
+            IOReturn startPlayback() override {
+                ++startCalls;
+                if (faultOnStart) {
+                    faulted = true;
+                    return kIOReturnNotReady;
+                }
+                if (cancelOnStart) {
+                    return kIOReturnNotReady;
+                }
+                return kIOReturnSuccess;
+            }
+            IOReturn stopPlayback() override { return kIOReturnSuccess; }
+            IOReturn safeShutdown() override {
+                ++shutdownCalls;
+                return kIOReturnSuccess;
+            }
+            bool playbackStartCancelled() const override { return cancelOnStart; }
+            bool playbackFaulted() const override { return faulted; }
+        };
+        SyntheticHooks faultedCancel;
+        faultedCancel.cancelOnStart = true;
+        faultedCancel.faultOnStart = true;
+        core::AmplifierLifecycle lc(faultedCancel);
+        assert(lc.bringUp() == kIOReturnSuccess);
+        assert(lc.startPlayback() == kIOReturnNotReady);
+        assert(lc.status().stage == core::AmplifierStage::Faulted);
+        assert(faultedCancel.shutdownCalls == 1);
+
+        SyntheticHooks resumeCancel;
+        core::AmplifierLifecycle rlc(resumeCancel);
+        assert(rlc.bringUp() == kIOReturnSuccess && rlc.startPlayback() == kIOReturnSuccess);
+        assert(rlc.suspend() == kIOReturnSuccess);
+        resumeCancel.cancelOnStart = true;
+        assert(rlc.resume() == kIOReturnNotReady);
+        assert(rlc.status().stage == core::AmplifierStage::Ready);
+        const unsigned startsAfterFirstResume = resumeCancel.startCalls;
+        assert(rlc.suspend() == kIOReturnSuccess);
+        resumeCancel.cancelOnStart = false;
+        assert(rlc.resume() == kIOReturnSuccess);
+        assert(rlc.status().stage == core::AmplifierStage::Ready);
+        assert(resumeCancel.startCalls == startsAfterFirstResume);
+
+        // Same invariant through AmplifierGroup::resume().
+        SyntheticHooks g0, g1;
+        core::AmplifierLifecycle gl0(g0), gl1(g1);
+        core::AmplifierLifecycle* members[]{&gl0, &gl1};
+        core::AmplifierGroup group;
+        assert(group.configure(members, 2, true));
+        assert(group.bringUp() == kIOReturnSuccess && group.startPlayback() == kIOReturnSuccess);
+        assert(group.suspend() == kIOReturnSuccess);
+        g1.cancelOnStart = true;
+        assert(group.resume() == kIOReturnNotReady);
+        assert(group.stage() == core::AmplifierStage::Ready);
+        assert(gl0.status().stage == core::AmplifierStage::Ready && gl1.status().stage == core::AmplifierStage::Ready);
+        const unsigned g0Starts = g0.startCalls;
+        assert(group.suspend() == kIOReturnSuccess);
+        g1.cancelOnStart = false;
+        assert(group.resume() == kIOReturnSuccess);
+        assert(group.stage() == core::AmplifierStage::Ready);
+        assert(g0.startCalls == g0Starts);
+    }
+
+    // CS35L41 faulted amp must reject startPlayback even when stream/route is absent (never healthy cancel),
+    // and unprepared (Idle) startPlayback must fault rather than masquerading as healthy cancellation.
+    {
+        Fixture f;
+        f.bind();
+        assert(f.runtime.bringUp() == kIOReturnSuccess);
+        f.port.values[registers::kIrq1Status1Register] = 0x80;
+        assert(f.runtime.handleInterrupt(0) == kIOReturnNotReady);
+        assert(f.runtime.startPlayback() == kIOReturnNotPermitted);
+        assert(f.runtime.stage() == core::AmplifierStage::Faulted);
+        assert(f.runtime.report(0).faulted);
+        // powerLost() resets driver runtime state so the same instance can cleanly re-bringUp after power removal.
+        f.port.values[registers::kIrq1Status1Register] = 0;
+        f.runtime.powerLost();
+        assert(f.runtime.bringUp() == kIOReturnSuccess && f.runtime.stage() == core::AmplifierStage::Ready);
+        assert(!f.runtime.report(0).faulted);
+    }
+    {
+        Fixture unprepared;
+        unprepared.bind();
+        assert(unprepared.runtime.bringUp() == kIOReturnSuccess);
+        // Phase is Idle (not Prepared): startPlayback must NOT treat as a healthy cancellation.
+        assert(unprepared.runtime.startPlayback() == kIOReturnNotReady);
+        assert(unprepared.runtime.stage() == core::AmplifierStage::Faulted);
+    }
+    // Production CS35L41Driver: fault + clean suspend/resume resets stale playbackFaulted and cleanupAttempts cleanly.
+    {
+        Fixture pm;
+        pm.port.emulatePowerAck = true;
+        pm.bind();
+        assert(pm.runtime.bringUp() == kIOReturnSuccess);
+        pm.port.values[registers::kIrq1Status1Register] = 0x80;
+        assert(pm.runtime.handleInterrupt(0) == kIOReturnNotReady);
+        assert(pm.runtime.playbackFaulted(0));
+        assert(pm.runtime.suspend() == kIOReturnSuccess);
+        // safeShutdown() during suspend must NOT erase faulted while still suspended (checked via report()).
+        assert(pm.runtime.report(0).faulted);
+        pm.port.values[registers::kIrq1Status1Register] = 0;
+        assert(pm.runtime.resume() == kIOReturnSuccess && pm.runtime.stage() == core::AmplifierStage::Ready);
+        // Clean wake reinitialization clears stale fault and allows fresh playback preparation.
+        assert(!pm.runtime.playbackFaulted(0) && !pm.runtime.report(0).faulted);
+        assert(pm.runtime.playbackNeedsPreparation(0));
+    }
+
     printf("PASS complete owned CS35L41 driver: %u transfer fault positions, reset/OTP/errata/idle, native identity errors, wait timeout, debug phases, PM and teardown/rebind\n",total);
 }
 """

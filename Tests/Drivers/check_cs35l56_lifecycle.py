@@ -335,6 +335,17 @@ int main(){
   assert(std::string(a.driver.report().readyVerdict)=="READY_DSP"&&std::string(b.driver.report().readyVerdict)=="READY_DSP");
   a.idle();b.idle();assert(group.suspend()==0&&group.resume()==0);a.idle();b.idle();
  }
+ // Route change during startPlayback must cancel cleanly without latching Faulted.
+ {Fixture f;assert(f.lifecycle.bringUp()==0);assert(f.driver.runtimeTick(f.playback())==0);
+  const auto pausesBefore=f.io.pauses;
+  f.host.route=false;
+  assert(f.lifecycle.startPlayback()==kIOReturnNotReady);
+  assert(f.driver.playbackStartCancelled()&&!f.driver.report().faulted);
+  assert(f.lifecycle.status().stage==core::AmplifierStage::Ready);
+  assert(f.io.pauses==pausesBefore);f.idle();
+  f.host.route=true;assert(f.driver.runtimeTick(f.playback())==0);
+  assert(f.lifecycle.startPlayback()==0&&!f.driver.playbackStartCancelled());
+  assert(f.lifecycle.stopPlayback()==0);f.idle();assert(f.driver.safeShutdown()==0);}
  // A failure on the second member must mute the already-started first member.
  {Fixture a,b;b.binding.channelIndex=b.assets.target.channelIndex=1;b.context.endpoint.spiChipSelect=b.endpoint.spiChipSelect=b.binding.endpoint.spiChipSelect=1;
   core::AmplifierLifecycle* members[]{&a.lifecycle,&b.lifecycle};core::AmplifierGroup group;

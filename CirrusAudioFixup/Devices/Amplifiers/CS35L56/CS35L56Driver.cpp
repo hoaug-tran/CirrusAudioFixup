@@ -60,6 +60,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
     }
     IOReturn CS35L56Driver::authorizeBoard() {
         mAmplifier.authorized = false;
+        mResource = nullptr;
         mRequiredFirmwareVersion = 0;
         if (!mAmplifier.identified || !mAmplifier.revisionSupported || !mHost.authorized() || mHost.bootArgEnabled("-cirrusro") ||
             !mContext.board.permits(mContext.actualBoard) || mContext.bindingIndex >= mContext.board.count || !mContext.actualDeviceHid ||

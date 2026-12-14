@@ -271,7 +271,7 @@ def cmd_stage(raw_ssid: str, out_dir: Path, fetch_fw: bool) -> int:
         "physical_validation_checklist": physical_checklist(entry),
     }
     manifest_path = out_dir / "staging_manifest.json"
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
+    manifest_path.write_bytes((json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
     print(f"Staged Level 2 candidate {entry['subsystem']} ({entry['model']}) -> {manifest_path}")
     return 0
 

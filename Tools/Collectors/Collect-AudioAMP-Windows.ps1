@@ -392,6 +392,10 @@ finally {
             $zip=$script:Root+'.zip'
             [IO.Compression.ZipFile]::CreateFromDirectory($script:Root,$zip,[IO.Compression.CompressionLevel]::Optimal,$true)
             Write-Host "ZIP: $zip"
-        } catch { Mark 'ZIP' 'UNAVAILABLE' $_.Exception.Message }
+        } catch {
+            Mark 'ZIP' 'UNAVAILABLE' $_.Exception.Message
+            $null=Write-Evidence 'status.json' @($script:Status.ToArray()) 131072
+            Write-Warning "ZIP creation failed: $($_.Exception.Message)"
+        }
     }
 }

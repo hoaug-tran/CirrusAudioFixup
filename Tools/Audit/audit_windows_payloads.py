@@ -59,6 +59,8 @@ def audit_nahimic(path):
     This report must never be used as a register-write recipe.
     """
     data = path.read_bytes()
+    if re.search(rb"<!(?:DOCTYPE|ENTITY)\b", data, re.I):
+        raise ValueError(f"XML DTD/entity declarations are disallowed in {path}")
     root = ET.fromstring(data)
     fields = {}
     for setting in root.iter():

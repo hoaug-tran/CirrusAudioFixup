@@ -62,8 +62,8 @@ void files(const char* family, const FirmwareFile* table, size_t count, FILE* in
     printf("%s: %u parser-accepted names\n",family,parsed);
 }
 
-template<typename Entry, typename Resolver>
-void bundles(const Entry* entries, size_t count, uint32_t revision, Resolver resolve) {
+template<typename Resource, typename Entry, typename Resolver>
+void bundles(const Resource* production, size_t productionCount, const Entry* entries, size_t count, uint32_t revision, Resolver resolve) {
     auto image = std::make_unique<FirmwareImage>();
     auto mapped = std::make_unique<MappedImage>();
     for (size_t i=0; i<count; ++i) {
@@ -93,8 +93,12 @@ void bundles(const Entry* entries, size_t count, uint32_t revision, Resolver res
         if(resource.subsystemVendor && resource.subsystemDevice) {
             // Production resources deliberately shadow all upstream speakers.
             const auto* selected=resolve(resource.subsystemVendor,resource.subsystemDevice,speaker,revision);
+            bool shadowed=false;
+            for(size_t p=0; p<productionCount; ++p)
+                if(production[p].subsystemVendor==resource.subsystemVendor && production[p].subsystemDevice==resource.subsystemDevice) shadowed=true;
             if(selected) assert(selected->subsystemVendor==resource.subsystemVendor && selected->subsystemDevice==resource.subsystemDevice);
             if (!entry.runtimeEligible) assert(!selected);
+            else if (!shadowed) assert(selected == &resource);
         }
     }
     assert(!selectSystemFirmware(entries,count,"unknown",0));
@@ -111,8 +115,15 @@ int main(int argc,char** argv) {
     files("cs35l41",cs35l41FirmwareFiles,cs35l41FirmwareFileCount,index,payload);
     files("cs35l56",l56::cs35l56FirmwareFiles,l56::cs35l56FirmwareFileCount,index,payload);
     assert(!fclose(index) && !fclose(payload));
-    bundles(cs35l41FirmwareCatalog,cs35l41FirmwareCatalogCount,0xb2,l41::resolveFirmwareResource);
-    bundles(l56::cs35l56FirmwareCatalog,l56::cs35l56FirmwareCatalogCount,0xb0,l56::resolveFirmwareResource);
+    bundles(cs35l41Firmware,cs35l41FirmwareCount,cs35l41FirmwareCatalog,cs35l41FirmwareCatalogCount,0xb2,l41::resolveFirmwareResource);
+    bundles(l56::cs35l56Firmware,l56::cs35l56FirmwareCount,l56::cs35l56FirmwareCatalog,l56::cs35l56FirmwareCatalogCount,0xb0,l56::resolveFirmwareResource);
+    // Null-table and null-name guards must fail closed without dereferencing null.
+    assert((!resolveCatalogFirmwareResource<FirmwareResource,l41::FirmwareCatalogEntry>(nullptr,1,cs35l41FirmwareCatalog,cs35l41FirmwareCatalogCount,0x1025,0x182c,UINT32_MAX)));
+    assert((!resolveCatalogFirmwareResource<FirmwareResource,l41::FirmwareCatalogEntry>(cs35l41Firmware,cs35l41FirmwareCount,nullptr,1,0x1025,0x182c,UINT32_MAX)));
+    const FirmwareFile nullNameFile[]{ {nullptr, cs35l41FirmwareFiles[0].data, cs35l41FirmwareFiles[0].size} };
+    assert(!findFirmwareFile(nullNameFile,1,"cirrus/any.bin"));
+    const l41::FirmwareCatalogEntry nullSystemEntry[]{ {nullptr, cs35l41FirmwareCatalog[0].resource, true} };
+    assert(!selectSystemFirmware(nullSystemEntry,1,"vlv1776",UINT32_MAX));
     for (size_t i=0; i<l56::cs35l56FirmwareCatalogCount; ++i) {
         const auto& entry=l56::cs35l56FirmwareCatalog[i];
         assert(l56::requiredFirmwareVersion(&entry.resource)==entry.firmwareVersion);
@@ -154,7 +165,7 @@ with tempfile.TemporaryDirectory(prefix="cirrus-firmware-catalog-") as directory
     install(tmp)
     (tmp / "test.cpp").write_text(CPP)
     for flags in sanitizer_flags():
-        subprocess.run(["g++", "-std=c++17", "-O0", "-g", "-fno-exceptions", "-fno-rtti", *flags,
+        subprocess.run(["g++", "-std=c++17", "-O0", "-g", "-Wall", "-Wextra", "-Werror", "-fno-exceptions", "-fno-rtti", *flags,
                         "-I" + str(tmp), "-I" + str(ROOT / "CirrusAudioFixup"), str(tmp / "test.cpp"),
                         *(str(ROOT / f"CirrusAudioFixup/Devices/Amplifiers/{f}/Resources/FirmwareData.cpp") for f in ("CS35L41", "CS35L56")),
                         "-o", str(tmp / "test")], check=True)

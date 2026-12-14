@@ -18,13 +18,13 @@ parser.add_argument("--reference-dir", type=Path, required=True)
 parser.add_argument("--output", type=Path, required=True)
 args = parser.parse_args()
 reference = args.reference_dir
-header = (reference / "cs35l41.h").read_text()
-library = (reference / "cs35l41-lib.c").read_text()
+header = (reference / "cs35l41.h").read_text(encoding="utf-8")
+library = (reference / "cs35l41-lib.c").read_text(encoding="utf-8")
 macros = dict(re.findall(r"^#define\s+(\w+)\s+([^\n]+)", header, re.M))
 if (reference / "cs_dsp.c").exists():
     macros.update(
         re.findall(
-            r"^#define\s+(\w+)\s+([^\n]+)", (reference / "cs_dsp.c").read_text(), re.M
+            r"^#define\s+(\w+)\s+([^\n]+)", (reference / "cs_dsp.c").read_text(encoding="utf-8"), re.M
         )
     )
 macros.update(re.findall(r"^\s*(CSPL_\w+)\s*=\s*([^,\n]+),", header, re.M))
@@ -85,13 +85,13 @@ def array(source, name):
 
 registers = (
     ROOT / "CirrusAudioFixup/Devices/Amplifiers/CS35L41/Hardware/Registers.hpp"
-).read_text()
+).read_text(encoding="utf-8")
 constants = dict(
     re.findall(
         r"constexpr\s+(?:uint8_t|uint16_t|uint32_t)\s+(\w+)\s*=\s*([^;]+);", registers
     )
 )
-registry = ast.parse((ROOT / "Tests/Drivers/check_registers.py").read_text())
+registry = ast.parse((ROOT / "Tests/Drivers/check_registers.py").read_text(encoding="utf-8"))
 assignments = {
     n.targets[0].id: ast.literal_eval(n.value)
     for n in registry.body

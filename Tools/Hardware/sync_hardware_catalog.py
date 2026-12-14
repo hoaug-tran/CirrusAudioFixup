@@ -574,8 +574,8 @@ def fetch_and_generate() -> None:
         "aliases": aliases,
         "entries": entries,
     }
-    CATALOG_JSON.write_text(json.dumps(catalog, indent=2) + "\n", encoding="utf-8", newline="\n")
-    CATALOG_HPP.write_text(render_catalog_hpp(catalog), encoding="utf-8", newline="\n")
+    CATALOG_JSON.write_bytes((json.dumps(catalog, indent=2) + "\n").encode("utf-8"))
+    CATALOG_HPP.write_bytes(render_catalog_hpp(catalog).encode("utf-8"))
     print("Generated catalog:", json.dumps(counts))
 
 
@@ -621,7 +621,7 @@ def write_board_properties_hpp(rows: dict[int, dict]) -> None:
             "}",
         ]
     )
-    BOARD_PROPS_HPP.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    BOARD_PROPS_HPP.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
 
 
 MISSING_REASON_ENUM = {

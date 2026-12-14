@@ -93,6 +93,11 @@ for family in importer.FAMILIES:
     specific = names | {f"{shared}-{channels[0]}.wmfw"}
     assert not importer.select_pair(family, specific, "12345678", 1)
     assert not importer.select_pair(family, names | {shared + "-amp3.bin" if family == "cs35l56" else shared + "-l1.bin"}, "12345678", 1)
+    assert not importer.select_pair(family, names | {shared + "-ampl.bin"}, "12345678", 1)
+    assert not importer.select_pair(family, names | {shared + "-l1u0.bin"}, "12345678", 1)
+    assert importer.resource_identity(family, f"{base}-12345678-spkid255-{channels[0]}.bin") == ("12345678", 255, channels[0], "bin")
+    assert importer.resource_identity(family, f"{base}-12345678-spkid256-{channels[0]}.bin") is None
+rejects(lambda: importer.generate_family("cs35l41", ([], {}, {}, [])))
 
 with tempfile.TemporaryDirectory(prefix="cirrus-firmware-output-") as directory:
     root = Path(directory)
@@ -165,8 +170,10 @@ with tempfile.TemporaryDirectory(prefix="cirrus-linux-firmware-") as directory:
     sections = []
     for family in importer.FAMILIES:
         base = f"cirrus/{family}-dsp1-spk-prot" if family == "cs35l41" else "cirrus/cs35l56-b0-dsp1-misc"
-        files = {f"{base}-vlv1776.wmfw": wmfw, f"{base}-vlv1776-l0.bin": coefficient, f"{base}-vlv1776-r0.bin": coefficient}
-        files[f"{base}-vlv1776-l0.bincfg"] = config
+        left_ch, right_ch = ("l0", "r0") if family == "cs35l41" else ("amp1", "amp2")
+        files = {f"{base}-vlv1776.wmfw": wmfw, f"{base}-vlv1776-{left_ch}.bin": coefficient, f"{base}-vlv1776-{right_ch}.bin": coefficient}
+        if family == "cs35l41":
+            files[f"{base}-vlv1776-{left_ch}.bincfg"] = config
         for name, data in files.items():
             (checkout / name).write_bytes(data)
         section = [f"Driver: {family} - fixture", *(f"File: {n}" for n in files)]

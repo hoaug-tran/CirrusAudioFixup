@@ -285,7 +285,7 @@ if [ "$#" -gt 0 ]; then
         capture bundle-version /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$kext/Contents/Info.plist"
         manifest="$kext/Contents/Resources/CirrusBuildManifest.plist"
         if [ -f "$manifest" ]; then
-            /bin/cp "$manifest" "$output/build-manifest.plist" || capture_failed=1
+            /bin/cp -P "$manifest" "$output/build-manifest.plist" || capture_failed=1
             capture build-manifest /usr/bin/plutil -p "$manifest"
             capture build-manifest-sha256 /usr/bin/shasum -a 256 "$manifest"
         else

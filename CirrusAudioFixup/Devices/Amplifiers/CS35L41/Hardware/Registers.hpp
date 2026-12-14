@@ -14,14 +14,23 @@ namespace cirrus::devices::amplifiers::cs35l41::registers {
 
     constexpr uint32_t kRegDeviceId = 0x00000000;
     constexpr uint32_t kRegRevisionId = 0x00000004;
+    constexpr uint32_t kRevisionIdMask = 0x000000FF;
+    constexpr uint32_t kRevisionB2 = 0x000000B2;
     constexpr uint32_t kRegFabricationId = 0x00000008;
     constexpr uint32_t kRegOtpId = 0x00000010;
+    constexpr uint32_t kRegOtpMemory = 0x00000400;
 
     constexpr uint32_t kRegPowerControl1 = 0x00002014;
     constexpr uint32_t kRegPowerControl2 = 0x00002018;
     constexpr uint32_t kRegPowerControl3 = 0x0000201C;
+    constexpr uint32_t kRegControlOverride = 0x00002020;
     constexpr uint32_t kRegAmpOutputMute = 0x00002024;
     constexpr uint32_t kRegPowerManagementStatus = 0x00002908;
+    constexpr uint32_t kRegMdSyncRxStatus = 0x00003420;
+    constexpr uint32_t kRegBoostPeakCurrent = 0x00003808;
+    constexpr uint32_t kRegBoostCoeff = 0x00003810;
+    constexpr uint32_t kRegBoostSlopeLbst = 0x00003814;
+    constexpr uint32_t kRegSwitchedBoostReset = 0x0000393C;
 
     // Linux include/sound/cs35l41.h: CS35L41_SFT_RESET is distinct from DEVID.
     constexpr uint32_t kRegSoftwareReset = 0x00000020;
@@ -38,6 +47,9 @@ namespace cirrus::devices::amplifiers::cs35l41::registers {
     constexpr uint32_t kRegIrq1Mask4 = 0x0001011C;
     constexpr uint32_t kRegIrq2Status = 0x00010804;
     constexpr uint32_t kRegIrq2Status1 = 0x00010810;
+    constexpr uint32_t kRegIrq2Status2 = 0x00010814;
+    constexpr uint32_t kRegIrq2Status3 = 0x00010818;
+    constexpr uint32_t kRegIrq2Status4 = 0x0001081C;
     constexpr uint32_t kRegIrq2Mask1 = 0x00010910;
     constexpr uint32_t kRegIrq2Mask2 = 0x00010914;
     constexpr uint32_t kRegIrq2Mask3 = 0x00010918;
@@ -64,11 +76,18 @@ namespace cirrus::devices::amplifiers::cs35l41::registers {
     constexpr uint32_t kRegDsp1Rx4Source = 0x00004C4C;
     constexpr uint32_t kRegDsp1Rx5Source = 0x00004C50;
     constexpr uint32_t kRegDsp1Rx6Source = 0x00004C54;
+    constexpr uint32_t kRegDsp1Rx7Source = 0x00004C58;
+    constexpr uint32_t kRegDsp1Rx8Source = 0x00004C5C;
     constexpr uint32_t kRegSerialPortHighImpedanceControl = 0x0000480C;
     constexpr uint32_t kRegSerialPortEnables = 0x00004800;
 
     constexpr uint32_t kRegAmplifierDigitalVolumeControl = 0x00006000;
     constexpr uint32_t kRegAmplifierGainControl = 0x00006C04;
+    constexpr uint32_t kRegTestExternalBoostCtrl1 = 0x00007414;
+    constexpr uint32_t kRegTestExternalBoostCtrl2 = 0x0000742C;
+    constexpr uint32_t kRegTestExternalBoostCtrl3 = 0x00007438;
+    constexpr uint32_t kRegDieStatus1 = 0x00017040;
+    constexpr uint32_t kRegDieStatus2 = 0x00017044;
 
     // Linux HDA mute/unmute policy keeps the PCM high-pass enabled at unity gain.
     // Clearing the volume word to zero also clears that filter; it is not an
@@ -102,9 +121,23 @@ namespace cirrus::devices::amplifiers::cs35l41::registers {
 
     constexpr uint32_t kRegDsp1CcmCoreControl = 0x02BC1000;
     constexpr uint32_t kRegDsp1CoreSoftReset = 0x02B80010;
+    constexpr uint32_t kRegDsp1XMemoryPacked = 0x02000000;
+    constexpr uint32_t kRegDsp1XMemoryUnpacked = 0x02800000;
+    constexpr uint32_t kRegDsp1TimestampCount = 0x025C0800;
     constexpr uint32_t kRegDsp1SystemId = 0x025E0000;
     constexpr uint32_t kRegDsp1SystemVersion = 0x025E0004;
     constexpr uint32_t kRegDsp1SystemCoreId = 0x025E0008;
+    constexpr uint32_t kRegDsp1Scratch1 = 0x02B805C0;
+    constexpr uint32_t kRegDsp1Scratch2 = 0x02B805C8;
+    constexpr uint32_t kRegDsp1Scratch3 = 0x02B805D0;
+    constexpr uint32_t kRegDsp1Scratch4 = 0x02B805D8;
+    constexpr uint32_t kRegDsp1MpuXmVioAddr = 0x02BC3100;
+    constexpr uint32_t kRegDsp1MpuXmVioStatus = 0x02BC3104;
+    constexpr uint32_t kRegDsp1MpuYmVioAddr = 0x02BC3108;
+    constexpr uint32_t kRegDsp1MpuYmVioStatus = 0x02BC310C;
+    constexpr uint32_t kRegDsp1MpuPmVioAddr = 0x02BC3110;
+    constexpr uint32_t kRegDsp1MpuPmVioStatus = 0x02BC3114;
+    constexpr uint32_t kRegDsp1StreamArbError = 0x02BC5A08;
 
     constexpr uint32_t kRegDspMailbox1 = 0x00013000;
     constexpr uint32_t kRegDspMailbox2 = 0x00013004;
@@ -136,13 +169,29 @@ namespace cirrus::devices::amplifiers::cs35l41::registers {
 
     constexpr uint32_t kValDeviceId = 0x00035A40;
     constexpr uint32_t kValSoftwareReset = 0x5A000000;
+    constexpr uint32_t kValTestKeyUnlock1 = 0x00000055;
+    constexpr uint32_t kValTestKeyUnlock2 = 0x000000AA;
+    constexpr uint32_t kValTestKeyLock1 = 0x000000CC;
+    constexpr uint32_t kValTestKeyLock2 = 0x00000033;
+    constexpr uint32_t kValMutedDigitalVolume = 0x0000A678;
+    constexpr uint32_t kValAllIrqsMasked = 0xFFFFFFFF;
+    constexpr uint32_t kValHaloStateRun = 2;
     constexpr uint32_t kValHaloCoreEnable = 0x00000001;
     constexpr uint32_t kValHaloCoreReset = 0x00000200;
 
+    constexpr uint32_t kMaskGlobalEnable = 0x00000001;
+    constexpr uint32_t kMaskAmpEnable = 0x00000001;
+    constexpr uint32_t kMaskVmonImonEnable = 0x00003000;
     constexpr uint32_t kMaskOtpBootDone = 0x00000002;
     constexpr uint32_t kMaskOtpBootError = 0x80000000;
     constexpr uint32_t kMaskBoostEnable = 0x00000030;
+    constexpr uint32_t kMaskActivePowerFields = kMaskAmpEnable | kMaskVmonImonEnable | kMaskBoostEnable;
     constexpr uint32_t kMaskProtectionFault = 0x800281C0;
+    constexpr uint32_t kMaskIrq1ProtectionUnmasked = ~kMaskProtectionFault;
+    constexpr uint32_t kMaskIrqPdnDone = 0x00800000;
+    constexpr uint32_t kMaskIrqPupDone = 0x01000000;
+    constexpr uint32_t kMaskPllLock = 0x00000002;
+    constexpr uint32_t kMaskDspMpuViolation = 0x007E0000;
 
     constexpr uint32_t kCmdMailboxResume = 2;
     constexpr uint32_t kCmdMailboxPause = 1;

@@ -1,4 +1,5 @@
 #include "Devices/Amplifiers/CS35L41/CS35L41Internal.hpp"
+#include "Devices/Amplifiers/CS35L41/Hardware/Errata.hpp"
 
 namespace cirrus::devices::amplifiers::cs35l41 {
     bool CS35L41Driver::initializeCS35L41Device(AmplifierState& amp) {
@@ -36,7 +37,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         setDiagnosticStage(amp, STAGE_RESET);
 
         if (amp.power.switched() && (!stopPlayback(amp) || !amp.power.safeReset(io, [](uint32_t ms) { IOSleep(ms); }))) {
-            recordDiagnosticFailure(amp, DIAG_RESET_WRITE, 0x393C);
+            recordDiagnosticFailure(amp, DIAG_RESET_WRITE, registers::kRegSwitchedBoostReset);
             return false;
         }
         auto result = device.initialize(io);
@@ -117,8 +118,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
     }
 
     bool CS35L41Driver::unlockTestKey(AmplifierState& amp) {
-        bool ret1 = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegTestKeyControl, 0x00000055);
-        bool ret2 = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegTestKeyControl, 0x000000AA);
+        bool ret1 = writeRegister(amp, registers::kRegTestKeyControl, registers::kValTestKeyUnlock1);
+        bool ret2 = writeRegister(amp, registers::kRegTestKeyControl, registers::kValTestKeyUnlock2);
 
         if (!ret1 || !ret2) {
             CIRRUS_ERR("failed to unlock test keys on %s", amp.name);
@@ -130,8 +131,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
     }
 
     bool CS35L41Driver::lockTestKey(AmplifierState& amp) {
-        bool ret1 = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegTestKeyControl, 0x000000CC);
-        bool ret2 = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegTestKeyControl, 0x00000033);
+        bool ret1 = writeRegister(amp, registers::kRegTestKeyControl, registers::kValTestKeyLock1);
+        bool ret2 = writeRegister(amp, registers::kRegTestKeyControl, registers::kValTestKeyLock2);
 
         if (!ret1 || !ret2) {
             CIRRUS_ERR("failed to lock test keys on %s", amp.name);
@@ -161,6 +162,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         UInt32* snapshot2 = deepDiag ? (UInt32*)IOMallocData(allocSize) : nullptr;
         UInt32* snapshot3 = deepDiag ? (UInt32*)IOMallocData(allocSize) : nullptr;
 
+        bool testKeyUnlocked = false;
         if (deepDiag && (!snapshot0 || !snapshot1 || !snapshot2 || !snapshot3)) {
             CIRRUS_ERR("failed to allocate memory for register snapshots on %s", amp.name);
             goto cleanup;
@@ -173,6 +175,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         if (!unlockTestKey(amp)) {
             goto cleanup;
         }
+        testKeyUnlocked = true;
 
         if (deepDiag) {
             snapshotRegisters(amp, snapshot1);
@@ -199,7 +202,6 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         if (!unpackOTP(amp)) {
             CIRRUS_ERR("otp unpacking failed on %s, locking test key as rollback", amp.name);
             recordDiagnosticFailure(amp, DIAG_OTP_UNPACK);
-            lockTestKey(amp);
             goto cleanup;
         }
 
@@ -216,6 +218,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         if (!lockTestKey(amp)) {
             goto cleanup;
         }
+        testKeyUnlocked = false;
 
         if (deepDiag) {
             crcLock = calculateRegistersCRC32(amp);
@@ -228,7 +231,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         result = true;
 
     cleanup:
-        if (!result) {
+        if (!result && testKeyUnlocked) {
             if (!lockTestKey(amp)) {
                 amp.playbackFaulted = true;
             }
@@ -279,7 +282,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             }
         }
 
-        if (!updateRegisterBits(amp, 0x02BC1000, cirrus::devices::amplifiers::cs35l41::registers::kValHaloCoreEnable, 0x00000000)) {
+        if (!updateRegisterBits(amp, registers::kRegDsp1CcmCoreControl, registers::kValHaloCoreEnable, 0x00000000)) {
             CIRRUS_ERR("failed to disable dsp core in core ctrl on %s", amp.name);
             return false;
         }
@@ -371,7 +374,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
 
         uint32_t crcAfter = bootArgEnabled("-cirrusdiag") ? calculateRegistersCRC32(amp) : 0;
 
-        if (strcmp(amp.name, "right") == 0) {
+        if (amp.channel == cirrus::core::AudioChannel::Right) {
             setProperty("Cirrus_ASP_CRC_right", crcAfter, 32);
             setProperty("Cirrus_ASP_TimeUS_right", elapsedUs, 32);
         } else {
@@ -400,7 +403,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
 
         uint32_t crcAfter = bootArgEnabled("-cirrusdiag") ? calculateRegistersCRC32(amp) : 0;
 
-        if (strcmp(amp.name, "right") == 0) {
+        if (amp.channel == cirrus::core::AudioChannel::Right) {
             setProperty("Cirrus_GPIO_CRC_right", crcAfter, 32);
             setProperty("Cirrus_GPIO_TimeUS_right", elapsedUs, 32);
         } else {
@@ -415,16 +418,16 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         CIRRUS_LOG("configuring generic serial port settings on %s", amp.name);
         bool ok = true;
 
-        ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegIrq1Mask1, 0xFFFFFFFF) && ok;
-        ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegIrq1Mask2, 0xFFFFFFFF) && ok;
-        ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegIrq1Mask3, 0xFFFFFFFF) && ok;
-        ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegIrq1Mask4, 0xFFFFFFFF) && ok;
-        ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegIrq2Mask1, 0xFFFFFFFF) && ok;
-        ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegIrq2Mask2, 0xFFFFFFFF) && ok;
-        ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegIrq2Mask3, 0xFFFFFFFF) && ok;
-        ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegIrq2Mask4, 0xFFFFFFFF) && ok;
+        ok = writeRegister(amp, registers::kRegIrq1Mask1, registers::kValAllIrqsMasked) && ok;
+        ok = writeRegister(amp, registers::kRegIrq1Mask2, registers::kValAllIrqsMasked) && ok;
+        ok = writeRegister(amp, registers::kRegIrq1Mask3, registers::kValAllIrqsMasked) && ok;
+        ok = writeRegister(amp, registers::kRegIrq1Mask4, registers::kValAllIrqsMasked) && ok;
+        ok = writeRegister(amp, registers::kRegIrq2Mask1, registers::kValAllIrqsMasked) && ok;
+        ok = writeRegister(amp, registers::kRegIrq2Mask2, registers::kValAllIrqsMasked) && ok;
+        ok = writeRegister(amp, registers::kRegIrq2Mask3, registers::kValAllIrqsMasked) && ok;
+        ok = writeRegister(amp, registers::kRegIrq2Mask4, registers::kValAllIrqsMasked) && ok;
 
-        ok = writeRegister(amp, 0x00002020, 0x00000006) && ok;
+        ok = writeRegister(amp, registers::kRegControlOverride, 0x00000006) && ok;
 
         DriverRegisterIO io(this, amp);
         ok = amp.power.configure(io) && ok;
@@ -435,9 +438,10 @@ namespace cirrus::devices::amplifiers::cs35l41 {
     }
 
     bool CS35L41Driver::powerUpAmplifier(AmplifierState& amp) {
+        using namespace registers;
         CIRRUS_LOG("starting power up sequence for %s (DSP Mode=%d)", amp.name, amp.monitorCount);
-        bool ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegAmplifierDigitalVolumeControl, 0x0000A678);
-        ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegAmplifierGainControl, 0) && ok;
+        bool ok = writeRegister(amp, kRegAmplifierDigitalVolumeControl, kValMutedDigitalVolume);
+        ok = writeRegister(amp, kRegAmplifierGainControl, 0) && ok;
         if (!ok || !checkProtectionStatus(amp)) {
             amp.playbackFaulted = true;
             stopPlayback(amp);
@@ -445,59 +449,55 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         }
 
         if (amp.monitorCount == 1) {
-            ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegSerialPortEnables, 0x00010001) && ok;
-            ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegSerialPortHighImpedanceControl, 0x00000003) && ok;
-            ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegDacPcm1Source, 0x00000032) && ok;
-            ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegAspTx3Source, 0x00000028) && ok;
-            ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegAspTx4Source, 0x00000029) && ok;
-            ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegDsp1Rx1Source, 0x00000008) && ok;
-            ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegDsp1Rx2Source, 0x00000008) && ok;
-            ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegDsp1Rx3Source, 0x00000018) && ok;
-            ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegDsp1Rx4Source, 0x00000019) && ok;
-            ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegDsp1Rx5Source,
-                               amp.power.dspSupplyMonitorSource()) &&
-                 ok;
-            ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegDsp1Rx6Source, 0x00000029) && ok;
+            ok = writeRegister(amp, kRegSerialPortEnables, 0x00010001) && ok;
+            ok = writeRegister(amp, kRegSerialPortHighImpedanceControl, 0x00000003) && ok;
+            ok = writeRegister(amp, kRegDacPcm1Source, 0x00000032) && ok;
+            ok = writeRegister(amp, kRegAspTx3Source, 0x00000028) && ok;
+            ok = writeRegister(amp, kRegAspTx4Source, 0x00000029) && ok;
+            ok = writeRegister(amp, kRegDsp1Rx1Source, 0x00000008) && ok;
+            ok = writeRegister(amp, kRegDsp1Rx2Source, 0x00000008) && ok;
+            ok = writeRegister(amp, kRegDsp1Rx3Source, 0x00000018) && ok;
+            ok = writeRegister(amp, kRegDsp1Rx4Source, 0x00000019) && ok;
+            ok = writeRegister(amp, kRegDsp1Rx5Source, amp.power.dspSupplyMonitorSource()) && ok;
+            ok = writeRegister(amp, kRegDsp1Rx6Source, 0x00000029) && ok;
         } else {
-            ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegSerialPortEnables, 0x00010000) && ok;
-            ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegSerialPortHighImpedanceControl, 0x00000002) && ok;
-            ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegDacPcm1Source, 0x08) && ok;
-            ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegAspTx3Source, 0) && ok;
-            ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegAspTx4Source, 0) && ok;
-            ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegDsp1Rx1Source, 0x00000008) && ok;
-            ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegDsp1Rx2Source, 0x00000009) && ok;
-            ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegDsp1Rx3Source, 0x00000018) && ok;
-            ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegDsp1Rx4Source, 0x00000019) && ok;
-            ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegDsp1Rx5Source, 0x00000020) && ok;
-            ok = writeRegister(amp, registers::kRegDsp1Rx6Source, 0x21) && ok;
+            ok = writeRegister(amp, kRegSerialPortEnables, 0x00010000) && ok;
+            ok = writeRegister(amp, kRegSerialPortHighImpedanceControl, 0x00000002) && ok;
+            ok = writeRegister(amp, kRegDacPcm1Source, 0x08) && ok;
+            ok = writeRegister(amp, kRegAspTx3Source, 0) && ok;
+            ok = writeRegister(amp, kRegAspTx4Source, 0) && ok;
+            ok = writeRegister(amp, kRegDsp1Rx1Source, 0x00000008) && ok;
+            ok = writeRegister(amp, kRegDsp1Rx2Source, 0x00000009) && ok;
+            ok = writeRegister(amp, kRegDsp1Rx3Source, 0x00000018) && ok;
+            ok = writeRegister(amp, kRegDsp1Rx4Source, 0x00000019) && ok;
+            ok = writeRegister(amp, kRegDsp1Rx5Source, 0x00000020) && ok;
+            ok = writeRegister(amp, kRegDsp1Rx6Source, 0x21) && ok;
         }
 
-        ok = updateRegisterBits(amp, 0x00002018, 0x00000001, 0x00000000) && ok;
+        ok = updateRegisterBits(amp, kRegPowerControl2, kMaskAmpEnable, 0x00000000) && ok;
 
         if (!amp.power.internal()) {
-            ok = writeRegister(amp, 0x00000040, 0x00000055) && ok;
-            ok = writeRegister(amp, 0x00000040, 0x000000AA) && ok;
+            ok = writeRegister(amp, kRegTestKeyControl, kValTestKeyUnlock1) && ok;
+            ok = writeRegister(amp, kRegTestKeyControl, kValTestKeyUnlock2) && ok;
         }
-        ok = updateRegisterBits(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegPowerControl1, 1, 0) && ok;
+        ok = updateRegisterBits(amp, kRegPowerControl1, kMaskGlobalEnable, 0) && ok;
         if (!amp.power.internal()) {
-            ok = writeRegister(amp, 0x00007438, 0x00585941) && ok;
-            ok = writeRegister(amp, 0x00007414, 0x08C82222) && ok;
-            ok = writeRegister(amp, 0x0000742C, 0x00000009) && ok;
+            ok = writeRegister(amp, kRegTestExternalBoostCtrl3, 0x00585941) && ok;
+            ok = writeRegister(amp, kRegTestExternalBoostCtrl1, 0x08C82222) && ok;
+            ok = writeRegister(amp, kRegTestExternalBoostCtrl2, 0x00000009) && ok;
         }
-        ok = updateRegisterBits(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegPowerControl2,
-                                0x00003000 | cirrus::devices::amplifiers::cs35l41::registers::kMaskBoostEnable, 0) &&
-             ok;
+        ok = updateRegisterBits(amp, kRegPowerControl2, kMaskVmonImonEnable | kMaskBoostEnable, 0) && ok;
         if (!amp.power.internal()) {
-            ok = writeRegister(amp, 0x00000040, 0x000000CC) && ok;
-            ok = writeRegister(amp, 0x00000040, 0x00000033) && ok;
+            ok = writeRegister(amp, kRegTestKeyControl, kValTestKeyLock1) && ok;
+            ok = writeRegister(amp, kRegTestKeyControl, kValTestKeyLock2) && ok;
         }
 
         uint32_t digVol = 0, gainCtrl = 0;
-        ok = readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegAmplifierDigitalVolumeControl, &digVol) && ok;
-        ok = readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegAmplifierGainControl, &gainCtrl) && ok;
+        ok = readRegister(amp, kRegAmplifierDigitalVolumeControl, &digVol) && ok;
+        ok = readRegister(amp, kRegAmplifierGainControl, &gainCtrl) && ok;
         CIRRUS_LOG("default volume states on %s: digital_volume=0x%08X gain=0x%08X", amp.name, digVol, gainCtrl);
-        ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegAmplifierDigitalVolumeControl, 0x0000A678) && ok;
-        ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegAmplifierGainControl, 0x00000000) && ok;
+        ok = writeRegister(amp, kRegAmplifierDigitalVolumeControl, kValMutedDigitalVolume) && ok;
+        ok = writeRegister(amp, kRegAmplifierGainControl, 0x00000000) && ok;
 
         if (!ok) {
             amp.playbackFaulted = true;
@@ -509,22 +509,20 @@ namespace cirrus::devices::amplifiers::cs35l41 {
     }
 
     bool CS35L41Driver::verifyIdleConfiguration(AmplifierState& amp) {
+        using namespace registers;
         uint32_t pwr1 = 0, pwr2 = 0, spEn = 0, spFmt = 0;
         uint32_t dacSrc = 0, digVol = 0, gain = 0;
         bool readable =
-            readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegPowerControl1, &pwr1, TRACE_PROBE) &&
-            readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegPowerControl2, &pwr2, TRACE_PROBE) &&
-            readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegSerialPortEnables, &spEn, TRACE_PROBE) &&
-            readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegSerialPortFormat, &spFmt, TRACE_PROBE) &&
-            readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegDacPcm1Source, &dacSrc, TRACE_PROBE) &&
-            readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegAmplifierDigitalVolumeControl, &digVol, TRACE_PROBE) &&
-            readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegAmplifierGainControl, &gain, TRACE_PROBE);
+            readRegister(amp, kRegPowerControl1, &pwr1, TRACE_PROBE) && readRegister(amp, kRegPowerControl2, &pwr2, TRACE_PROBE) &&
+            readRegister(amp, kRegSerialPortEnables, &spEn, TRACE_PROBE) && readRegister(amp, kRegSerialPortFormat, &spFmt, TRACE_PROBE) &&
+            readRegister(amp, kRegDacPcm1Source, &dacSrc, TRACE_PROBE) &&
+            readRegister(amp, kRegAmplifierDigitalVolumeControl, &digVol, TRACE_PROBE) &&
+            readRegister(amp, kRegAmplifierGainControl, &gain, TRACE_PROBE);
         bool dspMode = amp.monitorCount >= 1;
         uint32_t expectedSpEn = dspMode ? 0x00010001U : 0x00010000U;
         uint32_t expectedDac = dspMode ? 0x00000032U : 0x00000008U;
-        bool valid = readable && ((pwr1 & 0x1) == 0) &&
-                     ((pwr2 & (0x00003001 | cirrus::devices::amplifiers::cs35l41::registers::kMaskBoostEnable)) == 0) &&
-                     spEn == expectedSpEn && spFmt == 0x20200200U && dacSrc == expectedDac && digVol == 0x0000A678U && gain == 0;
+        bool valid = readable && ((pwr1 & kMaskGlobalEnable) == 0) && ((pwr2 & kMaskActivePowerFields) == 0) && spEn == expectedSpEn &&
+                     spFmt == 0x20200200U && dacSrc == expectedDac && digVol == kValMutedDigitalVolume && gain == 0;
         if (!valid) {
             CIRRUS_ERR(
                 "idle verify %s: read=%d pwr1=0x%08X pwr2=0x%08X sp_en=0x%08X sp_fmt=0x%08X dac=0x%08X vol=0x%08X gain=0x%08X mode=%s",

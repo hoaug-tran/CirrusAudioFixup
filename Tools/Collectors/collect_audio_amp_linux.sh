@@ -16,11 +16,11 @@ a = ap.parse_args()
 if not 8 <= a.max_mb <= 128: ap.error('--max-mb must be 8..128')
 if not 0 <= a.trace_seconds <= 15: ap.error('--trace-seconds must be 0..15')
 os.umask(0o077)
-uid = int(os.environ.get('SUDO_UID', os.getuid()))
 try:
     import pwd
+    uid = int(os.environ.get('SUDO_UID', os.getuid()))
     user = pwd.getpwuid(uid); home = P(user.pw_dir); gid = user.pw_gid
-except (ImportError, KeyError):
+except (ImportError, KeyError, ValueError):
     uid = os.getuid(); gid = os.getgid(); home = P.home()
 parent = P(a.output).expanduser() if a.output else home
 parent = parent.resolve()
@@ -136,6 +136,8 @@ try:
     for bus in ('spi','i2c','sdw','soundwire','hdaudio','platform','acpi','pci'):
         base=P('/sys/bus')/bus/'devices'
         if not base.is_dir(): continue
+        bus_added=0
+        bus_cap=24 if bus!='pci' else 32
         for node in sorted(base.iterdir()):
             identity=node_identity(node)
             score=bool(AMP.search(identity))
@@ -145,9 +147,9 @@ try:
             if score:
                 key=(bus,node.name)
                 if key not in seen:
-                    nodes.append((bus,node));seen.add(key)
-                    if len(nodes)>=96: break
-        if len(nodes)>=96: break
+                    nodes.append((bus,node));seen.add(key);bus_added+=1
+                    if bus_added>=bus_cap or len(nodes)>=128: break
+        if len(nodes)>=128: break
     inventory=[]
     for bus,node in nodes:
         try: inventory.append(node_info(node,bus,'AMP candidate' if AMP.search(node_identity(node)) else 'Audio/bus device'))
@@ -286,17 +288,19 @@ Use sudo for restricted kernel/ACPI/regmap evidence. Optional --include-firmware
         digest=hashlib.sha256(file.read_bytes()).hexdigest()
         sums.append('%s  %s' %(digest,file.relative_to(out).as_posix()))
     (out/'SHA256SUMS').write_text('\n'.join(sums)+'\n')
+    archive=out.with_suffix('.tar.gz')
+    flags=os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,'O_NOFOLLOW',0)
+    archive_fd=os.open(str(archive),flags,0o600)
+    with os.fdopen(archive_fd,'wb') as raw_archive:
+        with tarfile.open(fileobj=raw_archive,mode='w:gz',compresslevel=6) as tar:
+            tar.add(out,arcname=out.name,recursive=True)
     if os.geteuid()==0:
         for p in sorted(out.rglob('*'),key=lambda x:len(x.parts), reverse=True):
             try: os.chown(p,uid,gid,follow_symlinks=False)
             except OSError: pass
-        try: os.chown(out,uid,gid)
+        try: os.chown(out,uid,gid,follow_symlinks=False)
         except OSError: pass
-    archive=out.with_suffix('.tar.gz')
-    with tarfile.open(archive,'w:gz',compresslevel=6) as tar:
-        tar.add(out,arcname=out.name,recursive=True)
-    if os.geteuid()==0:
-        try: os.chown(archive,uid,gid)
+        try: os.chown(archive,uid,gid,follow_symlinks=False)
         except OSError: pass
     print('Directory:',out)
     print('Archive:',archive)

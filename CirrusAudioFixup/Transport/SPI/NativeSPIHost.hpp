@@ -394,7 +394,7 @@ namespace cirrus::transport {
         size_t mResumeSlot{0};
         static IOACPIPlatformDevice* resolve(IOACPIPlatformDevice* device, const char* source) {
             auto* plane = IORegistryEntry::getPlane("IOACPIPlane");
-            if (!plane) {
+            if (!device || !source || !plane) {
                 return nullptr;
             }
             IORegistryEntry* scope = device;
@@ -506,7 +506,9 @@ namespace cirrus::transport {
                 if (waitMatching && properties && path) {
                     properties->setObject("acpi-path", path);
                     waitMatching->setObject("IOPropertyMatch", properties);
-                    owner->setProperty("Cirrus_SPI_PCI_Lookup_Status", "WAITING_PUBLICATION");
+                    if (owner) {
+                        owner->setProperty("Cirrus_SPI_PCI_Lookup_Status", "WAITING_PUBLICATION");
+                    }
                     auto* service = IOService::waitForMatchingService(waitMatching, 30000000000ULL);
                     auto* waitedPCI = cirrus::support::pciDeviceCast(service);
                     if (waitedPCI) {
@@ -522,9 +524,11 @@ namespace cirrus::transport {
                     if (service) {
                         service->release();
                     }
-                    owner->setProperty("Cirrus_SPI_PCI_Lookup_Status",
-                                       found ? "PUBLISHED_AFTER_WAIT" : "WAIT_TIMEOUT_OR_ASSOCIATION_REJECTED");
-                } else {
+                    if (owner) {
+                        owner->setProperty("Cirrus_SPI_PCI_Lookup_Status",
+                                           found ? "PUBLISHED_AFTER_WAIT" : "WAIT_TIMEOUT_OR_ASSOCIATION_REJECTED");
+                    }
+                } else if (owner) {
                     owner->setProperty("Cirrus_SPI_PCI_Lookup_Status", "WAIT_ALLOCATION_FAILED");
                 }
                 OSSafeReleaseNULL(path);

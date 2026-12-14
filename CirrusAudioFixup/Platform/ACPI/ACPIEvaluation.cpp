@@ -12,6 +12,10 @@ namespace cirrus::transport {
         constexpr size_t kPropertyBufferSize = 65536;
 
         IOReturn evaluateProperties(IOACPIPlatformDevice* device, OSObject** result) {
+            if (!device || !result) {
+                return kIOReturnBadArgument;
+            }
+            *result = nullptr;
             device->setProperty("Cirrus_ACPI_Interpreter_Stage", "VALIDATE_PATH");
             char path[256]{}, canonical[256]{};
             int length = sizeof(path);

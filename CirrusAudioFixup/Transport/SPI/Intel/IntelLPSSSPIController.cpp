@@ -347,7 +347,7 @@ namespace cirrus::transport::intel {
                             return kIOReturnNotReady;
                         }
 #if defined(KERNEL)
-                        if (gCirrusDebug) {
+                        if (gCirrusDebug && mOwner) {
                             mOwner->setProperty("Cirrus_Intel_SPI_PMCSR_Before_D0", uint64_t(before), 32);
                         }
 #endif
@@ -357,7 +357,7 @@ namespace cirrus::transport::intel {
                         // D3hot -> D0 requires recovery before BAR/MMIO access.
                         IOSleep(10);
 #if defined(KERNEL)
-                        if (gCirrusDebug) {
+                        if (gCirrusDebug && mOwner) {
                             mOwner->setProperty("Cirrus_Intel_SPI_PMCSR_After_D0", uint64_t(mPCI->configRead16(pmcsrOffset)), 32);
                         }
 #endif
@@ -529,7 +529,8 @@ namespace cirrus::transport::intel {
             owner->setProperty("Cirrus_SPI_BAR_Physical", uint64_t(mMap->getPhysicalAddress()), 64);
         }
 #endif
-        if (!mMap || mMap->getLength() < LPSSSPIEngine::kMinimumWindowBytes || !mMap->getVirtualAddress()) {
+        if (!mMap || mMap->getLength() < LPSSSPIEngine::kMinimumWindowBytes || !mMap->getVirtualAddress() ||
+            (mMap->getVirtualAddress() & 3) != 0) {
             const char* reason = !mMap                                                    ? "INTEL_CONTROLLER_BAR_MAPPING_FAILED"
                                  : mMap->getLength() < LPSSSPIEngine::kMinimumWindowBytes ? "INTEL_CONTROLLER_BAR_TOO_SMALL"
                                                                                           : "INTEL_CONTROLLER_BAR_ADDRESS_UNAVAILABLE";

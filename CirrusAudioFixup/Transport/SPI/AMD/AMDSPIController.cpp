@@ -99,7 +99,8 @@ namespace cirrus::transport::amd {
             return kIOReturnNotReady;
         }
         mMap = provider->mapDeviceMemoryWithIndex(0);
-        if (!mMap || mMap->getLength() < AMDSPIEngine::kMinimumWindowBytes || !mMap->getVirtualAddress()) {
+        if (!mMap || mMap->getLength() < AMDSPIEngine::kMinimumWindowBytes || !mMap->getVirtualAddress() ||
+            (mMap->getVirtualAddress() & 3) != 0) {
             shutdown();
             return kIOReturnNoResources;
         }
@@ -118,7 +119,7 @@ namespace cirrus::transport::amd {
         // the controller transaction lock; it may acquire unrelated IOKit locks.
         const bool powered = mWindow.base && isD0();
         IOLockLock(mLock);
-        IOReturn result = powered ? mEngine.command(ep, tx, nt, rx, nr) : kIOReturnNotReady;
+        IOReturn result = (powered && mWindow.base && mPowerAvailable) ? mEngine.command(ep, tx, nt, rx, nr) : kIOReturnNotReady;
         IOLockUnlock(mLock);
         return result;
     }
@@ -135,10 +136,13 @@ namespace cirrus::transport::amd {
         if (!mLock) {
             return kIOReturnNotReady;
         }
-        mPowerAvailable = true;
-        const bool powered = mWindow.base && isD0();
         IOLockLock(mLock);
-        IOReturn result = powered ? mEngine.resume() : kIOReturnNotReady;
+        mPowerAvailable = true;
+        const bool hasWindow = mWindow.base != nullptr;
+        IOLockUnlock(mLock);
+        const bool powered = hasWindow && isD0();
+        IOLockLock(mLock);
+        IOReturn result = (powered && mWindow.base && mPowerAvailable) ? mEngine.resume() : kIOReturnNotReady;
         if (result != kIOReturnSuccess) {
             mPowerAvailable = false;
         }

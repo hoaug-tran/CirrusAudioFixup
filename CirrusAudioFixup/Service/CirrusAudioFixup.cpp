@@ -293,14 +293,7 @@ bool CirrusAudioFixup::finishStartup() {
     return true;
 }
 
-void CirrusAudioFixup::stop(IOService* provider) {
-    if (mCommandGate) {
-        mCommandGate->runAction(lifecycleAction, reinterpret_cast<void*>(uintptr_t(2)));
-    } else {
-        handlePowerChange(false);
-        mStopping = true;
-    }
-    // Stop callbacks under the gate before releasing their event sources.
+void CirrusAudioFixup::teardownRuntimeResources() {
     teardownAmplifierInterrupt();
     teardownAudioEvents();
     if (mPMInitialized) {
@@ -318,29 +311,24 @@ void CirrusAudioFixup::stop(IOService* provider) {
     OSSafeReleaseNULL(mCommandGate);
     OSSafeReleaseNULL(mWorkLoop);
     teardownCommunication();
+}
+
+void CirrusAudioFixup::stop(IOService* provider) {
+    if (mCommandGate) {
+        mCommandGate->runAction(lifecycleAction, reinterpret_cast<void*>(static_cast<uintptr_t>(PowerAction::Stop)));
+    } else {
+        handlePowerChange(false);
+        mStopping = true;
+    }
+    // Stop callbacks under the gate before releasing their event sources.
+    teardownRuntimeResources();
     mProvider = nullptr;
     super::stop(provider);
 }
 
 void CirrusAudioFixup::free() {
     CIRRUS_LOG("free");
-    teardownAmplifierInterrupt();
-    teardownAudioEvents();
-    if (mPMInitialized) {
-        PMstop();
-        mPMInitialized = false;
-    }
-    if (mProbeTimer && mWorkLoop) {
-        mProbeTimer->cancelTimeout();
-        mWorkLoop->removeEventSource(mProbeTimer);
-    }
-    OSSafeReleaseNULL(mProbeTimer);
-    if (mCommandGate && mWorkLoop) {
-        mWorkLoop->removeEventSource(mCommandGate);
-    }
-    OSSafeReleaseNULL(mCommandGate);
-    OSSafeReleaseNULL(mWorkLoop);
-    teardownCommunication();
+    teardownRuntimeResources();
     clearHdaCache();
     if (mTraceLock) {
         IOLockFree(mTraceLock);

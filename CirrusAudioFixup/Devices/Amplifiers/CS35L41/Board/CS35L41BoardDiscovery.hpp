@@ -160,11 +160,11 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             consumed[index] = true;
             usedChannel[channels[index]] = true;
             auto& device = result->devices[i];
-            if (const auto* correction = boardProperties(context.identity.subsystemVendor, context.identity.subsystemDevice)) {
-                boost[index] = correction->boostType();
-                inductor[index] = correction->inductor;
-                peak[index] = correction->peak;
-                capacitor[index] = correction->capacitor;
+            if (facts) {
+                boost[index] = facts->boostType();
+                inductor[index] = facts->inductor;
+                peak[index] = facts->peak;
+                capacitor[index] = facts->capacitor;
             }
             if (boost[index] > 2) {
                 reason = "CS35L41_BOOST_TOPOLOGY_UNIMPLEMENTED";

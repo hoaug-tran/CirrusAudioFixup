@@ -56,24 +56,24 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kPowerControl1, &pwr1, TRACE_DUMP);
         readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kPowerControl2, &pwr2, TRACE_DUMP);
         readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kPowerControl3, &pwr3, TRACE_DUMP);
-        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kPowerManagementStatus, &pwrSts, TRACE_DUMP);
-        readRegister(amp, 0x00010010, &irq1, TRACE_DUMP);
-        readRegister(amp, 0x00010014, &irq2, TRACE_DUMP);
-        readRegister(amp, 0x00010018, &irq3, TRACE_DUMP);
-        readRegister(amp, 0x0001001C, &irq4, TRACE_DUMP);
-        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegIrq1RawStatus3, &pll, TRACE_DUMP);
-        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegSerialPortEnables, &spEn, TRACE_DUMP);
-        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegSerialPortRateControl, &spRate, TRACE_DUMP);
-        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegSerialPortFormat, &spFmt, TRACE_DUMP);
-        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegSerialPortHighImpedanceControl, &spHiz, TRACE_DUMP);
-        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegSerialPortFrameRxSlot, &rxSlot, TRACE_DUMP);
-        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegDacPcm1Source, &dac, TRACE_DUMP);
-        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegDsp1CcmCoreControl, &core, TRACE_DUMP);
+        readRegister(amp, registers::kRegPowerManagementStatus, &pwrSts, TRACE_DUMP);
+        readRegister(amp, registers::kRegIrq1Status1, &irq1, TRACE_DUMP);
+        readRegister(amp, registers::kRegIrq1Status2, &irq2, TRACE_DUMP);
+        readRegister(amp, registers::kRegIrq1Status3, &irq3, TRACE_DUMP);
+        readRegister(amp, registers::kRegIrq1Status4, &irq4, TRACE_DUMP);
+        readRegister(amp, registers::kRegIrq1RawStatus3, &pll, TRACE_DUMP);
+        readRegister(amp, registers::kRegSerialPortEnables, &spEn, TRACE_DUMP);
+        readRegister(amp, registers::kRegSerialPortRateControl, &spRate, TRACE_DUMP);
+        readRegister(amp, registers::kRegSerialPortFormat, &spFmt, TRACE_DUMP);
+        readRegister(amp, registers::kRegSerialPortHighImpedanceControl, &spHiz, TRACE_DUMP);
+        readRegister(amp, registers::kRegSerialPortFrameRxSlot, &rxSlot, TRACE_DUMP);
+        readRegister(amp, registers::kRegDacPcm1Source, &dac, TRACE_DUMP);
+        readRegister(amp, registers::kRegDsp1CcmCoreControl, &core, TRACE_DUMP);
         bool haloReadable = amp.haloStateRegister && readRegister(amp, amp.haloStateRegister, &halo, TRACE_DUMP);
         CIRRUS_LOG("HALO snapshot on %s: address=0x%08X readable=%d", amp.name, amp.haloStateRegister, haloReadable);
-        readRegister(amp, 0x00013020, &mbox1, TRACE_DUMP);
-        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kDspMbox2Register, &mbox2, TRACE_DUMP);
-        readRegister(amp, 0x02B805C0, &scratch1, TRACE_DUMP);
+        readRegister(amp, registers::kRegDspVirtual1Mailbox1, &mbox1, TRACE_DUMP);
+        readRegister(amp, registers::kRegDspMailbox2, &mbox2, TRACE_DUMP);
+        readRegister(amp, registers::kRegDsp1Scratch1, &scratch1, TRACE_DUMP);
         mCapturingFailureSnapshot = false;
         mHost.endDiagnosticCapture();
 
@@ -200,31 +200,6 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         IOFreeData(dumpBuffer, bufferSize);
     }
 
-    void CS35L41Driver::runTimeBasedFSMCheck(AmplifierState& amp) {
-        CIRRUS_LOG("starting finite state machine check for %s", amp.name);
-
-        uint32_t crcT0 = calculateRegistersCRC32(amp);
-        CIRRUS_LOG("t0 checksum for %s: 0x%08X", amp.name, crcT0);
-
-        IOSleep(10);
-        uint32_t crcT1 = calculateRegistersCRC32(amp);
-        CIRRUS_LOG("t1 checksum for %s: 0x%08X", amp.name, crcT1);
-
-        IOSleep(20);
-        uint32_t crcT5 = calculateRegistersCRC32(amp);
-        CIRRUS_LOG("t5 checksum for %s: 0x%08X", amp.name, crcT5);
-
-        IOSleep(50);
-        uint32_t crcT30 = calculateRegistersCRC32(amp);
-        CIRRUS_LOG("t30 checksum for %s: 0x%08X", amp.name, crcT30);
-
-        if (crcT0 == crcT1 && crcT1 == crcT5 && crcT5 == crcT30) {
-            CIRRUS_LOG("fsm state is stable on %s", amp.name);
-        } else {
-            CIRRUS_LOG("fsm state is changing on %s", amp.name);
-        }
-    }
-
     void CS35L41Driver::snapshotRegisters(AmplifierState& amp, UInt32* snapshot) {
         if (!amp.present) {
             return;
@@ -270,11 +245,11 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegSerialPortFrameRxSlot, &rxSlot);
         readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegSerialPortTxWordLength, &txWordLength);
         readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegSerialPortRxWordLength, &rxWordLength);
-        readRegister(amp, 0x00004C40, &rx1Src);
-        readRegister(amp, 0x00004C44, &rx2Src);
-        readRegister(amp, 0x00004C48, &rx3Src);
-        readRegister(amp, 0x00004C4C, &rx4Src);
-        readRegister(amp, 0x00004C50, &rx5Src);
+        readRegister(amp, registers::kRegDsp1Rx1Source, &rx1Src);
+        readRegister(amp, registers::kRegDsp1Rx2Source, &rx2Src);
+        readRegister(amp, registers::kRegDsp1Rx3Source, &rx3Src);
+        readRegister(amp, registers::kRegDsp1Rx4Source, &rx4Src);
+        readRegister(amp, registers::kRegDsp1Rx5Source, &rx5Src);
 
         CIRRUS_LOG("asp snapshot for %s: enables=0x%08X rate=0x%08X format=0x%08X hiz=0x%08X", amp.name, enables, rate, fmt, hiz);
         CIRRUS_LOG("asp snapshot slots for %s: rx_slot=0x%08X tx_slot=0x%08X rx_wl=0x%08X tx_wl=0x%08X", amp.name, rxSlot, txSlot,
@@ -283,7 +258,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                    rx1Src, rx2Src, rx3Src, rx4Src, rx5Src);
 
         bool pass = true;
-        uint32_t expectedRxSlot = (strcmp(amp.name, "right") == 0) ? 1 : 0;
+        uint32_t expectedRxSlot = (amp.channel == cirrus::core::AudioChannel::Right) ? 1 : 0;
         if ((rxSlot & 0x3F) != expectedRxSlot) {
             CIRRUS_ERR("asp rx slot mismatch on %s", amp.name);
             pass = false;
@@ -307,15 +282,6 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         }
     }
 
-    void CS35L41Driver::logDSPSnapshot(AmplifierState& amp) {
-        uint32_t dspState = 0, mbox1 = 0, mbox2 = 0;
-        readRegister(amp, 0x00013004, &mbox2);
-        readRegister(amp, 0x00013020, &mbox1);
-        readRegister(amp, 0x02BC1000, &dspState);
-
-        CIRRUS_LOG("dsp status snapshot for %s: state=0x%08X core=0x%08X mbox1=%u mbox2=%u", amp.name, mbox2, dspState, mbox1, mbox2);
-    }
-
     void CS35L41Driver::logDSPBootReport(AmplifierState& amp) {
         uint32_t coreCtrl = 0, sysId = 0, haloState = 0;
         uint32_t mbox1 = 0, mbox2 = 0;
@@ -324,21 +290,22 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         uint32_t sc1 = 0, sc2 = 0, sc3 = 0, sc4 = 0;
         uint32_t ts0 = 0, ts1 = 0, ts2 = 0;
 
-        bool readable = readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegDsp1CcmCoreControl, &coreCtrl, TRACE_DUMP);
-        readable = readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegDsp1SystemId, &sysId, TRACE_DUMP) && readable;
+        using namespace registers;
+        bool readable = readRegister(amp, kRegDsp1CcmCoreControl, &coreCtrl, TRACE_DUMP);
+        readable = readRegister(amp, kRegDsp1SystemId, &sysId, TRACE_DUMP) && readable;
         readable = amp.haloStateRegister && readRegister(amp, amp.haloStateRegister, &haloState, TRACE_DUMP) && readable;
-        readable = readRegister(amp, 0x00013020, &mbox1, TRACE_DUMP) && readable;
-        readable = readRegister(amp, 0x00013004, &mbox2, TRACE_DUMP) && readable;
-        readable = readRegister(amp, 0x2BC3104, &xmVio, TRACE_DUMP) && readable;
-        readable = readRegister(amp, 0x2BC3100, &xmVioAddr, TRACE_DUMP) && readable;
-        readable = readRegister(amp, 0x2BC310C, &ymVio, TRACE_DUMP) && readable;
-        readable = readRegister(amp, 0x2BC3108, &ymVioAddr, TRACE_DUMP) && readable;
-        readable = readRegister(amp, 0x2BC3114, &pmVio, TRACE_DUMP) && readable;
-        readable = readRegister(amp, 0x2BC3110, &pmVioAddr, TRACE_DUMP) && readable;
-        readRegister(amp, 0x2B805C0, &sc1, TRACE_DUMP);
-        readRegister(amp, 0x2B805C8, &sc2, TRACE_DUMP);
-        readRegister(amp, 0x2B805D0, &sc3, TRACE_DUMP);
-        readRegister(amp, 0x2B805D8, &sc4, TRACE_DUMP);
+        readable = readRegister(amp, kRegDspVirtual1Mailbox1, &mbox1, TRACE_DUMP) && readable;
+        readable = readRegister(amp, kRegDspMailbox2, &mbox2, TRACE_DUMP) && readable;
+        readable = readRegister(amp, kRegDsp1MpuXmVioStatus, &xmVio, TRACE_DUMP) && readable;
+        readable = readRegister(amp, kRegDsp1MpuXmVioAddr, &xmVioAddr, TRACE_DUMP) && readable;
+        readable = readRegister(amp, kRegDsp1MpuYmVioStatus, &ymVio, TRACE_DUMP) && readable;
+        readable = readRegister(amp, kRegDsp1MpuYmVioAddr, &ymVioAddr, TRACE_DUMP) && readable;
+        readable = readRegister(amp, kRegDsp1MpuPmVioStatus, &pmVio, TRACE_DUMP) && readable;
+        readable = readRegister(amp, kRegDsp1MpuPmVioAddr, &pmVioAddr, TRACE_DUMP) && readable;
+        readRegister(amp, kRegDsp1Scratch1, &sc1, TRACE_DUMP);
+        readRegister(amp, kRegDsp1Scratch2, &sc2, TRACE_DUMP);
+        readRegister(amp, kRegDsp1Scratch3, &sc3, TRACE_DUMP);
+        readRegister(amp, kRegDsp1Scratch4, &sc4, TRACE_DUMP);
 
         bool hbReadable = amp.haloHeartbeatRegister && readRegister(amp, amp.haloHeartbeatRegister, &ts0, TRACE_DUMP);
         IODelay(2000);
@@ -346,14 +313,12 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         IODelay(2000);
         hbReadable = amp.haloHeartbeatRegister && readRegister(amp, amp.haloHeartbeatRegister, &ts2, TRACE_DUMP) && hbReadable;
 
-        bool coreEn = (coreCtrl & cirrus::devices::amplifiers::cs35l41::registers::kValHaloCoreEnable) != 0;
-        bool coreOutOfReset = (coreCtrl & cirrus::devices::amplifiers::cs35l41::registers::kValHaloCoreReset) == 0;
+        bool coreEn = (coreCtrl & kValHaloCoreEnable) != 0;
+        bool coreOutOfReset = (coreCtrl & kValHaloCoreReset) == 0;
         bool sysIdOk = (sysId != 0x00000000 && sysId != 0xFFFFFFFF);
-        bool runOk = (haloState == 2);
-        bool mboxOk = (mbox2 == cirrus::devices::amplifiers::cs35l41::registers::kStatusMailboxRunning ||
-                       mbox2 == cirrus::devices::amplifiers::cs35l41::registers::kStatusMailboxPaused);
-        const uint32_t MPU_VIO_MASK = 0x007E0000;
-        bool mpuClean = ((xmVio & MPU_VIO_MASK) == 0 && (ymVio & MPU_VIO_MASK) == 0 && (pmVio & MPU_VIO_MASK) == 0);
+        bool runOk = (haloState == kValHaloStateRun);
+        bool mboxOk = (mbox2 == kStatusMailboxRunning || mbox2 == kStatusMailboxPaused);
+        bool mpuClean = ((xmVio & kMaskDspMpuViolation) == 0 && (ymVio & kMaskDspMpuViolation) == 0 && (pmVio & kMaskDspMpuViolation) == 0);
         bool hbAlive = (ts0 != ts1 && ts1 != ts2);
 
         const char* verdict;
@@ -403,20 +368,6 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         }
     }
 
-    void CS35L41Driver::snapshotPlayback(AmplifierState& amp) {
-        uint32_t irq1Sts1 = 0, irq1Sts2 = 0, irq1Sts3 = 0, irq1Sts4 = 0;
-        uint32_t pwrMgtSts = 0;
-
-        readRegister(amp, 0x00010010, &irq1Sts1);
-        readRegister(amp, 0x00010014, &irq1Sts2);
-        readRegister(amp, 0x00010018, &irq1Sts3);
-        readRegister(amp, 0x0001001C, &irq1Sts4);
-        readRegister(amp, 0x00002908, &pwrMgtSts);
-
-        CIRRUS_LOG("playback interrupts snapshot for %s: irq1=0x%08X irq2=0x%08X irq3=0x%08X irq4=0x%08X power_status=0x%08X", amp.name,
-                   irq1Sts1, irq1Sts2, irq1Sts3, irq1Sts4, pwrMgtSts);
-    }
-
     void CS35L41Driver::snapshotDiagnostics(AmplifierState& amp, const char* stage) {
         // This sweep feeds routine logs only. Essential power, DSP and protection
         // checks run at their call sites in either build. Avoid delaying the next
@@ -429,64 +380,65 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         uint32_t spEn = 0, spRate = 0, spFmt = 0, spHiz = 0;
         uint32_t pwrSts = 0, strmErr = 0;
 
+        using namespace registers;
         CIRRUS_LOG("diagnostics dump (%s) for amplifier %s:", stage, amp.name);
 
-        readRegister(amp, 0x00010010, &irq1[0]);
-        readRegister(amp, 0x00010014, &irq1[1]);
-        readRegister(amp, 0x00010018, &irq1[2]);
-        readRegister(amp, 0x0001001C, &irq1[3]);
+        readRegister(amp, kRegIrq1Status1, &irq1[0]);
+        readRegister(amp, kRegIrq1Status2, &irq1[1]);
+        readRegister(amp, kRegIrq1Status3, &irq1[2]);
+        readRegister(amp, kRegIrq1Status4, &irq1[3]);
 
         uint32_t rawSts3 = 0;
-        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegIrq1RawStatus3, &rawSts3);
-        bool pupDone = (irq1[0] & 0x01000000) != 0;
+        readRegister(amp, kRegIrq1RawStatus3, &rawSts3);
+        bool pupDone = (irq1[0] & kMaskIrqPupDone) != 0;
         bool ampShort = (irq1[0] & 0x80000000) != 0;
         bool dspError = (irq1[0] & 0x00000002) != 0;
-        bool pllLock = (rawSts3 & 0x00000002) != 0;
+        bool pllLock = (rawSts3 & kMaskPllLock) != 0;
 
         CIRRUS_LOG("decoded interrupts on %s: pup_done=%d amp_short=%d dsp_err=%d pll_lock=%d", amp.name, pupDone, ampShort, dspError,
                    pllLock);
         CIRRUS_LOG("irq1 status values on %s: 1=0x%08X 2=0x%08X 3=0x%08X 4=0x%08X raw3=0x%08X", amp.name, irq1[0], irq1[1], irq1[2],
                    irq1[3], rawSts3);
 
-        readRegister(amp, 0x00010110, &irq1Mask[0]);
-        readRegister(amp, 0x00010114, &irq1Mask[1]);
-        readRegister(amp, 0x00010118, &irq1Mask[2]);
-        readRegister(amp, 0x0001011C, &irq1Mask[3]);
+        readRegister(amp, kRegIrq1Mask1, &irq1Mask[0]);
+        readRegister(amp, kRegIrq1Mask2, &irq1Mask[1]);
+        readRegister(amp, kRegIrq1Mask3, &irq1Mask[2]);
+        readRegister(amp, kRegIrq1Mask4, &irq1Mask[3]);
         CIRRUS_LOG("irq1 mask registers on %s: 1=0x%08X 2=0x%08X 3=0x%08X 4=0x%08X", amp.name, irq1Mask[0], irq1Mask[1], irq1Mask[2],
                    irq1Mask[3]);
 
-        readRegister(amp, 0x00010810, &irq2[0]);
-        readRegister(amp, 0x00010814, &irq2[1]);
-        readRegister(amp, 0x00010818, &irq2[2]);
-        readRegister(amp, 0x0001081C, &irq2[3]);
+        readRegister(amp, kRegIrq2Status1, &irq2[0]);
+        readRegister(amp, kRegIrq2Status2, &irq2[1]);
+        readRegister(amp, kRegIrq2Status3, &irq2[2]);
+        readRegister(amp, kRegIrq2Status4, &irq2[3]);
         CIRRUS_LOG("irq2 status registers on %s: 1=0x%08X 2=0x%08X 3=0x%08X 4=0x%08X", amp.name, irq2[0], irq2[1], irq2[2], irq2[3]);
 
-        readRegister(amp, 0x00010910, &irq2Mask[0]);
-        readRegister(amp, 0x00010914, &irq2Mask[1]);
-        readRegister(amp, 0x00010918, &irq2Mask[2]);
-        readRegister(amp, 0x0001091C, &irq2Mask[3]);
+        readRegister(amp, kRegIrq2Mask1, &irq2Mask[0]);
+        readRegister(amp, kRegIrq2Mask2, &irq2Mask[1]);
+        readRegister(amp, kRegIrq2Mask3, &irq2Mask[2]);
+        readRegister(amp, kRegIrq2Mask4, &irq2Mask[3]);
         CIRRUS_LOG("irq2 mask registers on %s: 1=0x%08X 2=0x%08X 3=0x%08X 4=0x%08X", amp.name, irq2Mask[0], irq2Mask[1], irq2Mask[2],
                    irq2Mask[3]);
 
-        readRegister(amp, 0x00004800, &spEn);
-        readRegister(amp, 0x00004804, &spRate);
-        readRegister(amp, 0x00004808, &spFmt);
-        readRegister(amp, 0x0000480C, &spHiz);
+        readRegister(amp, kRegSerialPortEnables, &spEn);
+        readRegister(amp, kRegSerialPortRateControl, &spRate);
+        readRegister(amp, kRegSerialPortFormat, &spFmt);
+        readRegister(amp, kRegSerialPortHighImpedanceControl, &spHiz);
         CIRRUS_LOG("serial port configuration for %s: enables=0x%08X rate=0x%08X", amp.name, spEn, spRate);
         CIRRUS_LOG("serial port format for %s: format=0x%08X hiz=0x%08X", amp.name, spFmt, spHiz);
 
-        readRegister(amp, 0x00002908, &pwrSts);
-        readRegister(amp, 0x02BC5A08, &strmErr);
+        readRegister(amp, kRegPowerManagementStatus, &pwrSts);
+        readRegister(amp, kRegDsp1StreamArbError, &strmErr);
         CIRRUS_LOG("power status on %s: power_mgt=0x%08X arb_error=0x%08X", amp.name, pwrSts, strmErr);
 
         uint32_t dspTs = 0, mdsyncRx = 0;
-        readRegister(amp, 0x025C0800, &dspTs);
-        readRegister(amp, 0x00003420, &mdsyncRx);
+        readRegister(amp, kRegDsp1TimestampCount, &dspTs);
+        readRegister(amp, kRegMdSyncRxStatus, &mdsyncRx);
         CIRRUS_LOG("dsp execution registers on %s: timestamp=0x%08X mdsync=0x%08X", amp.name, dspTs, mdsyncRx);
 
         uint32_t dspMbox1 = 0, dspMbox2 = 0;
-        readRegister(amp, 0x00013020, &dspMbox1);
-        readRegister(amp, 0x00013004, &dspMbox2);
+        readRegister(amp, kRegDspVirtual1Mailbox1, &dspMbox1);
+        readRegister(amp, kRegDspMailbox2, &dspMbox2);
         CIRRUS_LOG("mailbox states on %s: mbox1=0x%08X mbox2=0x%08X", amp.name, dspMbox1, dspMbox2);
 
         for (uint32_t i = 0; i < amp.diagnosticControlCount; i++) {
@@ -498,20 +450,21 @@ namespace cirrus::devices::amplifiers::cs35l41 {
     }
 
     void CS35L41Driver::logPowerSnapshot(AmplifierState& amp) {
+        using namespace registers;
         uint32_t pwrCtrl1 = 0, pwrCtrl2 = 0, pwrCtrl3 = 0;
-        readRegister(amp, 0x00002014, &pwrCtrl1);
-        readRegister(amp, 0x00002018, &pwrCtrl2);
-        readRegister(amp, 0x0000201C, &pwrCtrl3);
+        readRegister(amp, kRegPowerControl1, &pwrCtrl1);
+        readRegister(amp, kRegPowerControl2, &pwrCtrl2);
+        readRegister(amp, kRegPowerControl3, &pwrCtrl3);
 
         CIRRUS_LOG("power rails snapshot for %s: ctrl1=0x%08X ctrl2=0x%08X ctrl3=0x%08X", amp.name, pwrCtrl1, pwrCtrl2, pwrCtrl3);
 
         bool pass = true;
 
-        if ((pwrCtrl1 & 1) != 0) {
+        if ((pwrCtrl1 & kMaskGlobalEnable) != 0) {
             CIRRUS_ERR("global enable unexpectedly active while idle on %s", amp.name);
             pass = false;
         }
-        if ((pwrCtrl2 & 1) != 0) {
+        if ((pwrCtrl2 & kMaskAmpEnable) != 0) {
             CIRRUS_ERR("amplifier stage unexpectedly enabled while idle on %s", amp.name);
             pass = false;
         }

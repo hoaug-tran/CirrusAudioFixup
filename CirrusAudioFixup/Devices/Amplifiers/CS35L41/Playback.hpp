@@ -59,8 +59,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
 
         static bool closeKeys(core::RegisterIO& io) {
             // Attempt both lock writes even when the first transfer fails.
-            bool first = io.write(0x40, 0xCC);
-            bool second = io.write(0x40, 0x33);
+            bool first = io.write(registers::kRegTestKeyControl, registers::kValTestKeyLock1);
+            bool second = io.write(registers::kRegTestKeyControl, registers::kValTestKeyLock2);
             return first && second;
         }
 
@@ -75,21 +75,21 @@ namespace cirrus::devices::amplifiers::cs35l41 {
 
         static PlaybackProgress mailbox(core::RegisterIO& io, PlaybackTransition& state, uint64_t now, uint64_t (*clock)()) {
             uint32_t status = 0;
-            if (!io.read(0x13004, &status)) {
-                return fail(state, diagnostics::DIAG_DSP_MAILBOX, 0x13004);
+            if (!io.read(registers::kRegDspMailbox2, &status)) {
+                return fail(state, diagnostics::DIAG_DSP_MAILBOX, registers::kRegDspMailbox2);
             }
             state.actual = status;
             // Like Linux polling, observe acknowledgement before deciding timeout.
             // A delayed workloop or the other stereo endpoint may consume the wait
             // window while the DSP has already completed the command.
             if (status == 0xFFFFFFFFU || status == 0x00FFFFFFU) {
-                return fail(state, diagnostics::DIAG_DSP_MAILBOX, 0x13004, 0, status);
+                return fail(state, diagnostics::DIAG_DSP_MAILBOX, registers::kRegDspMailbox2, 0, status);
             }
             if (status == registers::kStatusMailboxRunning) {
                 return PlaybackProgress::Prepared;
             }
             if (sampleTime(now, clock) >= state.deadlineMs) {
-                return fail(state, diagnostics::DIAG_DSP_MAILBOX, 0x13004, 0, status);
+                return fail(state, diagnostics::DIAG_DSP_MAILBOX, registers::kRegDspMailbox2, 0, status);
             }
             return PlaybackProgress::Pending;
         }
@@ -101,6 +101,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         static PlaybackProgress shutdown(core::RegisterIO& io, ShutdownTransition& state, uint64_t now, bool dspAlive, uint32_t,
                                          uint64_t (*clock)() = nullptr, const PowerConfiguration& power = kLegacyPowerConfiguration) {
             using namespace diagnostics;
+            using namespace registers;
             auto failed = [&](DiagnosticFailure failure, uint32_t reg, uint32_t actual = 0) {
                 state.ok = false;
                 if (state.failure == DIAG_OK) {
@@ -120,34 +121,34 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 }
             };
             auto protectedWrite = [&](uint32_t reg, uint32_t value) {
-                bool unlocked = io.write(0x40, 0x55) && io.write(0x40, 0xAA);
+                bool unlocked = io.write(kRegTestKeyControl, kValTestKeyUnlock1) && io.write(kRegTestKeyControl, kValTestKeyUnlock2);
                 if (unlocked) {
                     write(reg, value);
                 }
                 bool locked = closeKeys(io);
                 if (!unlocked || !locked) {
-                    failed(DIAG_IDLE_ROLLBACK, 0x40);
+                    failed(DIAG_IDLE_ROLLBACK, kRegTestKeyControl);
                 }
             };
             switch (state.phase) {
             case ShutdownPhase::Idle: {
-                write(0x6C04, 0);
-                write(0x6000, 0xA678);
+                write(kRegAmplifierGainControl, 0);
+                write(kRegAmplifierDigitalVolumeControl, kValMutedDigitalVolume);
                 uint32_t before = 0;
-                bool known = io.read(0x2014, &before);
+                bool known = io.read(kRegPowerControl1, &before);
                 if (!known) {
-                    failed(DIAG_IDLE_ROLLBACK, 0x2014);
+                    failed(DIAG_IDLE_ROLLBACK, kRegPowerControl1);
                 }
-                bool needPdn = !known || (before & 1);
+                bool needPdn = !known || (before & kMaskGlobalEnable);
                 if (!power.internal()) {
-                    protectedWrite(0x7438, 0x00585941);
+                    protectedWrite(kRegTestExternalBoostCtrl3, 0x00585941);
                 }
                 if (needPdn) {
-                    write(0x10010, 0x00800000);
+                    write(kRegIrq1Status1, kMaskIrqPdnDone);
                 }
-                update(0x2014, 1, 0);
+                update(kRegPowerControl1, kMaskGlobalEnable, 0);
                 if (!power.internal()) {
-                    protectedWrite(0x742C, 9);
+                    protectedWrite(kRegTestExternalBoostCtrl2, 9);
                 }
                 state.pdnDone = !needPdn;
                 state.deadlineMs = sampleTime(now, clock) + 100;
@@ -157,27 +158,27 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             case ShutdownPhase::Pdn: {
                 if (!state.pdnDone) {
                     uint32_t irq = 0;
-                    if (!io.read(0x10010, &irq)) {
-                        failed(DIAG_IDLE_ROLLBACK, 0x10010);
-                    } else if (irq & 0x00800000) {
+                    if (!io.read(kRegIrq1Status1, &irq)) {
+                        failed(DIAG_IDLE_ROLLBACK, kRegIrq1Status1);
+                    } else if (irq & kMaskIrqPdnDone) {
                         state.pdnDone = true;
-                        write(0x10010, 0x00800000);
+                        write(kRegIrq1Status1, kMaskIrqPdnDone);
                     } else if (sampleTime(now, clock) < state.deadlineMs) {
                         return PlaybackProgress::Pending;
                     } else {
-                        failed(DIAG_POWER_DOWN_TIMEOUT, 0x10010, irq);
+                        failed(DIAG_POWER_DOWN_TIMEOUT, kRegIrq1Status1, irq);
                     }
                 }
                 if (!state.pdnDone && state.failure == DIAG_OK) {
-                    failed(DIAG_POWER_DOWN_TIMEOUT, 0x10010);
+                    failed(DIAG_POWER_DOWN_TIMEOUT, kRegIrq1Status1);
                 }
                 if (!power.internal()) {
-                    protectedWrite(0x7438, 0x00580941);
-                    write(0x11008, 1);
+                    protectedWrite(kRegTestExternalBoostCtrl3, 0x00580941);
+                    write(kRegGpio1Control1, 1);
                 }
-                update(0x2018, 1, 0);
+                update(kRegPowerControl2, kMaskAmpEnable, 0);
                 if (dspAlive) {
-                    write(0x13020, registers::kCmdMailboxPause);
+                    write(kRegDspVirtual1Mailbox1, kCmdMailboxPause);
                     state.phase = ShutdownPhase::Pause;
                     state.deadlineMs = sampleTime(now, clock) + 5;
                 } else {
@@ -187,28 +188,29 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             }
             case ShutdownPhase::Pause: {
                 uint32_t status = 0;
-                uint32_t expected = registers::kStatusMailboxPaused;
-                bool readable = io.read(0x13004, &status);
+                uint32_t expected = kStatusMailboxPaused;
+                bool readable = io.read(kRegDspMailbox2, &status);
                 bool error = status == 0xFFFFFFFFU || status == 0x00FFFFFFU;
                 if (readable && !error && status != expected && sampleTime(now, clock) < state.deadlineMs) {
                     return PlaybackProgress::Pending;
                 }
                 bool acknowledged = readable && !error && status == expected;
                 if (!acknowledged) {
-                    failed(DIAG_DSP_MAILBOX, 0x13004, status);
+                    failed(DIAG_DSP_MAILBOX, kRegDspMailbox2, status);
                 }
                 state.haltDsp = !acknowledged;
                 state.phase = ShutdownPhase::Finish;
                 return PlaybackProgress::Pending;
             }
             case ShutdownPhase::Finish: {
-                update(0x2018, 0x3000 | registers::kMaskBoostEnable, 0);
+                update(kRegPowerControl2, kMaskVmonImonEnable | kMaskBoostEnable, 0);
                 uint32_t pwr1 = 0, pwr2 = 0, volume = 0, gain = 0;
-                bool readable = io.read(0x2014, &pwr1) && io.read(0x2018, &pwr2) && io.read(0x6000, &volume) && io.read(0x6C04, &gain);
-                bool safe = state.ok && state.pdnDone && readable && !(pwr1 & 1) && !(pwr2 & (0x3001 | registers::kMaskBoostEnable)) &&
-                            volume == 0xA678 && gain == 0;
+                bool readable = io.read(kRegPowerControl1, &pwr1) && io.read(kRegPowerControl2, &pwr2) &&
+                                io.read(kRegAmplifierDigitalVolumeControl, &volume) && io.read(kRegAmplifierGainControl, &gain);
+                bool safe = state.ok && state.pdnDone && readable && !(pwr1 & kMaskGlobalEnable) && !(pwr2 & kMaskActivePowerFields) &&
+                            volume == kValMutedDigitalVolume && gain == 0;
                 if (!safe) {
-                    failed(DIAG_IDLE_ROLLBACK, 0x2018, pwr2);
+                    failed(DIAG_IDLE_ROLLBACK, kRegPowerControl2, pwr2);
                     state.phase = ShutdownPhase::Failed;
                     return PlaybackProgress::Failed;
                 }
@@ -225,43 +227,45 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         static PlaybackProgress advance(core::RegisterIO& io, PlaybackTransition& state, uint64_t now, bool dsp, uint32_t firmwareVersion,
                                         uint64_t (*clock)() = nullptr, const PowerConfiguration& power = kLegacyPowerConfiguration) {
             using namespace diagnostics;
+            using namespace registers;
             switch (state.phase) {
             case PlaybackPhase::Idle: {
                 state.prepareStartedMs = sampleTime(now, clock);
                 // Keep digital output muted until the service commits the pair.
-                const uint32_t common[][2] = {{0x6000, 0xA678},
-                                              {0x6C04, 0},
-                                              {0x2C04, 0x430},
-                                              {0x2C08, 3},
-                                              {0x2C0C, 3},
-                                              {0x4800, dsp ? 0x10001U : 0x10000U},
-                                              {0x4804, 0x21},
-                                              {0x4808, 0x20200200},
-                                              {0x480C, dsp ? 3U : 2U},
-                                              {0x4830, 0x18},
-                                              {0x4840, 0x18},
-                                              {0x4C00, dsp ? 0x32U : 8U},
-                                              {0x4C20, 0x18},
-                                              {0x4C24, 0x19},
-                                              {0x4C28, dsp ? 0x28U : 0U},
-                                              {0x4C2C, dsp ? 0x29U : 0U},
-                                              {0x4C40, 8},
-                                              {0x4C44, dsp ? 8U : 9U},
-                                              {0x4C48, 0x18},
-                                              {0x4C4C, 0x19},
-                                              {0x4C50, dsp ? power.dspSupplyMonitorSource() : 0x20U},
-                                              {0x4C54, dsp ? 0x29U : 0x21U}};
+                const uint32_t common[][2] = {{kRegAmplifierDigitalVolumeControl, kValMutedDigitalVolume},
+                                              {kRegAmplifierGainControl, 0},
+                                              {kRegPllClockControl, 0x430},
+                                              {kRegDspClockControl, 3},
+                                              {kRegGlobalClockControl, 3},
+                                              {kRegSerialPortEnables, dsp ? 0x10001U : 0x10000U},
+                                              {kRegSerialPortRateControl, 0x21},
+                                              {kRegSerialPortFormat, 0x20200200},
+                                              {kRegSerialPortHighImpedanceControl, dsp ? 3U : 2U},
+                                              {kRegSerialPortTxWordLength, 0x18},
+                                              {kRegSerialPortRxWordLength, 0x18},
+                                              {kRegDacPcm1Source, dsp ? 0x32U : 8U},
+                                              {kRegAspTx1Source, 0x18},
+                                              {kRegAspTx2Source, 0x19},
+                                              {kRegAspTx3Source, dsp ? 0x28U : 0U},
+                                              {kRegAspTx4Source, dsp ? 0x29U : 0U},
+                                              {kRegDsp1Rx1Source, 8},
+                                              {kRegDsp1Rx2Source, dsp ? 8U : 9U},
+                                              {kRegDsp1Rx3Source, 0x18},
+                                              {kRegDsp1Rx4Source, 0x19},
+                                              {kRegDsp1Rx5Source, dsp ? power.dspSupplyMonitorSource() : 0x20U},
+                                              {kRegDsp1Rx6Source, dsp ? 0x29U : 0x21U}};
                 for (const auto& item : common) {
                     if (!io.write(item[0], item[1])) {
                         return fail(state, DIAG_PLAYBACK_INVARIANT, item[0], item[1]);
                     }
                 }
-                if (dsp && (!io.write(0x4C58, 0x3A) || !io.write(0x4C5C, 0x3B) || !io.updateBits(0x2018, 0x3000, 0x3000))) {
+                if (dsp && (!io.write(kRegDsp1Rx7Source, 0x3A) || !io.write(kRegDsp1Rx8Source, 0x3B) ||
+                            !io.updateBits(kRegPowerControl2, kMaskVmonImonEnable, kMaskVmonImonEnable))) {
                     return fail(state, DIAG_PLAYBACK_INVARIANT);
                 }
                 if (dsp) {
-                    if (!io.write(0x13020, registers::kCmdMailboxResume)) {
-                        return fail(state, DIAG_DSP_MAILBOX, 0x13020, registers::kCmdMailboxResume);
+                    if (!io.write(kRegDspVirtual1Mailbox1, kCmdMailboxResume)) {
+                        return fail(state, DIAG_DSP_MAILBOX, kRegDspVirtual1Mailbox1, kCmdMailboxResume);
                     }
                     state.phase = PlaybackPhase::Resume;
                     state.deadlineMs = sampleTime(now, clock) + 5;
@@ -279,13 +283,16 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 return result;
             }
             case PlaybackPhase::Power: {
-                if (!io.updateBits(0x2018, 1 | registers::kMaskBoostEnable, power.activePower(false)) ||
-                    (!power.internal() && !io.write(0x11008, 0x8001)) || !io.write(0x10010, 0x01000000)) {
+                if (!io.updateBits(kRegPowerControl2, kMaskAmpEnable | kMaskBoostEnable, power.activePower(false)) ||
+                    (!power.internal() && !io.write(kRegGpio1Control1, 0x8001)) || !io.write(kRegIrq1Status1, kMaskIrqPupDone)) {
                     return fail(state, DIAG_PLAYBACK_INVARIANT);
                 }
-                bool ok = power.internal() ? io.updateBits(0x2014, 1, 1)
-                                           : io.write(0x40, 0x55) && io.write(0x40, 0xAA) && io.write(0x742C, 0x0F) &&
-                                                 io.write(0x742C, 0x79) && io.write(0x7438, 0x00585941) && io.updateBits(0x2014, 1, 1);
+                bool ok = power.internal()
+                              ? io.updateBits(kRegPowerControl1, kMaskGlobalEnable, kMaskGlobalEnable)
+                              : io.write(kRegTestKeyControl, kValTestKeyUnlock1) && io.write(kRegTestKeyControl, kValTestKeyUnlock2) &&
+                                    io.write(kRegTestExternalBoostCtrl2, 0x0F) && io.write(kRegTestExternalBoostCtrl2, 0x79) &&
+                                    io.write(kRegTestExternalBoostCtrl3, 0x00585941) &&
+                                    io.updateBits(kRegPowerControl1, kMaskGlobalEnable, kMaskGlobalEnable);
                 if (!ok) {
                     return failLocked(io, !power.internal(), state, DIAG_PLAYBACK_INVARIANT);
                 }
@@ -295,30 +302,31 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             }
             case PlaybackPhase::Pup: {
                 uint32_t irq = 0;
-                if (!io.read(0x10010, &irq)) {
-                    return failLocked(io, !power.internal(), state, DIAG_PLAYBACK_INVARIANT, 0x10010);
+                if (!io.read(kRegIrq1Status1, &irq)) {
+                    return failLocked(io, !power.internal(), state, DIAG_PLAYBACK_INVARIANT, kRegIrq1Status1);
                 }
                 state.actual = irq;
-                if (irq & registers::kMaskProtectionFault) {
-                    return failLocked(io, !power.internal(), state, DIAG_AMP_PROTECTION, 0x10010, 0, irq);
+                if (irq & kMaskProtectionFault) {
+                    return failLocked(io, !power.internal(), state, DIAG_AMP_PROTECTION, kRegIrq1Status1, 0, irq);
                 }
-                if (!(irq & 0x01000000)) {
+                if (!(irq & kMaskIrqPupDone)) {
                     if (sampleTime(now, clock) >= state.deadlineMs) {
-                        return failLocked(io, !power.internal(), state, DIAG_POWER_UP_TIMEOUT, 0x10010, 0x01000000, irq);
+                        return failLocked(io, !power.internal(), state, DIAG_POWER_UP_TIMEOUT, kRegIrq1Status1, kMaskIrqPupDone, irq);
                     }
                     return PlaybackProgress::Pending;
                 }
-                if (!io.write(0x10010, 0x01000000)) {
-                    return failLocked(io, !power.internal(), state, DIAG_PLAYBACK_INVARIANT, 0x10010);
+                if (!io.write(kRegIrq1Status1, kMaskIrqPupDone)) {
+                    return failLocked(io, !power.internal(), state, DIAG_PLAYBACK_INVARIANT, kRegIrq1Status1);
                 }
                 if (dsp && firmwareVersion > 0x001C00) {
-                    if (!io.write(0x13020, registers::kCmdMailboxSpeakerOutputEnable)) {
-                        return failLocked(io, !power.internal(), state, DIAG_DSP_MAILBOX, 0x13020);
+                    if (!io.write(kRegDspVirtual1Mailbox1, kCmdMailboxSpeakerOutputEnable)) {
+                        return failLocked(io, !power.internal(), state, DIAG_DSP_MAILBOX, kRegDspVirtual1Mailbox1);
                     }
                     state.phase = PlaybackPhase::Output;
                     state.deadlineMs = sampleTime(now, clock) + 5;
                 } else {
-                    bool ok = power.internal() || (io.write(0x742C, 0xF9) && io.write(0x7438, 0x00580941));
+                    bool ok = power.internal() ||
+                              (io.write(kRegTestExternalBoostCtrl2, 0xF9) && io.write(kRegTestExternalBoostCtrl3, 0x00580941));
                     bool locked = power.internal() || closeKeys(io);
                     if (!ok || !locked) {
                         return fail(state, DIAG_PLAYBACK_INVARIANT);
@@ -338,7 +346,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                     return result;
                 }
                 if (!locked) {
-                    return fail(state, DIAG_PLAYBACK_INVARIANT, 0x40);
+                    return fail(state, DIAG_PLAYBACK_INVARIANT, kRegTestKeyControl);
                 }
                 state.phase = PlaybackPhase::Pll;
                 state.deadlineMs = sampleTime(now, clock) + 20;
@@ -346,19 +354,20 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             }
             case PlaybackPhase::Pll: {
                 uint32_t pll = 0;
-                if (!io.read(0x10098, &pll)) {
-                    return fail(state, DIAG_PLAYBACK_INVARIANT, 0x10098);
+                if (!io.read(kRegIrq1RawStatus3, &pll)) {
+                    return fail(state, DIAG_PLAYBACK_INVARIANT, kRegIrq1RawStatus3);
                 }
                 state.actual = pll;
-                if (!(pll & 2)) {
+                if (!(pll & kMaskPllLock)) {
                     if (sampleTime(now, clock) >= state.deadlineMs) {
-                        return fail(state, DIAG_PLL_UNLOCKED, 0x10098, 2, pll);
+                        return fail(state, DIAG_PLL_UNLOCKED, kRegIrq1RawStatus3, kMaskPllLock, pll);
                     }
                     return PlaybackProgress::Pending;
                 }
                 uint32_t pwr1 = 0, pwr2 = 0, dac = 0, asp = 0;
-                if (!io.read(0x2014, &pwr1) || !io.read(0x2018, &pwr2) || !io.read(0x4C00, &dac) || !io.read(0x4800, &asp) || !(pwr1 & 1) ||
-                    (pwr2 & (0x3001 | registers::kMaskBoostEnable)) != power.activePower(dsp) || dac != (dsp ? 0x32U : 8U) ||
+                if (!io.read(kRegPowerControl1, &pwr1) || !io.read(kRegPowerControl2, &pwr2) || !io.read(kRegDacPcm1Source, &dac) ||
+                    !io.read(kRegSerialPortEnables, &asp) || !(pwr1 & kMaskGlobalEnable) ||
+                    (pwr2 & kMaskActivePowerFields) != power.activePower(dsp) || dac != (dsp ? 0x32U : 8U) ||
                     asp != (dsp ? 0x10001U : 0x10000U)) {
                     return fail(state, DIAG_PLAYBACK_INVARIANT);
                 }
@@ -367,7 +376,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 return PlaybackProgress::Prepared;
             }
             case PlaybackPhase::Prepared:
-                if (now >= state.deadlineMs) {
+                if (sampleTime(now, clock) >= state.deadlineMs) {
                     return fail(state, diagnostics::DIAG_PLAYBACK_INVARIANT);
                 }
                 return PlaybackProgress::Prepared;
@@ -382,38 +391,38 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         // and readiness of every required peer immediately before this operation.
         static bool commit(core::RegisterIO& io, PlaybackTransition& state, uint32_t gain, bool dsp,
                            const PowerConfiguration& power = kLegacyPowerConfiguration) {
+            using namespace registers;
             if (state.phase != PlaybackPhase::Prepared) {
                 return false;
             }
             uint32_t volume = 0, actualGain = 0, pwr1 = 0, pwr2 = 0;
             uint32_t pll = 0, irq = 0, dac = 0, asp = 0, mailboxStatus = 0;
             auto powerReady = [&]() {
-                return io.read(0x2014, &pwr1) && io.read(0x2018, &pwr2) && (pwr1 & 1) &&
-                       (pwr2 & (0x3001 | registers::kMaskBoostEnable)) == power.activePower(dsp);
+                return io.read(kRegPowerControl1, &pwr1) && io.read(kRegPowerControl2, &pwr2) && (pwr1 & kMaskGlobalEnable) &&
+                       (pwr2 & kMaskActivePowerFields) == power.activePower(dsp);
             };
             // A peer may wait in Prepared while clocks or power change. Read
             // current invariants again immediately before its own unmute write.
-            if (!powerReady() || !io.read(0x10098, &pll) || !(pll & 2) || !io.read(0x10010, &irq) ||
-                (irq & registers::kMaskProtectionFault) || !io.read(0x4C00, &dac) || dac != (dsp ? 0x32U : 8U) || !io.read(0x4800, &asp) ||
-                asp != (dsp ? 0x10001U : 0x10000U) ||
-                (dsp && (!io.read(0x13004, &mailboxStatus) || mailboxStatus != registers::kStatusMailboxRunning))) {
-                fail(state,
-                     (irq & registers::kMaskProtectionFault) ? diagnostics::DIAG_AMP_PROTECTION : diagnostics::DIAG_PLAYBACK_INVARIANT);
+            if (!powerReady() || !io.read(kRegIrq1RawStatus3, &pll) || !(pll & kMaskPllLock) || !io.read(kRegIrq1Status1, &irq) ||
+                (irq & kMaskProtectionFault) || !io.read(kRegDacPcm1Source, &dac) || dac != (dsp ? 0x32U : 8U) ||
+                !io.read(kRegSerialPortEnables, &asp) || asp != (dsp ? 0x10001U : 0x10000U) ||
+                (dsp && (!io.read(kRegDspMailbox2, &mailboxStatus) || mailboxStatus != kStatusMailboxRunning))) {
+                fail(state, (irq & kMaskProtectionFault) ? diagnostics::DIAG_AMP_PROTECTION : diagnostics::DIAG_PLAYBACK_INVARIANT);
                 return false;
             }
-            const uint32_t signalPath[][2] = {{0x4804, 0x21},
-                                              {0x4808, 0x20200200},
-                                              {0x4830, 0x18},
-                                              {0x4840, 0x18},
-                                              {0x4C40, 8},
-                                              {0x4C44, dsp ? 8U : 9U},
-                                              {0x4C48, 0x18},
-                                              {0x4C4C, 0x19},
-                                              {0x4C50, dsp ? power.dspSupplyMonitorSource() : 0x20U},
-                                              {0x4C54, dsp ? 0x29U : 0x21U},
-                                              {0x4C28, dsp ? 0x28U : 0U},
-                                              {0x4C2C, dsp ? 0x29U : 0U},
-                                              {0x480C, dsp ? 3U : 2U}};
+            const uint32_t signalPath[][2] = {{kRegSerialPortRateControl, 0x21},
+                                              {kRegSerialPortFormat, 0x20200200},
+                                              {kRegSerialPortTxWordLength, 0x18},
+                                              {kRegSerialPortRxWordLength, 0x18},
+                                              {kRegDsp1Rx1Source, 8},
+                                              {kRegDsp1Rx2Source, dsp ? 8U : 9U},
+                                              {kRegDsp1Rx3Source, 0x18},
+                                              {kRegDsp1Rx4Source, 0x19},
+                                              {kRegDsp1Rx5Source, dsp ? power.dspSupplyMonitorSource() : 0x20U},
+                                              {kRegDsp1Rx6Source, dsp ? 0x29U : 0x21U},
+                                              {kRegAspTx3Source, dsp ? 0x28U : 0U},
+                                              {kRegAspTx4Source, dsp ? 0x29U : 0U},
+                                              {kRegSerialPortHighImpedanceControl, dsp ? 3U : 2U}};
             for (unsigned i = 0; i < sizeof(signalPath) / sizeof(signalPath[0]); ++i) {
                 uint32_t actual = 0;
                 if (!io.read(signalPath[i][0], &actual) || actual != signalPath[i][1]) {
@@ -421,9 +430,9 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                     return false;
                 }
             }
-            if (!io.write(0x6C04, gain) || !io.write(0x6000, registers::kPlaybackDigitalVolume) || !powerReady() ||
-                !io.read(0x6000, &volume) || !io.read(0x6C04, &actualGain) || volume != registers::kPlaybackDigitalVolume ||
-                actualGain != gain) {
+            if (!io.write(kRegAmplifierGainControl, gain) || !io.write(kRegAmplifierDigitalVolumeControl, kPlaybackDigitalVolume) ||
+                !powerReady() || !io.read(kRegAmplifierDigitalVolumeControl, &volume) || !io.read(kRegAmplifierGainControl, &actualGain) ||
+                volume != kPlaybackDigitalVolume || actualGain != gain) {
                 fail(state, diagnostics::DIAG_PLAYBACK_INVARIANT);
                 return false;
             }

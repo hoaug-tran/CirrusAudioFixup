@@ -22,8 +22,10 @@ namespace cirrus::devices::amplifiers::cs35l41 {
     void destroyDriver(core::AmplifierLifecycleHooks* driver) { delete driver; }
     void inspectDevice(const platform::AmplifierDriverContext& c) {
         if (c.host && c.host->supportsResources() && c.board.amplifiers && c.bindingIndex < c.board.count) {
-            CS35L41Driver driver(c);
-            driver.inspect();
+            if (auto* driver = new CS35L41Driver(c)) {
+                driver->inspect();
+                delete driver;
+            }
         }
     }
     bool validDebugPhase(const char* requested) {

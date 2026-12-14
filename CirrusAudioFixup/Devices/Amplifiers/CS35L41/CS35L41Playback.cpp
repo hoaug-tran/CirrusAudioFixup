@@ -2,16 +2,17 @@
 
 namespace cirrus::devices::amplifiers::cs35l41 {
     bool CS35L41Driver::configureCS35L41Interrupt(AmplifierState& amp, bool enabled) {
+        using namespace registers;
         if (!enabled) {
-            return writeRegister(amp, 0x10110, 0xFFFFFFFF, TRACE_PLAYBACK);
+            return writeRegister(amp, kRegIrq1Mask1, kValAllIrqsMasked, TRACE_PLAYBACK);
         }
         if (amp.gpio2Function != 2) {
             return false;
         }
         return amp.initialized && !amp.playbackFaulted && checkProtectionStatus(amp) &&
-               updateRegisterBits(amp, 0x242C, 0x07000000, 0x02000000, TRACE_PLAYBACK) &&
-               updateRegisterBits(amp, 0x1100C, 0x80001000, 0x80000000, TRACE_PLAYBACK) &&
-               writeRegister(amp, 0x10110, 0x7FFD7E3F, TRACE_PLAYBACK);
+               updateRegisterBits(amp, kRegGpioPadControl, 0x07000000, 0x02000000, TRACE_PLAYBACK) &&
+               updateRegisterBits(amp, kRegGpio2Control1, 0x80001000, 0x80000000, TRACE_PLAYBACK) &&
+               writeRegister(amp, kRegIrq1Mask1, kMaskIrq1ProtectionUnmasked, TRACE_PLAYBACK);
     }
 
     bool CS35L41Driver::checkProtectionStatus(AmplifierState& amp) {
@@ -54,6 +55,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
     }
 
     bool CS35L41Driver::stopPlayback(AmplifierState& amp) {
+        using namespace registers;
         if (amp.model != cirrus::core::AmplifierModel::CS35L41) {
             amp.playbackFaulted = true;
             recordDiagnosticFailure(amp, DIAG_PLAYBACK_INVARIANT, 0, 0, 0, kIOReturnNotReady, false);
@@ -66,75 +68,68 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         ++amp.cleanupAttempts;
         setDiagnosticStage(amp, STAGE_PLAYBACK_CLEANUP);
         amp.playbackStableCount = 0;
-        bool ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegAmplifierGainControl, 0, TRACE_PLAYBACK);
-        ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegAmplifierDigitalVolumeControl, 0x0000A678,
-                           TRACE_PLAYBACK) &&
-             ok;
+        bool ok = writeRegister(amp, kRegAmplifierGainControl, 0, TRACE_PLAYBACK);
+        ok = writeRegister(amp, kRegAmplifierDigitalVolumeControl, kValMutedDigitalVolume, TRACE_PLAYBACK) && ok;
         uint32_t before = 0;
-        bool known = readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kPowerControl1, &before, TRACE_PLAYBACK);
-        bool needPdn = !known || (before & 1);
+        bool known = readRegister(amp, kRegPowerControl1, &before, TRACE_PLAYBACK);
+        bool needPdn = !known || (before & kMaskGlobalEnable);
         ok = known && ok;
         bool unlocked = !amp.power.internal() && unlockTestKey(amp);
         ok = (amp.power.internal() || unlocked) && ok;
         if (unlocked) {
-            ok = writeRegister(amp, 0x00007438, 0x00585941, TRACE_PLAYBACK) && ok;
+            ok = writeRegister(amp, kRegTestExternalBoostCtrl3, 0x00585941, TRACE_PLAYBACK) && ok;
         }
         if (needPdn) {
-            ok = writeRegister(amp, 0x00010010, 0x00800000, TRACE_PLAYBACK) && ok;
+            ok = writeRegister(amp, kRegIrq1Status1, kMaskIrqPdnDone, TRACE_PLAYBACK) && ok;
         }
-        ok = updateRegisterBits(amp, cirrus::devices::amplifiers::cs35l41::registers::kPowerControl1, 1, 0, TRACE_PLAYBACK) && ok;
+        ok = updateRegisterBits(amp, kRegPowerControl1, kMaskGlobalEnable, 0, TRACE_PLAYBACK) && ok;
         if (unlocked) {
-            ok = writeRegister(amp, 0x0000742C, 0x00000009, TRACE_PLAYBACK) && ok;
+            ok = writeRegister(amp, kRegTestExternalBoostCtrl2, 0x00000009, TRACE_PLAYBACK) && ok;
         }
         bool pdnDone = !needPdn;
         uint32_t irq = 0;
         for (unsigned i = 0; needPdn && i < 100; ++i) {
-            if (!readRegister(amp, 0x00010010, &irq, TRACE_PLAYBACK)) {
+            if (!readRegister(amp, kRegIrq1Status1, &irq, TRACE_PLAYBACK)) {
                 break;
             }
-            if (irq & 0x00800000) {
+            if (irq & kMaskIrqPdnDone) {
                 pdnDone = true;
-                ok = writeRegister(amp, 0x00010010, 0x00800000, TRACE_PLAYBACK) && ok;
+                ok = writeRegister(amp, kRegIrq1Status1, kMaskIrqPdnDone, TRACE_PLAYBACK) && ok;
                 break;
             }
             IOSleep(1);
         }
         if (!pdnDone) {
-            recordDiagnosticFailure(amp, DIAG_POWER_DOWN_TIMEOUT, 0x00010010, 0x00800000, irq);
+            recordDiagnosticFailure(amp, DIAG_POWER_DOWN_TIMEOUT, kRegIrq1Status1, kMaskIrqPdnDone, irq);
         }
         if (unlocked) {
-            ok = writeRegister(amp, 0x00007438, 0x00580941, TRACE_PLAYBACK) && ok;
+            ok = writeRegister(amp, kRegTestExternalBoostCtrl3, 0x00580941, TRACE_PLAYBACK) && ok;
         }
         if (!amp.power.internal()) {
             ok = lockTestKey(amp) && ok;
-            ok = writeRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegGpio1Control1, 0x00000001, TRACE_PLAYBACK) && ok;
+            ok = writeRegister(amp, kRegGpio1Control1, 0x00000001, TRACE_PLAYBACK) && ok;
         }
-        ok = updateRegisterBits(amp, cirrus::devices::amplifiers::cs35l41::registers::kPowerControl2, 1, 0, TRACE_PLAYBACK) && ok;
+        ok = updateRegisterBits(amp, kRegPowerControl2, kMaskAmpEnable, 0, TRACE_PLAYBACK) && ok;
         if (amp.dspAlive) {
-            bool paused = sendMailboxCommand(amp, cirrus::devices::amplifiers::cs35l41::registers::kCmdMailboxPause,
-                                             cirrus::devices::amplifiers::cs35l41::registers::kStatusMailboxPaused);
+            bool paused = sendMailboxCommand(amp, kCmdMailboxPause, kStatusMailboxPaused);
             ok = paused && ok;
             if (!paused) {
                 amp.firmwareValidated = false;
                 stopDSP(amp);
             }
         }
-        ok = updateRegisterBits(amp, cirrus::devices::amplifiers::cs35l41::registers::kPowerControl2,
-                                0x00003000 | cirrus::devices::amplifiers::cs35l41::registers::kMaskBoostEnable, 0, TRACE_PLAYBACK) &&
-             ok;
+        ok = updateRegisterBits(amp, kRegPowerControl2, kMaskVmonImonEnable | kMaskBoostEnable, 0, TRACE_PLAYBACK) && ok;
         uint32_t pwr1 = 0, pwr2 = 0, volume = 0, gain = 0;
-        bool readable = readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kPowerControl1, &pwr1, TRACE_PLAYBACK) &&
-                        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kPowerControl2, &pwr2, TRACE_PLAYBACK) &&
-                        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegAmplifierDigitalVolumeControl, &volume,
-                                     TRACE_PLAYBACK) &&
-                        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegAmplifierGainControl, &gain, TRACE_PLAYBACK);
-        bool safe = ok && pdnDone && readable && !(pwr1 & 1) &&
-                    !(pwr2 & (0x00003001 | cirrus::devices::amplifiers::cs35l41::registers::kMaskBoostEnable)) && volume == 0x0000A678 &&
-                    gain == 0;
+        bool readable = readRegister(amp, kRegPowerControl1, &pwr1, TRACE_PLAYBACK) &&
+                        readRegister(amp, kRegPowerControl2, &pwr2, TRACE_PLAYBACK) &&
+                        readRegister(amp, kRegAmplifierDigitalVolumeControl, &volume, TRACE_PLAYBACK) &&
+                        readRegister(amp, kRegAmplifierGainControl, &gain, TRACE_PLAYBACK);
+        bool safe = ok && pdnDone && readable && !(pwr1 & kMaskGlobalEnable) && !(pwr2 & kMaskActivePowerFields) &&
+                    volume == kValMutedDigitalVolume && gain == 0;
         amp.playbackActive = !safe;
         if (!safe) {
             amp.playbackFaulted = true;
-            recordDiagnosticFailure(amp, DIAG_IDLE_ROLLBACK, cirrus::devices::amplifiers::cs35l41::registers::kPowerControl2, 0, pwr2);
+            recordDiagnosticFailure(amp, DIAG_IDLE_ROLLBACK, kRegPowerControl2, 0, pwr2);
         } else if (!amp.playbackFaulted) {
             amp.cleanupAttempts = 0;
             markDiagnosticSuccess(amp, STAGE_SAFE_IDLE);
@@ -343,27 +338,28 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 return;
             }
         } else {
+            using namespace registers;
             uint32_t pwrCtrl1 = 0;
             uint32_t pllLockSts = 0;
             uint32_t mbox2 = 0;
             uint32_t timestamp = 0;
 
-            if (!readRegister(amp, 0x00002014, &pwrCtrl1, TRACE_DUMP)) {
+            if (!readRegister(amp, kRegPowerControl1, &pwrCtrl1, TRACE_DUMP)) {
                 amp.playbackFaulted = true;
                 stopRuntimePlayback(amp);
                 return;
             }
 
-            bool pllReadable = readRegister(amp, 0x00010098, &pllLockSts, TRACE_DUMP);
+            bool pllReadable = readRegister(amp, kRegIrq1RawStatus3, &pllLockSts, TRACE_DUMP);
             if (!pllReadable) {
                 amp.playbackFaulted = true;
                 stopRuntimePlayback(amp);
                 return;
             }
-            bool globalEn = (pwrCtrl1 & 0x01) != 0;
-            bool pllLock = pllReadable && (pllLockSts & 0x00000002) != 0;
+            bool globalEn = (pwrCtrl1 & kMaskGlobalEnable) != 0;
+            bool pllLock = pllReadable && (pllLockSts & kMaskPllLock) != 0;
 
-            if (!readRegister(amp, 0x00013004, &mbox2, TRACE_DUMP)) {
+            if (!readRegister(amp, kRegDspMailbox2, &mbox2, TRACE_DUMP)) {
                 amp.playbackFaulted = true;
                 stopRuntimePlayback(amp);
                 return;
@@ -381,7 +377,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 return;
             }
 
-            if (gCirrusDebug && !readRegister(amp, 0x025C0800, &timestamp, TRACE_DUMP)) {
+            if (gCirrusDebug && !readRegister(amp, kRegDsp1TimestampCount, &timestamp, TRACE_DUMP)) {
                 amp.playbackFaulted = true;
                 stopRuntimePlayback(amp);
                 return;
@@ -390,36 +386,26 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             if (amp.playbackActive && hasAudio) {
                 const bool dspMode = amp.monitorCount >= 1;
                 uint32_t pwr2 = 0, core = 0, halo = 0;
-                bool powerReadable =
-                    readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kPowerControl2, &pwr2, TRACE_PLAYBACK);
+                bool powerReadable = readRegister(amp, kRegPowerControl2, &pwr2, TRACE_PLAYBACK);
                 bool dspHealthy = bootArgEnabled("-cirrusnodsp");
                 if (dspMode) {
-                    dspHealthy =
-                        amp.dspAlive && amp.firmwareValidated && amp.haloStateRegister &&
-                        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegDsp1CcmCoreControl, &core, TRACE_PLAYBACK) &&
-                        readRegister(amp, amp.haloStateRegister, &halo, TRACE_PLAYBACK) &&
-                        (core & (cirrus::devices::amplifiers::cs35l41::registers::kValHaloCoreEnable |
-                                 cirrus::devices::amplifiers::cs35l41::registers::kValHaloCoreReset)) ==
-                            cirrus::devices::amplifiers::cs35l41::registers::kValHaloCoreEnable &&
-                        halo == 2 && mbox2 == cirrus::devices::amplifiers::cs35l41::registers::kStatusMailboxRunning;
+                    dspHealthy = amp.dspAlive && amp.firmwareValidated && amp.haloStateRegister &&
+                                 readRegister(amp, kRegDsp1CcmCoreControl, &core, TRACE_PLAYBACK) &&
+                                 readRegister(amp, amp.haloStateRegister, &halo, TRACE_PLAYBACK) &&
+                                 (core & (kValHaloCoreEnable | kValHaloCoreReset)) == kValHaloCoreEnable && halo == kValHaloStateRun &&
+                                 mbox2 == kStatusMailboxRunning;
                 }
-                if (!globalEn || !pllLock || !powerReadable ||
-                    (pwr2 & (0x3001 | cirrus::devices::amplifiers::cs35l41::registers::kMaskBoostEnable)) !=
-                        amp.power.activePower(dspMode) ||
+                if (!globalEn || !pllLock || !powerReadable || (pwr2 & kMaskActivePowerFields) != amp.power.activePower(dspMode) ||
                     !dspHealthy) {
                     CIRRUS_ERR("ACTIVE_STATE_LOST amp=%s pwr1=0x%08X pwr2=0x%08X pll=%d mbox=%u core=0x%08X halo=%u", amp.name, pwrCtrl1,
                                pwr2, pllLock, mbox2, core, halo);
                     if (!pllLock) {
-                        recordDiagnosticFailure(amp, DIAG_PLL_UNLOCKED, cirrus::devices::amplifiers::cs35l41::registers::kRegIrq1RawStatus3,
-                                                2, pllLockSts);
+                        recordDiagnosticFailure(amp, DIAG_PLL_UNLOCKED, kRegIrq1RawStatus3, kMaskPllLock, pllLockSts);
                         amp.pllRetryCooldown = 4;
-                        amp.pllRecoveryPending = globalEn && powerReadable && dspHealthy &&
-                                                 (pwr2 & (0x3001 | cirrus::devices::amplifiers::cs35l41::registers::kMaskBoostEnable)) ==
-                                                     amp.power.activePower(dspMode);
+                        amp.pllRecoveryPending =
+                            globalEn && powerReadable && dspHealthy && (pwr2 & kMaskActivePowerFields) == amp.power.activePower(dspMode);
                     } else {
-                        recordDiagnosticFailure(amp, DIAG_PLAYBACK_INVARIANT,
-                                                cirrus::devices::amplifiers::cs35l41::registers::kPowerControl2,
-                                                amp.power.activePower(dspMode), pwr2);
+                        recordDiagnosticFailure(amp, DIAG_PLAYBACK_INVARIANT, kRegPowerControl2, amp.power.activePower(dspMode), pwr2);
                     }
                     amp.playbackFaulted = true;
                     stopRuntimePlayback(amp);
@@ -431,10 +417,11 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             bool heartbeat = (++amp.monitorLogCountdown >= (hasAudio ? 50U : 40U));
             if (gCirrusDebug && (playbackTransition || heartbeat)) {
                 uint32_t aspEnables = 0, spRate = 0, spFmt = 0, dacSrc = 0, ampVol = 0;
-                bool snapshotReadable =
-                    readRegister(amp, 0x00004800, &aspEnables, TRACE_DUMP) && readRegister(amp, 0x00004804, &spRate, TRACE_DUMP) &&
-                    readRegister(amp, 0x00004808, &spFmt, TRACE_DUMP) && readRegister(amp, 0x00004C00, &dacSrc, TRACE_DUMP) &&
-                    readRegister(amp, 0x00006000, &ampVol, TRACE_DUMP);
+                bool snapshotReadable = readRegister(amp, kRegSerialPortEnables, &aspEnables, TRACE_DUMP) &&
+                                        readRegister(amp, kRegSerialPortRateControl, &spRate, TRACE_DUMP) &&
+                                        readRegister(amp, kRegSerialPortFormat, &spFmt, TRACE_DUMP) &&
+                                        readRegister(amp, kRegDacPcm1Source, &dacSrc, TRACE_DUMP) &&
+                                        readRegister(amp, kRegAmplifierDigitalVolumeControl, &ampVol, TRACE_DUMP);
                 if (!snapshotReadable) {
                     amp.playbackFaulted = true;
                     stopRuntimePlayback(amp);

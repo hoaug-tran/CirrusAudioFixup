@@ -9,6 +9,9 @@ namespace cirrus::support {
         OSArray* mNodes{OSArray::withCapacity(4)};
 
       public:
+        ACPIBoardMetadata() = default;
+        ACPIBoardMetadata(const ACPIBoardMetadata&) = delete;
+        ACPIBoardMetadata& operator=(const ACPIBoardMetadata&) = delete;
         ~ACPIBoardMetadata() { OSSafeReleaseNULL(mNodes); }
         static bool path(IOACPIPlatformDevice* device, char (&output)[256]) {
             char raw[256]{};

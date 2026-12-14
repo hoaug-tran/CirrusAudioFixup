@@ -78,8 +78,10 @@ namespace cirrus::transport::intel {
                     failure.reason = mACPIPending                         ? "WAITING_ACPI_INTERPRETER"
                                      : failure.result == kIOReturnTimeout ? "ACPI_INTERPRETER_TIMEOUT"
                                                                           : "ACPI_INTERPRETER_SETUP_FAILED";
-                    mOwner->setProperty("Cirrus_ACPI_Interpreter_Setup", state);
-                    mOwner->setProperty("Cirrus_Intel_SPI_Bind_Reason", failure.reason);
+                    if (mOwner) {
+                        mOwner->setProperty("Cirrus_ACPI_Interpreter_Setup", state);
+                        mOwner->setProperty("Cirrus_Intel_SPI_Bind_Reason", failure.reason);
+                    }
                     return failure.result;
                 }
                 mACPIPending = false;

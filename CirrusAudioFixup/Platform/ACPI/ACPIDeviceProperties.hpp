@@ -317,7 +317,7 @@ namespace cirrus::transport {
             for (unsigned i = 0; i < root->getCount(); i += 2) {
                 mFailureIndex = i;
                 auto* id = OSDynamicCast(OSData, root->getObject(i));
-                if (!id || id->getLength() != sizeof(uuid)) {
+                if (!id || id->getLength() != sizeof(uuid) || !id->getBytesNoCopy()) {
                     return fail("DSD_UUID_TYPE_OR_SIZE", kIOReturnUnsupported);
                 }
                 if (memcmp(id->getBytesNoCopy(), uuid, sizeof(uuid))) {

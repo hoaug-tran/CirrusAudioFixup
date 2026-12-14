@@ -30,18 +30,20 @@ int main() {
         auto* metadata = static_cast<uint8_t*>(mmap(nullptr, mappingBytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0));
         assert(metadata != MAP_FAILED);
         auto put = [&](size_t offset, uint32_t value) {
-            for (unsigned i = 0; i < 4; ++i) metadata[offset + i] = uint8_t(value >> (8 * i));
+            for (unsigned i = 0; i < 4; ++i) {
+                metadata[offset + i] = uint8_t(value >> (8 * i));
+            }
         };
         constexpr size_t lastHeader = 0xFFFFFFD0ULL;
         put(12, 2);
         put(20, uint32_t(lastHeader - 24));
         put(lastHeader + 4, uint32_t(bytes - lastHeader - 8));
         auto image = new FirmwareImage{};
-        assert(WMFWParser::parseWMFWAlgorithmData(metadata, bytes, image, 0, 2));
+        assert(WMFWParser::parseWMFWAlgorithmData(metadata, bytes, image, 2));
         assert(image->wmfwControlCount == 2);
         *image = {};
         metadata[lastHeader + 8] = 40;
-        assert(!WMFWParser::parseWMFWAlgorithmData(metadata, bytes, image, 0, 2));
+        assert(!WMFWParser::parseWMFWAlgorithmData(metadata, bytes, image, 2));
         delete image;
         assert(munmap(metadata, mappingBytes) == 0);
     }
@@ -133,7 +135,7 @@ int main() {
     auto wmfw = cs35l41_dsp1_spk_prot_17aa3847_wmfw;
     auto wmfwSize = sizeof(cs35l41_dsp1_spk_prot_17aa3847_wmfw);
     assert(WMFWParser::parseWMFW(wmfw, wmfwSize, &fw));
-    assert(fw.fw_id == 0);
+    assert(fw.firmwareId == 0);
     std::vector<uint8_t> table(64);
     putBE(table, 3, 0x400A4);
     putBE(table, 4, 0x1500);
@@ -196,7 +198,7 @@ int main() {
             if (WMFWParser::parseBIN(bin, n, &fw)) {
                 assert(n >= 16 && fw.coefficientCount > 0);
             } else {
-                assert(fw.coefficientCount == 0 && fw.total_coeff_payload_bytes == 0);
+                assert(fw.coefficientCount == 0 && fw.totalCoeffPayloadBytes == 0);
             }
         }
         assert(!WMFWParser::parseBIN(bin, 200, &fw));

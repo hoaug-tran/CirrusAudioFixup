@@ -29,25 +29,10 @@ namespace cirrus::devices::amplifiers::cs35l56 {
     // Callers retain the existing restricted-device and firmware-version gates.
     // A production board with an unmatched speaker cannot fall through to Linux.
     inline const FirmwareResource* resolveFirmwareResource(uint16_t vendor, uint16_t device, uint32_t speaker, uint32_t revision) {
-        if ((revision & registers::kRevisionIdMask) != registers::kRevisionB0 || !vendor || !device) {
+        if ((revision & registers::kRevisionIdMask) != registers::kRevisionB0) {
             return nullptr;
         }
-        for (size_t i = 0; i < cs35l56FirmwareCount; ++i) {
-            if (cs35l56Firmware[i].subsystemVendor == vendor && cs35l56Firmware[i].subsystemDevice == device) {
-                return selectFirmwareResource(cs35l56Firmware, cs35l56FirmwareCount, vendor, device, speaker);
-            }
-        }
-        const FirmwareResource* selected = nullptr;
-        for (size_t i = 0; i < cs35l56FirmwareCatalogCount; ++i) {
-            const auto& resource = cs35l56FirmwareCatalog[i].resource;
-            if (cs35l56FirmwareCatalog[i].runtimeEligible && resource.subsystemVendor == vendor && resource.subsystemDevice == device &&
-                (resource.genericSpeaker ? speaker == UINT32_MAX : speaker != UINT32_MAX && resource.spkid == speaker)) {
-                if (selected) {
-                    return nullptr;
-                }
-                selected = &resource;
-            }
-        }
-        return selected;
+        return cirrus::firmware::resolveCatalogFirmwareResource(cs35l56Firmware, cs35l56FirmwareCount, cs35l56FirmwareCatalog,
+                                                                cs35l56FirmwareCatalogCount, vendor, device, speaker);
     }
 }

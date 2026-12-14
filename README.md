@@ -85,7 +85,7 @@ AppleHDA and AppleALC provide the default codec route (including `SimpleHDA` on 
 
 | Configuration                                   | Status                                                                                                                          |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Other `CSC3551` boards                          | ACPI discovery available for supported properties; matching embedded firmware and board validation required                     |
+| Other `CSC3551` / `CSC3556` boards              | ACPI discovery available for supported properties; matching embedded firmware and board validation required                     |
 | `CLSA0101` or an unknown legacy Lenovo identity | Automatic initialization disabled                                                                                               |
 | Intel LPSS SPI                                  | Supported SPT, BXT, CNL, TGL and MTL (Meteor Lake) PCI profiles; controller identity selects the register family and root clock |
 | AMD SPI                                         | `AMDI0061` and `AMDI0062`, V1/V2 command controllers; mode 0                                                                    |
@@ -368,7 +368,7 @@ Query the `CirrusAudioFixup` service in **IOService**. A matching ACPI node alon
 | `Cirrus_Calibration_Status_<channel>`                                | Whether measured calibration was applied or unavailable               |
 | `Cirrus_Build_Configuration`                                         | Debug or Release; compare the loaded build with the intended artifact |
 
-Use the channel suffixes actually published by the service; the Lenovo reference uses `left` and `right`.
+Use the channel suffixes actually published by the service: legacy CS35L41 profiles use `left` and `right`, discovered CS35L41 endpoints use `i2c0`/`i2c1` or `spi0`/`spi1`, and CS35L56 publishes per-amplifier state under `Cirrus_CS35L56_<index>_State` and `Cirrus_CS35L56_<index>_Calibration`.
 
 See the [verdict reference](docs/diagnostics/diagnostics.md#4-driver-and-playback-verdicts) for initialization and playback states. `READY_DSP` confirms DSP initialization; listen to both channels to check actual output.
 

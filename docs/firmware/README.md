@@ -48,8 +48,8 @@ objects and WHENCE determine membership; no minimum file-size filter is used.
 | Numeric fallback bundles outside retained board identities |       356 |        18 |
 
 CS35L41 includes `vlv1776` and four 32-byte BINCFG files. The existing numeric
-`BoardIdentity` ABI cannot bind `vlv1776`; its exact names/system bundle remain
-available as data. No numeric identity was invented.
+`BoardIdentity` ABI cannot bind `vlv1776`; its exact names and system bundle
+remain available as data only.
 
 All 2,304 entries across the two WHENCE sections are accounted for: 1,454
 embedded names and 850 exclusions. Exclusions comprise 843 CS35L54/57/63 names
@@ -77,15 +77,15 @@ firmware loading, verification and playback remain separate stages.
 CS35L41 retains B2 errata checks. CS35L56 retains device/B0 checks and rejects
 restricted devices. WMFW parsing/mapping, bounded uploads, algorithm validation,
 calibration, playback authorization, rollback, power transitions and teardown
-keep their existing responsibilities. Static payload views are borrowed; this
-change adds no runtime allocation, decompression, userspace service or download.
+keep their existing responsibilities. Static payload views are borrowed with no
+runtime allocation, decompression, userspace service or download.
 
 Each existing `FirmwareData.cpp` includes its original `FirmwareData.inc`, then
 generated `FirmwareCatalog.inc`. Identical SHA-256 content reuses an array in that
 translation unit, including existing symbols when possible. Sorted name tables
 support binary search. Generated bundles reuse `FirmwareResource` and its
-independent left/right BINCFG fields. No translation unit is added.
-`FirmwareFile` describes one named byte view; `FirmwareCatalogEntry` describes
+independent left/right BINCFG fields inside the existing `FirmwareData.cpp`
+translation units. `FirmwareFile` describes one named byte view; `FirmwareCatalogEntry` describes
 a system/speaker resource entry. `FirmwareResolver.hpp` applies selection policy.
 `runtimeEligible` means eligible under the driver contract, not hardware-verified.
 Both Xcode configurations retain `DEAD_CODE_STRIPPING = NO`, preserving the
@@ -110,23 +110,25 @@ Resolution policy:
    exact preloaded version before writes and its exact algorithm-table version
    during loading. Existing OEM resources retain their previous version policy.
 
-Board discovery still checks only the original production tables. Catalog
-levels, onboarding policy and verified profiles are unchanged. A separately
-verified explicit board binding can use an exact new bundle; availability cannot
-create that binding. Debug and Release retain the same safety checks.
+Board discovery checks only the production tables. Catalog levels, onboarding
+policy and verified profiles remain separate from upstream availability. A
+separately verified explicit board binding can use an exact catalog bundle;
+availability alone never creates that binding. Debug and Release retain the same
+safety checks.
 
 ## Existing hardware and conflicts
 
-All 15 CS35L41 table rows, three CS35L56 rows and 47 original arrays are unchanged.
-The 12 CS35L41 and three CS35L56 published working board profiles and existing
-SSID translations are unchanged. The unselected legacy
-`cs35l41_dsp1_spk_prot_17aa382b_wmfw` payload is outside this upstream inventory
-and is retained. Byte matches establish content identity, not historical OEM
-origin; existing source notices remain authoritative for provenance.
+The 15 CS35L41 and three CS35L56 production resource rows, 47 original payload
+arrays, 12 CS35L41 and three CS35L56 verified working board profiles, and
+existing SSID translations remain authoritative. The unselected
+`cs35l41_dsp1_spk_prot_17aa382b_wmfw` payload sits outside this upstream
+inventory and is retained in the production file. Byte matches establish content
+identity, not historical OEM origin; existing source notices remain authoritative
+for provenance.
 
-Both `1043:1D1F` production speaker entries have a different WMFW from upstream.
-Their original program and coefficients retain precedence. CS35L56 production
-programs remain 3.11.16 and 3.11.21. No working selection was migrated.
+Both `1043:1D1F` production speaker entries have a different WMFW from upstream,
+so their production program and coefficients take precedence over the catalog.
+CS35L56 production profiles continue to use programs 3.11.16 and 3.11.21.
 
 ## Reproduction and updates
 
@@ -192,5 +194,5 @@ compatibility, loaded-kext behavior or physical speaker safety.
    shutdown. Collect both-channel calibration and first/latest errors with
    `Tools/Collectors/collect_macos.sh`.
 5. Test available I2C/SPI and Intel/AMD configurations separately. A new board
-   still requires its own wiring, power, reset/boost, speaker tuning, calibration
+   requires its own wiring, power, reset/boost, speaker tuning, calibration
    and route evidence before adding an explicit verified binding.

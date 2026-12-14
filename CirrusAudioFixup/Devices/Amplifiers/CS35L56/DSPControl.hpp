@@ -20,26 +20,69 @@ namespace cirrus::devices::amplifiers::cs35l56 {
         }
         static bool readAlgorithms(core::RegisterIO& io, FirmwareImage& image, uint32_t firmwareId, uint32_t firmwareVersion = 0) {
             image.algorithmCount = image.algorithmTotal = image.firmwareId = image.haloFirmwareVersion = 0;
-            uint8_t table[40 + 63 * 24]{};
-            if (!io.bulkRead(registers::kRegDspXMemory, table, 40)) {
+            // Stream the live algorithm table in 10-entry (240 B) stack batches
+            // to stay within the kernel stack budget and the 252 B transfer limit.
+            constexpr size_t kHeaderBytes = 40;
+            constexpr size_t kEntryBytes = 24;
+            constexpr size_t kBatchEntries = 10;
+            uint8_t buffer[kBatchEntries * kEntryBytes]{};
+            if (!io.bulkRead(registers::kRegDspXMemory, buffer, kHeaderBytes)) {
                 return false;
             }
-            const uint32_t count = WMFWParser::readUnpacked32BE(table, 9);
-            const uint32_t version = WMFWParser::readUnpacked32BE(table, 4);
-            if (!count || count > 63 || WMFWParser::readUnpacked32BE(table, 3) != firmwareId ||
-                (firmwareVersion ? (version != firmwareVersion) : !registers::isSupportedFirmwareVersion(version))) {
+            const uint32_t count = WMFWParser::readUnpacked32BE(buffer, 9);
+            const uint32_t headerId = WMFWParser::readUnpacked32BE(buffer, 3);
+            const uint32_t version = WMFWParser::readUnpacked32BE(buffer, 4);
+            const uint32_t base = WMFWParser::readUnpacked32BE(buffer, 5);
+            const uint32_t size = WMFWParser::readUnpacked32BE(buffer, 6);
+            const uint32_t ymBase = WMFWParser::readUnpacked32BE(buffer, 7);
+            if (!count || count > 63 || headerId != firmwareId || !headerId || headerId > 0xFFFFFF || base > 0xFFFFFF ||
+                ymBase > 0xFFFFFF || (firmwareVersion ? (version != firmwareVersion) : !registers::isSupportedFirmwareVersion(version))) {
                 return false;
             }
-            const size_t bytes = 40 + size_t(count) * 24;
-            for (size_t offset = 40; offset < bytes;) {
-                const size_t remaining = bytes - offset;
-                const size_t chunk = remaining < 252 ? remaining : 252;
-                if (!io.bulkRead(registers::kRegDspXMemory + uint32_t(offset), table + offset, chunk)) {
+            auto& coreAlg = image.algorithms[0];
+            coreAlg.id = headerId;
+            coreAlg.version = version;
+            coreAlg.baseWordOffset = base;
+            coreAlg.size = size;
+            coreAlg.ymBaseWordOffset = ymBase;
+            coreAlg.region = RegionType::XM_PACKED;
+
+            for (uint32_t read = 0; read < count;) {
+                const uint32_t batch = (count - read) < kBatchEntries ? (count - read) : uint32_t(kBatchEntries);
+                const size_t chunk = size_t(batch) * kEntryBytes;
+                const uint32_t address = registers::kRegDspXMemory + uint32_t(kHeaderBytes + size_t(read) * kEntryBytes);
+                if (!io.bulkRead(address, buffer, chunk)) {
                     return false;
                 }
-                offset += chunk;
+                for (uint32_t k = 0; k < batch; ++k) {
+                    const uint32_t index = read + k + 1;
+                    const uint32_t word = k * 6;
+                    const uint32_t id = WMFWParser::readUnpacked32BE(buffer, word);
+                    const uint32_t entryBase = WMFWParser::readUnpacked32BE(buffer, word + 2);
+                    const uint32_t entryYmBase = WMFWParser::readUnpacked32BE(buffer, word + 4);
+                    if (!id || id > 0xFFFFFF || entryBase > 0xFFFFFF || entryYmBase > 0xFFFFFF) {
+                        return false;
+                    }
+                    for (uint32_t j = 0; j < index; ++j) {
+                        if (image.algorithms[j].id == id) {
+                            return false;
+                        }
+                    }
+                    auto& alg = image.algorithms[index];
+                    alg.id = id;
+                    alg.version = WMFWParser::readUnpacked32BE(buffer, word + 1);
+                    alg.baseWordOffset = entryBase;
+                    alg.size = WMFWParser::readUnpacked32BE(buffer, word + 3);
+                    alg.ymBaseWordOffset = entryYmBase;
+                    alg.region = RegionType::XM_PACKED;
+                }
+                read += batch;
             }
-            return WMFWParser::parseAlgorithmTable(table, bytes, image);
+            image.firmwareId = headerId;
+            image.haloFirmwareVersion = version;
+            image.algorithmTotal = count;
+            image.algorithmCount = count + 1;
+            return true;
         }
         static bool waitForIdle(core::RegisterIO& io, void (*delayUs)(uint32_t)) {
             return poll(io, registers::kRegTransducerState, 3, 0xFFFE, registers::kPS3TimeoutUs, registers::kPS3PollUs, delayUs);
@@ -88,7 +131,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
                 uint64_t elapsedNs = 0;
                 absolutetime_to_nanoseconds(mach_absolute_time() - started, &elapsedNs);
                 // Count transfer time too; retain the iteration bound if the clock stalls.
-                if (elapsedNs / 1000 >= timeoutUs || elapsed == timeoutUs) {
+                if (elapsedNs / 1000 >= timeoutUs || elapsed >= timeoutUs) {
                     return false;
                 }
                 delayUs(intervalUs);

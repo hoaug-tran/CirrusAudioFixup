@@ -27,6 +27,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
         mAmplifier.latestFailure = result;
         mAmplifier.faulted = true;
         mAmplifier.routePrepared = false;
+        mAmplifier.playbackStartCancelled = false;
         mHost.recordDiagnosticFailure(failure, reg, expected, actual, result, false);
         publishState("FAILED_OUTPUT_DISABLED");
         return result;

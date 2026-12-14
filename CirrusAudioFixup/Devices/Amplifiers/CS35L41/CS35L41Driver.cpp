@@ -5,9 +5,17 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         auto& amp = mAmplifier;
         amp.bringUpDisposition = cirrus::core::BringUpDisposition::Continue;
         amp.initialized = amp.firmwareValidated = amp.dspAlive = false;
+        amp.playbackActive = false;
         amp.playbackFaulted = false;
+        amp.playbackStartCancelled = false;
+        amp.playbackStableCount = 0;
+        amp.cleanupAttempts = 0;
         amp.pllRecoveryPending = false;
         amp.pllRecoveryAttempts = 0;
+        amp.pllRetryCooldown = 0;
+        amp.clockWaitAfterCleanup = false;
+        amp.playbackTransition = {};
+        amp.shutdownTransition = {};
         amp.monitorCount = 0;
         amp.haloStateRegister = amp.haloHeartbeatRegister = 0;
         amp.diagnosticControlCount = amp.firmwareIdVersion = 0;
@@ -353,10 +361,30 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         const auto r = shutdownFlow();
         if (r != kIOReturnSuccess) {
             mAmplifier.playbackFaulted = true;
-        } else {
-            mAmplifier.playbackFaulted = false;
         }
         return r;
+    }
+
+    void CS35L41Driver::powerLost() {
+        auto& amp = mAmplifier;
+        amp.bringUpDisposition = core::BringUpDisposition::Continue;
+        amp.initialized = amp.firmwareValidated = amp.dspAlive = false;
+        amp.playbackActive = false;
+        amp.playbackFaulted = false;
+        amp.playbackStartCancelled = false;
+        amp.playbackStableCount = 0;
+        amp.cleanupAttempts = 0;
+        amp.pllRecoveryPending = false;
+        amp.pllRecoveryAttempts = 0;
+        amp.pllRetryCooldown = 0;
+        amp.clockWaitAfterCleanup = false;
+        amp.playbackTransition = {};
+        amp.shutdownTransition = {};
+        amp.firmwareIdentityPending = false;
+        amp.firmwareIdentityDeadlineMs = 0;
+        amp.monitorCount = 0;
+        amp.haloStateRegister = amp.haloHeartbeatRegister = 0;
+        amp.diagnosticControlCount = amp.firmwareIdVersion = 0;
     }
 
     void CS35L41Driver::captureDiagnostics() {

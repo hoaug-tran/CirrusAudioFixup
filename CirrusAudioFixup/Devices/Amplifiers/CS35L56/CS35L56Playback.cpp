@@ -70,10 +70,20 @@ namespace cirrus::devices::amplifiers::cs35l56 {
             bool committed{false};
             ~PlaybackCleanup() {
                 if (!committed) {
-                    driver.stopPlayback();
+                    (void)driver.stopPlayback();
                 }
             }
         } cleanup{*this};
+        auto cancelStart = [&]() -> IOReturn {
+            cleanup.committed = true;
+            const IOReturn stopResult = stopPlayback();
+            if (stopResult == kIOReturnSuccess && !mAmplifier.faulted) {
+                mAmplifier.playbackStartCancelled = true;
+                return kIOReturnNotReady;
+            }
+            mAmplifier.playbackStartCancelled = false;
+            return stopResult != kIOReturnSuccess ? stopResult : kIOReturnNotReady;
+        };
         // Revalidate after idle or possible power loss before any AUDIO_PLAY.
         const auto verified = verifyReady();
         if (verified != kIOReturnSuccess) {
@@ -84,8 +94,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
             return protection;
         }
         if (!mHost.routeUnchanged(mAmplifier.routeGeneration)) {
-            mAmplifier.playbackStartCancelled = true;
-            return kIOReturnNotReady;
+            return cancelStart();
         }
         if (!DSPControl::sendMailbox(mContext.io, kCommandAudioPlay, delayUs)) {
             return transferFailure(diagnostics::DIAG_DSP_BOOT);
@@ -108,8 +117,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
             return fail(kIOReturnTimeout, diagnostics::DIAG_DSP_BOOT, kRegTransducerState);
         }
         if (!mHost.routeUnchanged(mAmplifier.routeGeneration)) {
-            mAmplifier.playbackStartCancelled = true;
-            return kIOReturnNotReady;
+            return cancelStart();
         }
         const uint32_t channel = (mContext.bindingIndex < mContext.board.count)
                                      ? mContext.board.amplifiers[mContext.bindingIndex].channelIndex
@@ -126,18 +134,16 @@ namespace cirrus::devices::amplifiers::cs35l56 {
             return fail(kIOReturnNotReady, diagnostics::DIAG_PLAYBACK_INVARIANT);
         }
         if (!mHost.routeUnchanged(mAmplifier.routeGeneration)) {
-            mAmplifier.playbackStartCancelled = true;
-            return kIOReturnNotReady;
+            return cancelStart();
         }
         if (!mContext.io.write(kRegUserMute, 0) || !mContext.io.read(kRegUserMute, &mute)) {
             return transferFailure(diagnostics::DIAG_PLAYBACK_INVARIANT);
         }
-        if (enables != aspMask || mute) {
+        if (mute) {
             return fail(kIOReturnNotReady, diagnostics::DIAG_PLAYBACK_INVARIANT);
         }
         if (!mHost.routeUnchanged(mAmplifier.routeGeneration)) {
-            mAmplifier.playbackStartCancelled = true;
-            return kIOReturnNotReady;
+            return cancelStart();
         }
         mAmplifier.playbackActive = true;
         cleanup.committed = true;
@@ -174,7 +180,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
         if (!mContext.io.read(kRegUserMute, &mute)) {
             failed(kRegUserMute);
         } else if (mute != 1) {
-            const auto error = fail(kIOReturnNotReady, diagnostics::DIAG_IDLE_ROLLBACK, kRegUserMute);
+            const auto error = fail(kIOReturnNotReady, diagnostics::DIAG_IDLE_ROLLBACK, kRegUserMute, 1, mute);
             if (result == kIOReturnSuccess) {
                 result = error;
             }
@@ -182,7 +188,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
         if (!mContext.io.read(kRegAspEnables, &enables)) {
             failed(kRegAspEnables);
         } else if (enables) {
-            const auto error = fail(kIOReturnNotReady, diagnostics::DIAG_IDLE_ROLLBACK, kRegAspEnables);
+            const auto error = fail(kIOReturnNotReady, diagnostics::DIAG_IDLE_ROLLBACK, kRegAspEnables, 0, enables);
             if (result == kIOReturnSuccess) {
                 result = error;
             }

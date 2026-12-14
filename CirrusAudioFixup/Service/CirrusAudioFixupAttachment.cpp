@@ -314,31 +314,42 @@ bool CirrusAudioFixup::performPlatformHardwareReset() {
         bool verified = false;
         if (controller->open(this)) {
             IOMemoryDescriptor* bmd = controller->getDeviceMemoryWithIndex(0);
-            if (bmd && bmd->getLength() >= quirk.minMemoryLength) {
+            const uint64_t requiredBytes = uint64_t(quirk.registerIndex) * 4ULL + 4ULL;
+            if (bmd && bmd->getLength() >= quirk.minMemoryLength && bmd->getLength() >= requiredBytes) {
                 if (bmd->prepare() == kIOReturnSuccess) {
                     IOMemoryMap* map = bmd->map();
                     if (map) {
-                        volatile UInt32* base = (volatile UInt32*)map->getVirtualAddress();
-                        if (base) {
+                        const uintptr_t address = static_cast<uintptr_t>(map->getVirtualAddress());
+                        if (address && (address & 3) == 0) {
+                            volatile UInt32* base = reinterpret_cast<volatile UInt32*>(address);
+                            // Clear pinctrl-amd W1C interrupt/wake status bits before writeback.
+                            constexpr UInt32 kAmdGpioStatusMask = (1U << 28) | (1U << 29);
                             UInt32 value = base[quirk.registerIndex];
                             setProperty("Cirrus_Platform_Reset_Old", value, 32);
-                            value &= ~(1U << quirk.assertClearBit);
-                            value |= (1U << quirk.outputEnableBit);
-                            base[quirk.registerIndex] = value;
-                            UInt32 verifyLow = base[quirk.registerIndex];
-                            setProperty("Cirrus_Platform_Reset_VerifyLow", verifyLow, 32);
+                            if (value != 0xFFFFFFFFU) {
+                                value &= ~(kAmdGpioStatusMask | (1U << quirk.assertClearBit));
+                                value |= (1U << quirk.outputEnableBit);
+                                base[quirk.registerIndex] = value;
+                                OSSynchronizeIO();
+                                UInt32 verifyLow = base[quirk.registerIndex];
+                                setProperty("Cirrus_Platform_Reset_VerifyLow", verifyLow, 32);
 
-                            IOSleep(quirk.settleMs);
+                                IOSleep(quirk.settleMs);
 
-                            value = base[quirk.registerIndex];
-                            value |= (1U << quirk.assertClearBit);
-                            value |= (1U << quirk.outputEnableBit);
-                            base[quirk.registerIndex] = value;
-                            UInt32 verifyHigh = base[quirk.registerIndex];
-                            setProperty("Cirrus_Platform_Reset_VerifyHigh", verifyHigh, 32);
+                                value = base[quirk.registerIndex];
+                                if (value != 0xFFFFFFFFU) {
+                                    value &= ~kAmdGpioStatusMask;
+                                    value |= (1U << quirk.assertClearBit);
+                                    value |= (1U << quirk.outputEnableBit);
+                                    base[quirk.registerIndex] = value;
+                                    OSSynchronizeIO();
+                                    UInt32 verifyHigh = base[quirk.registerIndex];
+                                    setProperty("Cirrus_Platform_Reset_VerifyHigh", verifyHigh, 32);
 
-                            verified =
-                                ((verifyLow & (1U << quirk.assertClearBit)) == 0) && ((verifyHigh & (1U << quirk.assertClearBit)) != 0);
+                                    verified = ((verifyLow & (1U << quirk.assertClearBit)) == 0) &&
+                                               ((verifyHigh & (1U << quirk.assertClearBit)) != 0);
+                                }
+                            }
                             CIRRUS_LOG("platform hardware reset quirk %s %s", quirk.controllerName, verified ? "verified" : "not verified");
                         }
                         map->release();
@@ -1074,7 +1085,8 @@ size_t CirrusAudioFixup::detectConfiguredI2CAmplifiers() {
         if (!hid || !mPlatformProfile->acpiHid || !driver || strcmp(hid, mPlatformProfile->acpiHid)) {
             mAttachment.amplifier = "UNSUPPORTED";
             recordAttachmentFailure("AMPLIFIER", "NO_REGISTERED_DRIVER", kIOReturnUnsupported, uint32_t(i));
-            CIRRUS_ERR("I2C driver unsupported: endpoint=%lu hid=%s silicon=0x%08X", static_cast<unsigned long>(i), hid, binding.siliconId);
+            CIRRUS_ERR("I2C driver unsupported: endpoint=%lu hid=%s silicon=0x%08X", static_cast<unsigned long>(i), hid ? hid : "unknown",
+                       binding.siliconId);
             continue;
         }
         cirrus::transport::I2CRegisterBus bus(mI2CController, {endpoint.i2cAddress, endpoint.tenBitAddress});
@@ -1085,8 +1097,10 @@ size_t CirrusAudioFixup::detectConfiguredI2CAmplifiers() {
         char key[64]{};
         snprintf(key, sizeof(key), "Cirrus_I2C_%lu_Probe_Return", static_cast<unsigned long>(i));
         setProperty(key, uint64_t(uint32_t(map.lastError())), 32);
-        snprintf(key, sizeof(key), "Cirrus_I2C_%lu_DeviceID", static_cast<unsigned long>(i));
+        snprintf(key, sizeof(key), "Cirrus_I2C_%lu_RawDeviceID", static_cast<unsigned long>(i));
         setProperty(key, uint64_t(uint32_t(id)), 32);
+        snprintf(key, sizeof(key), "Cirrus_I2C_%lu_DeviceID", static_cast<unsigned long>(i));
+        setProperty(key, uint64_t(uint32_t(id & driver->identityMask)), 32);
         if (!readable) {
             mAttachment.communication = map.lastError() == kIOReturnUnsupported ? "UNSUPPORTED" : "FAILED";
             recordAttachmentFailure("COMMUNICATION", "I2C_IDENTITY_TRANSFER_FAILED", map.lastError(), uint32_t(i));
@@ -1205,8 +1219,10 @@ size_t CirrusAudioFixup::detectAmplifiers() {
         char key[64]{};
         snprintf(key, sizeof(key), "Cirrus_I2C_%lu_Probe_Return", static_cast<unsigned long>(i));
         setProperty(key, uint64_t(uint32_t(map->lastError())), 32);
-        snprintf(key, sizeof(key), "Cirrus_I2C_%lu_DeviceID", static_cast<unsigned long>(i));
+        snprintf(key, sizeof(key), "Cirrus_I2C_%lu_RawDeviceID", static_cast<unsigned long>(i));
         setProperty(key, uint64_t(uint32_t(id)), 32);
+        snprintf(key, sizeof(key), "Cirrus_I2C_%lu_DeviceID", static_cast<unsigned long>(i));
+        setProperty(key, uint64_t(uint32_t(id & definition->identityMask)), 32);
         if (!readable || (id & definition->identityMask) != definition->siliconId) {
             if (!readable) {
                 mAttachment.communication = map->lastError() == kIOReturnUnsupported ? "UNSUPPORTED" : "FAILED";
@@ -1227,7 +1243,7 @@ size_t CirrusAudioFixup::detectAmplifiers() {
         amp.model = definition->model;
         amp.channel = candidate.channel;
         amp.present = true;
-        amp.deviceId = id;
+        amp.deviceId = id & definition->identityMask;
         amp.endpoint = {cirrus::core::BusTransportType::I2C, mRuntimeControllerPath, candidate.address};
         amp.endpointIndex = uint8_t(index);
         amp.registerIO = map;

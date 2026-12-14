@@ -226,6 +226,9 @@ class CirrusAudioFixup : public IOService {
     void teardownAmplifierInterrupt();
     static void amplifierInterruptReceived(OSObject*, IOInterruptEventSource*, int);
 
+    enum class PowerAction : uintptr_t { Sleep = 0, Wake = 1, Stop = 2 };
+    static constexpr IOReturn kPowerAckTimeoutUs = 35000000;
+    void teardownRuntimeResources();
     bool setupPowerManagement(IOService* provider);
     void handlePowerChange(bool powered);
     static IOReturn lifecycleAction(OSObject* owner, void* operation, void*, void*, void*);
@@ -333,11 +336,8 @@ class CirrusAudioFixup : public IOService {
                          cirrus::diagnostics::TraceSource source = cirrus::diagnostics::TRACE_OTHER);
 
     bool synchronizeHdaStream();
-    bool synchronizeHdaCodec() { return synchronizeHdaStream(); }
     bool performPlatformHardwareReset();
     static bool supportedHdaFormat(uint16_t format);
-
-    void startBringUp() { bringUpAmplifiers(); }
 
     IOService* audioController();
     IOService* getAudioController();

@@ -425,7 +425,6 @@ void CirrusAudioFixup::publishDriverVerdict() {
     default:
         break;
     }
-    publishAttachmentStatus();
     bool topologyComplete = mPlatformProfile && mAmplifierCount == expectedAmplifierCount();
     for (size_t i = 0; i < mAmplifierCount; ++i) {
         topologyComplete &= mAmplifiers[i].present;

@@ -6,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Fixtures"))
 from production_source_fixture import service_source
 from production_source_fixture import method
-import re, subprocess, tempfile
+import subprocess, tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = service_source()

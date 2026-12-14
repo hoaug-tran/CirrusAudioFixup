@@ -111,6 +111,13 @@ void CirrusAudioFixup::amplifierInterruptReceived(OSObject* owner, IOInterruptEv
         self->setProperty("Cirrus_Amp_IRQ_Mode", "POLLING_UNEXPLAINED_IRQ_DISABLED");
     }
     self->mAmplifierManager.refreshPlaybackState();
+    bool pending = false;
+    for (size_t i = 0; i < self->mAmplifierManager.count(); ++i) {
+        pending |= self->mAmplifierManager.playbackPending(i);
+    }
+    if (pending && self->mProbeTimer) {
+        self->mProbeTimer->setTimeoutMS(1);
+    }
     if (!healthy || self->publishRuntimeStatus()) {
         self->publishDriverVerdict();
     }

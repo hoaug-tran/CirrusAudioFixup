@@ -130,9 +130,11 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         if (!safe) {
             amp.playbackFaulted = true;
             recordDiagnosticFailure(amp, DIAG_IDLE_ROLLBACK, kRegPowerControl2, 0, pwr2);
-        } else if (!amp.playbackFaulted) {
+        } else {
             amp.cleanupAttempts = 0;
-            markDiagnosticSuccess(amp, STAGE_SAFE_IDLE);
+            if (!amp.playbackFaulted) {
+                markDiagnosticSuccess(amp, STAGE_SAFE_IDLE);
+            }
         }
         char property[80];
         snprintf(property, sizeof(property), "Cirrus_Playback_Verdict_%s", amp.name);
@@ -190,9 +192,11 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         if (!safe) {
             amp.playbackFaulted = true;
             recordDiagnosticFailure(amp, state.failure, state.failureRegister, 0, state.actual, mLastTransferReturn);
-        } else if (!amp.playbackFaulted) {
+        } else {
             amp.cleanupAttempts = 0;
-            markDiagnosticSuccess(amp, STAGE_SAFE_IDLE);
+            if (!amp.playbackFaulted) {
+                markDiagnosticSuccess(amp, STAGE_SAFE_IDLE);
+            }
         }
         char property[80];
         snprintf(property, sizeof(property), "Cirrus_Playback_Verdict_%s", amp.name);
@@ -229,13 +233,16 @@ namespace cirrus::devices::amplifiers::cs35l41 {
     IOReturn CS35L41Driver::commitCS35L41Playback(AmplifierState& amp) {
         using namespace cirrus::devices::amplifiers::cs35l41;
         amp.playbackStartCancelled = false;
+        if (!amp.initialized || amp.playbackFaulted) {
+            return kIOReturnNotPermitted;
+        }
+        if (amp.playbackTransition.phase != PlaybackPhase::Prepared) {
+            return kIOReturnNotReady;
+        }
         if (!synchronizeHdaStream() || !mHdaState.observed || amp.playbackTransition.streamTag != mHdaState.lastStreamTag ||
             amp.playbackTransition.streamFormat != mHdaState.lastFormat ||
             (mAudioEvents && !mAudioEvents->unchanged(amp.playbackTransition.generation))) {
             amp.playbackStartCancelled = true;
-            return kIOReturnNotReady;
-        }
-        if (amp.playbackTransition.phase != PlaybackPhase::Prepared) {
             return kIOReturnNotReady;
         }
         DriverRegisterIO io(this, amp, TRACE_PLAYBACK);
@@ -294,6 +301,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 amp.playbackFaulted = false;
                 amp.pllRecoveryPending = false;
                 amp.pllRecoveryAttempts = 0;
+                amp.pllRetryCooldown = 0;
+                amp.cleanupAttempts = 0;
             }
             return;
         }

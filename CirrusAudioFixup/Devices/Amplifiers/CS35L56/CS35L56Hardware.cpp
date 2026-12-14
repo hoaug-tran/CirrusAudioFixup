@@ -6,6 +6,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
         if (!writable() || mAmplifier.faulted || !mResource || mAmplifier.hardwareTouched) {
             return kIOReturnNotPermitted;
         }
+        mAmplifier.bringUpDisposition = core::BringUpDisposition::Continue;
         if (stopAt("probe")) {
             return kIOReturnSuccess;
         }
@@ -89,7 +90,9 @@ namespace cirrus::devices::amplifiers::cs35l56 {
     }
     IOReturn CS35L56Driver::safeShutdown() {
         mAmplifier.routePrepared = false;
+        mAmplifier.playbackStartCancelled = false;
         if (!mAmplifier.hardwareTouched) {
+            mAmplifier.bringUpDisposition = core::BringUpDisposition::Continue;
             return kIOReturnSuccess;
         }
         if (!writable()) {
@@ -103,10 +106,30 @@ namespace cirrus::devices::amplifiers::cs35l56 {
         if (result == kIOReturnSuccess) {
             mAmplifier.hardwareTouched = false;
             mAmplifier.booted = false;
-            // Reinitialization reads live firmware state after sleep; no stale replay.
-            mAmplifier.faulted = false;
             mAmplifier.bringUpDisposition = core::BringUpDisposition::Continue;
+            mResource = nullptr;
+            mRequiredFirmwareVersion = 0;
         }
         return result;
+    }
+    void CS35L56Driver::powerLost() {
+        mAmplifier.identified = false;
+        mAmplifier.revisionSupported = false;
+        mAmplifier.authorized = false;
+        mAmplifier.hardwareTouched = false;
+        mAmplifier.booted = false;
+        mAmplifier.firmwareMissing = false;
+        mAmplifier.firmwareValidated = false;
+        mAmplifier.calibrated = false;
+        mAmplifier.initialized = false;
+        mAmplifier.playbackActive = false;
+        mAmplifier.faulted = false;
+        mAmplifier.playbackStartCancelled = false;
+        mAmplifier.routePrepared = false;
+        mAmplifier.firmwareVersion = 0;
+        mAmplifier.routeGeneration = 0;
+        mAmplifier.bringUpDisposition = core::BringUpDisposition::Continue;
+        mResource = nullptr;
+        mRequiredFirmwareVersion = 0;
     }
 }

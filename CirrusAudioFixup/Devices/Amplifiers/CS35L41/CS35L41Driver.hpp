@@ -24,13 +24,14 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         IOReturn startPlayback() override;
         IOReturn stopPlayback() override;
         IOReturn safeShutdown() override;
+        void powerLost() override;
         void captureDiagnostics() override;
         IOReturn configureInterrupt(bool) override;
         IOReturn handleInterrupt() override;
         bool managesPlaybackTransitions() const override { return true; }
         IOReturn runtimeTick(const core::PlaybackContext&) override;
         bool playbackNeedsPreparation() const override;
-        bool playbackStartCancelled() const override { return mAmplifier.playbackStartCancelled; }
+        bool playbackStartCancelled() const override { return mAmplifier.playbackStartCancelled && !mAmplifier.playbackFaulted; }
         bool playbackPrepared() const override;
         bool playbackPending() const override { return mAmplifier.playbackTransition.pending() || mAmplifier.shutdownTransition.pending(); }
         bool playbackFaulted() const override;

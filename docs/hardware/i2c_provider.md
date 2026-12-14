@@ -13,14 +13,14 @@ The provider exposes the `VoodooI2CTransfer` platform function, which allows Cir
 
 [`VoodooI2CProvider.hpp`](../../CirrusAudioFixup/Transport/I2C/VoodooI2CProvider.hpp) defines a 24-byte, 8-byte-aligned structure on `x86_64` with zero padding:
 
-| Offset | Size    | Field         | Description                                          |
-| :----- | :------ | :------------ | :--------------------------------------------------- |
-| `0x00` | 8 bytes | `writeBuffer` | Pointer to constant write data buffer                |
-| `0x08` | 8 bytes | `readBuffer`  | Pointer to read output buffer                        |
-| `0x10` | 2 bytes | `writeLength` | Number of bytes to write                             |
-| `0x12` | 2 bytes | `readLength`  | Number of bytes to read                              |
-| `0x14` | 2 bytes | `address`     | Target 7-bit or 10-bit I2C device address            |
-| `0x16` | 2 bytes | `flags`       | Transfer flags (`0x0001` for 10-bit addressing)      |
+| Offset | Size    | Field         | Description                                     |
+| :----- | :------ | :------------ | :---------------------------------------------- |
+| `0x00` | 8 bytes | `writeBuffer` | Pointer to constant write data buffer           |
+| `0x08` | 8 bytes | `readBuffer`  | Pointer to read output buffer                   |
+| `0x10` | 2 bytes | `writeLength` | Number of bytes to write                        |
+| `0x12` | 2 bytes | `readLength`  | Number of bytes to read                         |
+| `0x14` | 2 bytes | `address`     | Target 7-bit or 10-bit I2C device address       |
+| `0x16` | 2 bytes | `flags`       | Transfer flags (`0x0001` for 10-bit addressing) |
 
 Buffers must remain valid until the synchronous call completes. Combined read/write operations submit the register address prefix and receive readback data in a single repeated-START transaction.
 

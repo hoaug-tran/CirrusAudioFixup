@@ -62,7 +62,7 @@ dates or replace upstream attribution with project ownership.
 | **Member Variables** | `m` + `PascalCase` | `mPowerAvailable`, `mProbeTimer` |
 | **Constants** | `k` + `PascalCase` | `kMaxAmplifiers`, `kRegPowerControl1` |
 | **Enum types / values** | `PascalCase` | `AmplifierModel::CS35L41`, `AmplifierStage::Ready` |
-| **Namespaces** | `lowercase` | `cirrus::devices::cs35l41` |
+| **Namespaces** | `lowercase` | `cirrus::devices::amplifiers::cs35l41` |
 | **Macros** | `UPPER_SNAKE_CASE` | `CIRRUS_LOG`, `CIRRUS_ERR` |
 
 ### Source layout and naming
@@ -86,7 +86,7 @@ struct is not required.
 | `Service/` | IOService lifecycle, attachment, power and runtime observation | `CirrusAudioFixup` |
 | `Devices/Amplifiers/<Model>/` | Silicon registers, framing, errata, lifecycle and resources | `CS35L41DriverFactory`, `CS35L41SPIRegisterIO` |
 | `Firmware/<Format>/` | Format-specific parser, mapping and upload | `WMFWParser`, `WMFWMemoryMapper`, `WMFWUploader` |
-| `Diagnostics/`, `Support/` | Transfer evidence and small kernel utilities | `DiagnosticTracer`, `Logging` |
+| `Diagnostics/`, `Support/` | Transfer evidence and small kernel utilities | `DiagnosticTypes`, `Logging` |
 
 Generic extension points must not acquire one AMP's model name or register
 layout. A protocol-specific firmware parser should retain its protocol name.
@@ -112,7 +112,7 @@ Keep published boot arguments, IORegistry properties and provider ABI stable unl
 
 ## Validation
 
-Run from the repository root. Host tests need Python 3, Bash and a C++17 compiler named `g++`. Validate both Debug and Release; their logging defaults differ, but hardware checks must remain the same.
+Run from the repository root. Host tests need Python 3, Bash and a C++17 compiler (`clang++` on macOS/Linux, or `g++` on Windows/Linux). Validate both Debug and Release; their logging defaults differ, but hardware checks must remain the same.
 
 ### 1. Run the maintained host suite
 

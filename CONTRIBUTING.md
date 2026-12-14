@@ -85,7 +85,7 @@ struct is not required.
 | `Runtime/` | Registered driver selection and owned amplifier coordination | `AmplifierDriverRegistry`, `AmplifierManager` |
 | `Service/` | IOService lifecycle, attachment, power and runtime observation | `CirrusAudioFixup` |
 | `Devices/Amplifiers/<Model>/` | Silicon registers, framing, errata, lifecycle and resources | `CS35L41DriverFactory`, `CS35L41SPIRegisterIO` |
-| `Firmware/<Format>/` | Format-specific parser, mapping and upload | `WMFWParser`, `WMFWMemoryMapper`, `WMFWUploader` |
+| `Firmware/` | Shared firmware catalog selection, calibration parsing and format-specific uploaders (`WMFW/`) | `FirmwareCatalog`, `EFICalibration`, `WMFWParser`, `WMFWMemoryMapper`, `WMFWUploader` |
 | `Diagnostics/`, `Support/` | Transfer evidence and small kernel utilities | `DiagnosticTypes`, `Logging` |
 
 Generic extension points must not acquire one AMP's model name or register
@@ -170,6 +170,7 @@ Include first microphone activation after idle/wake in transition tests. Use the
 | --- | --- |
 | `CirrusAudioFixup/Core` | Shared register, endpoint and lifecycle contracts |
 | `CirrusAudioFixup/Devices/Amplifiers` | Per-family amplifier drivers and resources |
+| `CirrusAudioFixup/Firmware` | Shared catalog selection, EFI calibration and WMFW parsing/upload |
 | `CirrusAudioFixup/Service` | IOService lifecycle, attachment, power and diagnostic publication |
 | `CirrusAudioFixup/Runtime` | Registered amplifier drivers and group coordination |
 | `CirrusAudioFixup/Platform` | ACPI resources, board discovery and HDA integration |

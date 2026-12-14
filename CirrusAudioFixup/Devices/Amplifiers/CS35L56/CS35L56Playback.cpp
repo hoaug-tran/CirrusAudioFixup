@@ -53,9 +53,14 @@ namespace cirrus::devices::amplifiers::cs35l56 {
     }
     IOReturn CS35L56Driver::startPlayback() {
         using namespace registers;
-        if (!writable() || !mAmplifier.initialized || !mAmplifier.calibrated || mAmplifier.faulted || !mAmplifier.routePrepared ||
-            !mHost.routeUnchanged(mAmplifier.routeGeneration)) {
+        mAmplifier.playbackStartCancelled = false;
+        if (!writable() || !mAmplifier.initialized || !mAmplifier.calibrated || mAmplifier.faulted || !mAmplifier.routePrepared) {
             return kIOReturnNotPermitted;
+        }
+        if (!mHost.routeUnchanged(mAmplifier.routeGeneration)) {
+            mAmplifier.routePrepared = false;
+            mAmplifier.playbackStartCancelled = true;
+            return kIOReturnNotReady;
         }
         if (mAmplifier.playbackActive) {
             return kIOReturnSuccess;
@@ -79,6 +84,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
             return protection;
         }
         if (!mHost.routeUnchanged(mAmplifier.routeGeneration)) {
+            mAmplifier.playbackStartCancelled = true;
             return kIOReturnNotReady;
         }
         if (!DSPControl::sendMailbox(mContext.io, kCommandAudioPlay, delayUs)) {
@@ -102,14 +108,13 @@ namespace cirrus::devices::amplifiers::cs35l56 {
             return fail(kIOReturnTimeout, diagnostics::DIAG_DSP_BOOT, kRegTransducerState);
         }
         if (!mHost.routeUnchanged(mAmplifier.routeGeneration)) {
-            stopPlayback();
+            mAmplifier.playbackStartCancelled = true;
             return kIOReturnNotReady;
         }
         const uint32_t channel = (mContext.bindingIndex < mContext.board.count)
                                      ? mContext.board.amplifiers[mContext.bindingIndex].channelIndex
                                      : mContext.endpoint.spiChipSelect;
         if (channel > 31) {
-            stopPlayback();
             return fail(kIOReturnUnsupported, diagnostics::DIAG_PLAYBACK_INVARIANT);
         }
         const uint32_t aspMask = kAspReceiveMask | (1U << channel);
@@ -117,14 +122,22 @@ namespace cirrus::devices::amplifiers::cs35l56 {
         if (!mContext.io.write(kRegAspEnables, aspMask) || !mContext.io.read(kRegAspEnables, &enables)) {
             return transferFailure(diagnostics::DIAG_PLAYBACK_INVARIANT);
         }
-        if (enables != aspMask || !mHost.routeUnchanged(mAmplifier.routeGeneration)) {
+        if (enables != aspMask) {
             return fail(kIOReturnNotReady, diagnostics::DIAG_PLAYBACK_INVARIANT);
+        }
+        if (!mHost.routeUnchanged(mAmplifier.routeGeneration)) {
+            mAmplifier.playbackStartCancelled = true;
+            return kIOReturnNotReady;
         }
         if (!mContext.io.write(kRegUserMute, 0) || !mContext.io.read(kRegUserMute, &mute)) {
             return transferFailure(diagnostics::DIAG_PLAYBACK_INVARIANT);
         }
-        if (enables != aspMask || mute || !mHost.routeUnchanged(mAmplifier.routeGeneration)) {
+        if (enables != aspMask || mute) {
             return fail(kIOReturnNotReady, diagnostics::DIAG_PLAYBACK_INVARIANT);
+        }
+        if (!mHost.routeUnchanged(mAmplifier.routeGeneration)) {
+            mAmplifier.playbackStartCancelled = true;
+            return kIOReturnNotReady;
         }
         mAmplifier.playbackActive = true;
         cleanup.committed = true;

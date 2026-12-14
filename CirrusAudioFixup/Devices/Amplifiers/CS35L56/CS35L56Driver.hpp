@@ -27,6 +27,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
         IOReturn runtimeTick(const core::PlaybackContext&) override;
         bool validatePlayback(const core::PlaybackContext&) override;
         bool managesPlaybackTransitions() const override { return true; }
+        bool playbackStartCancelled() const override { return mAmplifier.playbackStartCancelled; }
         bool playbackPrepared() const override { return mAmplifier.routePrepared && !mAmplifier.faulted; }
         bool playbackFaulted() const override { return mAmplifier.faulted; }
         core::ObservedPlayback observedPlayback() const override {

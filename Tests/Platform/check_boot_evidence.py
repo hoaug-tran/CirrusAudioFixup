@@ -93,6 +93,7 @@ lifecycle = "\n".join(
         "lifecycleAction",
         "setPowerState",
         "handlePowerChange",
+        "teardownRuntimeResources",
         "stop",
         "free",
     ]
@@ -124,6 +125,8 @@ struct AmpInterrupt {
 struct IOTimerEventSource {unsigned arms=0, cancels=0;void setTimeoutMS(unsigned){++arms;}void cancelTimeout(){++cancels;}};
 struct CirrusAudioFixup:IOService {
  using super=IOService;
+ enum class PowerAction : uintptr_t { Sleep = 0, Wake = 1, Stop = 2 };
+ static constexpr IOReturn kPowerAckTimeoutUs = 35000000;
  bool mPMInitialized=false;
  struct Loop{template<class T>void removeEventSource(T*){}}loop;Loop* mWorkLoop=&loop;
  unsigned unsafeTeardowns=0;
@@ -132,6 +135,7 @@ struct CirrusAudioFixup:IOService {
  void teardownAmplifierInterrupt(){if(!mStopping)++unsafeTeardowns;}
  void teardownAudioEvents(){if(!mStopping)++unsafeTeardowns;}
  void PMstop(){}
+ void teardownRuntimeResources();
  void stop(IOService*);
  void free();
  void clearHdaCache(){++hdaClears;}

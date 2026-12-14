@@ -86,7 +86,10 @@ translation unit, including existing symbols when possible. Sorted name tables
 support binary search. Generated bundles reuse `FirmwareResource` and its
 independent left/right BINCFG fields inside the existing `FirmwareData.cpp`
 translation units. `FirmwareFile` describes one named byte view; `FirmwareCatalogEntry` describes
-a system/speaker resource entry. `FirmwareResolver.hpp` applies selection policy.
+a system/speaker resource entry. Shared selection, lookup and resolution
+templates live in `CirrusAudioFixup/Firmware/FirmwareCatalog.hpp`, while each
+family's `FirmwareSelection.hpp` and `FirmwareResolver.hpp` supply silicon-specific
+types, tables and revision policy.
 `runtimeEligible` means eligible under the driver contract, not hardware-verified.
 Both Xcode configurations retain `DEAD_CODE_STRIPPING = NO`, preserving the
 complete file database even when a file is outside an active runtime bundle.
@@ -165,7 +168,9 @@ malformed containers, deterministic generation and retained production hashes.
 They compare compiled payloads against the manifest, check shared alias storage,
 and execute the production firmware, algorithm-table and coefficient mappers.
 Driver/lifecycle fixtures cover production precedence, revision/version/speaker
-rejection and the separation between catalog availability and board authorization.
+rejection, the separation between catalog availability and board authorization,
+and full stereo DSP end-to-end replay across all 15 supported laptops
+(`Tests/Platform/check_all_machines_e2e.py`).
 
 Host tests require Python 3, Bash and a C++17 compiler. Windows runs ordinary
 fixtures without ASan/UBSan; supported macOS/Linux fixtures also run sanitizers.

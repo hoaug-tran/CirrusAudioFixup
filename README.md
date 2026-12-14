@@ -477,7 +477,7 @@ Both builds retain diagnostic symbols and matching dSYMs. Essential identity, fi
 python3 Tests/run.py
 ```
 
-Fixtures cover register access, firmware parsing, OTP/errata, controller ownership, ACPI discovery, calibration, playback transitions, PM and failure rollback. Some tests deliberately inject errors; judge the result by assertions and exit status. C++ compilers and shell tools are required. Sanitizer variants run where supported; Windows explicitly skips unavailable ASan/UBSan runtimes.
+Fixtures cover register access, firmware parsing, OTP/errata, controller ownership, ACPI discovery, calibration, playback transitions, PM, failure rollback and full stereo DSP end-to-end replay across all 15 supported laptops. Some tests deliberately inject errors; judge the result by assertions and exit status. C++ compilers and shell tools are required. Sanitizer variants run where supported; Windows explicitly skips unavailable ASan/UBSan runtimes.
 
 Host tests establish tested source behavior. Load compatibility, physical stereo output and sleep/wake must also be checked with the resulting macOS bundle.
 
@@ -508,4 +508,4 @@ Thanks to **Cirrus Logic**, the **Linux ALSA/ASoC contributors**, **Acidanthera*
 
 ## License
 
-Free for non-commercial use. See [LICENSE](LICENSE).
+Free for non-commercial use. See [LICENSE](LICENSE). Embedded Cirrus Logic firmware payloads are redistributed unmodified for Cirrus devices under [LICENSE.cirrus](LICENSE.cirrus) and [docs/firmware/WHENCE.cirrus](docs/firmware/WHENCE.cirrus), which are packaged inside `CirrusAudioFixup.kext/Contents/Resources/`.

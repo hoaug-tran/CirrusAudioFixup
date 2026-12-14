@@ -5,13 +5,24 @@
 ### CS35L41
 
 - Added Lenovo Legion 7 16IAX7 (2022) support (`CSC3551`, subsystem `17AA:386F`) over Intel I2C2 (`8086:7ACE`) with switched external boost topology, shared active-low reset on `INTC1056` GPIO pin 39, and embedded Rev B2 speaker protection tuning ([#28](https://github.com/hoaug-tran/CirrusAudioFixup/issues/28)).
+- Fixed swapped-channel calibration and diagnostic attribution on boards whose logical Left/Right channels differ from physical bus order or I2C address (such as `17AA:38F9` and `103C:89C6`) by keying on logical channel identity instead of address `0x41` or endpoint name strings.
+- Fixed `Playback::advance` `Prepared` deadline checks to use the monotonic clock callback consistently, eliminated strict-aliasing UB on `OSData` reads, and reduced `inspectDevice` kernel stack usage below 1 KB.
+
+### CS35L56
+
+- Fixed mid-`startPlayback()` route cancellation so cancelling cleanly keeps the amplifier `Ready` without latching `Faulted` or invoking duplicate `stopPlayback()`, cleared `mResource` on shutdown, tightened mailbox/boot poll timeout bounds (`elapsed >= timeoutUs`), and streamed live DSP algorithm table reads in 240-byte stack batches instead of a 1,552-byte stack buffer.
 
 ### Platform & Infrastructure
 
+- Added the pinned `linux-firmware` (`7d1d3d659ed51dc821c846aefa2fff66e988dca2`) CS35L41 (1,025 resolved names / 313 unique blobs) and CS35L56 (429 resolved names / 261 unique blobs) embedded firmware catalog with reproducible generation (`Tools/Firmware/import_linux_firmware.py`), SHA-256 blob deduplication, and packaged `LICENSE.cirrus` / `docs/firmware/WHENCE.cirrus` notices; verified production tables retain precedence and catalog availability never authorizes unverified hardware ([docs/firmware/README.md](docs/firmware/README.md)).
 - Added opt-in support (`-cirrushda`) for standalone macOS 26+ HDA audio drivers (`NMXAudio`, `VoodooHDA` 3.7.0x LE/BL, `WTLAudio`, `VoodooHDA-SOF`, `HDAUniversal`, and generic `IOAudioFamily`-based HDA kexts), while keeping native `AppleHDA` + `AppleALC` and `SimpleHDA` default behavior unchanged.
 - Added host HDA driver detection, fail-closed speaker-route policy (registry-sync observation for embedded/aliased `IOAudioFamily`, dedicated-engine matching for `NMXAudio`, `'espk'` speaker selector mapping for `VoodooHDA`, and ambiguity rejection), and `Cirrus_Audio_Driver` / `Cirrus_Audio_Event_Mode` / `Cirrus_Playback_Route_Policy` IORegistry diagnostics.
 - Fixed SPI sleep/wake handling by deferring amplifier suspend cleanup when the native SPI controller is already powered down, re-asserting authorized platform GPIO hardware reset on SPI wake, and clearing stale playback faults on clean reinitialization ([#25](https://github.com/hoaug-tran/CirrusAudioFixup/issues/25)).
 - Updated the `VoodooI2C` transport (`VoodooI2CProvider`, `VoodooI2CController`) from `VoodooI2CTransferToAddress` (40-byte `VoodooI2CAddressedTransfer`) to the 24-byte `VoodooI2CTransfer` (`VoodooI2CTransferRequest`) interface, adding 10-bit addressing flag support, `const` TX buffers without the per-transfer 252-byte stack copy, cached `OSSymbol` lookup, and non-blocking `callPlatformFunction(..., false, ...)` dispatch so `VoodooI2C.kext` builds without `VoodooI2CTransfer` fail closed with `I2C_ADDRESSED_FUNCTION_UNSUPPORTED` instead of stalling IOKit matching ([VoodooI2C/VoodooI2C#601](https://github.com/VoodooI2C/VoodooI2C/pull/601)).
+- Fixed `AmplifierGroup::startPlayback()` to roll back and mute already-started peers on clean route-change cancellation, and scoped `WMFWUploader` partial-write rollback strictly to already-written memory regions.
+- Hardened kernel runtime safety: cleared AMD GPIO W1C status bits with `OSSynchronizeIO()` during platform hardware reset, enforced 4-byte MMIO alignment and locking on HDA/Intel/AMD SPI windows, added ACPI property/metadata guards, switched `audioController()` PCI vendor reads to byte-wise little-endian extraction, and published masked `deviceId` values alongside `Cirrus_I2C_*_RawDeviceID`.
+- Hardened Windows/Linux/macOS evidence collectors and rejected XML DTD/entity declarations in `Tools/Audit/audit_windows_payloads.py`.
+- Restricted CI workflow default permissions to `contents: read`, added pinned-dependency verification, enforced tag-only `main`-ancestry release publishing, and added full 15-machine stereo DSP end-to-end replay coverage (`Tests/Platform/check_all_machines_e2e.py`).
 
 ### Acknowledgments
 

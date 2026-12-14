@@ -689,12 +689,6 @@
 			path = AttachmentState.hpp;
 			sourceTree = "<group>";
 		};
-		F020B0C511BE7C8145385429 = {
-			isa = PBXFileReference;
-			lastKnownFileType = sourcecode.cpp.h;
-			path = DiagnosticTracer.hpp;
-			sourceTree = "<group>";
-		};
 		E0605EA1EB37F708C4FAA377 = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.cpp.h;
@@ -718,7 +712,6 @@
 			children = (
 				67B8A9CD12704F0DA86390BA,
 				6A9F6AC950CEE5FC9E124C03,
-				F020B0C511BE7C8145385429,
 				E0605EA1EB37F708C4FAA377,
 				AA98911D63E8F93259AEBE62,
 				1EC86071840BB16D5072B690,

@@ -1,10 +1,12 @@
 """Verify the proactive CS35L41/CS35L56 hardware candidate catalog, onboarding tool, and read-only diagnostics."""
 
+import importlib.util
 import json
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Fixtures"))
 from acpi_kernel_fixture import install
@@ -125,6 +127,21 @@ def verify_onboarding_tool():
             )
             assert res.returncode != 0, f"Expected --stage {rejected} to fail"
             assert "REFUSED:" in res.stderr
+
+
+def verify_board_properties_writer():
+    spec = importlib.util.spec_from_file_location(
+        "sync_hardware_catalog", ROOT / "Tools/Hardware/sync_hardware_catalog.py"
+    )
+    generator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(generator)
+    with tempfile.TemporaryDirectory() as td:
+        target = Path(td) / "BoardProperties.hpp"
+        with patch.object(generator, "BOARD_PROPS_HPP", target):
+            generator.write_board_properties_hpp({})
+        data = target.read_bytes()
+        assert data.endswith(b"\n") and b"\r" not in data
+        assert "inline constexpr BoardProperties kBoardProperties[]" in data.decode("utf-8")
 
 
 def verify_cpp_runtime_and_isolation():
@@ -325,6 +342,7 @@ int main(){
 if __name__ == "__main__":
     verify_catalog_sync_and_json()
     verify_onboarding_tool()
+    verify_board_properties_writer()
     verify_cpp_runtime_and_isolation()
     print(
         "PASS proactive hardware catalog integrity, 3-level classification, onboarding tool and read-only authorization isolation"

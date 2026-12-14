@@ -75,7 +75,7 @@ FIXTURE_SHIM = r"""
         bool stopPlayback(AmplifierState& a){return owner.stopPlayback(a);}
         void discoverFirmware(AmplifierState& a){owner.discoverFirmware(a);}
         void logASPSnapshot(AmplifierState& a){owner.logASPSnapshot(a);}
-        void initializeFirmware(AmplifierState& a,const char* p){owner.initializeFirmware(a,p);}
+        void initializeFirmware(AmplifierState& a){owner.initializeFirmware(a);}
 """
 DRIVER = driver_source()
 for flow in (

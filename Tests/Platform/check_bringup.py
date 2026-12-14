@@ -4,7 +4,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Fixtures"))
 from production_source_fixture import method
 from production_source_fixture import source as production_source, chip_state
-import re
 import subprocess
 import tempfile
 from service_runtime_fixture import PRODUCTION_DRIVER, FIELDS, BIND, IOLIB
@@ -169,7 +168,7 @@ public:
         a.wmfwData=a.binData=fail(a,"missing-firmware") ? nullptr : &blob;
         a.wmfwSize=a.binSize=1;
     }
-    void initializeFirmware(CS35L41Amp& a,const char*) {
+    void initializeFirmware(CS35L41Amp& a) {
         ++uploads;
         a.firmwareValidated=a.dspAlive=!fail(a,"upload");
         a.monitorCount=a.dspAlive?1:0;

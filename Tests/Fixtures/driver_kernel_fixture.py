@@ -21,6 +21,8 @@ using UInt8=uint8_t;using UInt16=uint16_t;using UInt32=uint32_t;using UInt64=uin
 using std::min;
 constexpr int kIOReturnError=-1,kIOReturnNotReady=-2,kIOReturnBadArgument=-3,kIOReturnNotPermitted=-4,kIOReturnNotFound=-5,kIOReturnNoMemory=-6,kIOReturnUnsupported=-7,kIOReturnTimeout=-8;
 template<class... Args> inline void kernelFixtureLog(const char*, Args...) {}
+#undef CIRRUS_LOG
+#undef CIRRUS_ERR
 #define CIRRUS_LOG(...) kernelFixtureLog(__VA_ARGS__)
 #define CIRRUS_ERR(...) kernelFixtureLog(__VA_ARGS__)
 inline unsigned fixtureAllocationFailAt=0,fixtureAllocations=0,fixtureLiveAllocations=0;

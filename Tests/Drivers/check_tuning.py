@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Fixtures"))
-from production_source_fixture import source as production_source, chip_state
+from production_source_fixture import source as production_source
 import importlib.util
 import struct
 import subprocess

@@ -4,7 +4,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Fixtures"))
 from production_source_fixture import method
 from production_source_fixture import source as production_source, chip_state
-import re
 import subprocess
 import tempfile
 from service_runtime_fixture import PRODUCTION_DRIVER, FIELDS, BIND, IOLIB
@@ -520,7 +519,7 @@ public:
     IOReturn verifyCS35L41Ready(CS35L41Amp& a){a.initialized=true;return 0;}
     IOReturn shutdownCS35L41(CS35L41Amp& a){bool stopped=stopPlayback(a);bool halted=stopDSP(a);a.initialized=false;a.firmwareValidated=false;return stopped&&halted?0:kIOReturnNotReady;}
     void bringUpAmplifiers(){if(mNeedsReinitialization)++restores;if(bindAmplifierDrivers())mAmplifierManager.bringUp();}
-    void initializeFirmware(CS35L41Amp&,const char*) {}
+    void initializeFirmware(CS35L41Amp&) {}
     static const char* failureName(DiagnosticFailure) { return "failure"; }
     static const char* stageName(DriverStage) { return "stage"; }
     // Existing lifecycle tests drive the production callback until a pending

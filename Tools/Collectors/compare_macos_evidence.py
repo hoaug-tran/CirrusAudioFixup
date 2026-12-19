@@ -10,6 +10,7 @@ from pathlib import Path, PurePosixPath
 import plistlib
 import re
 import zipfile
+import zlib
 
 LIMIT = 64 * 1024 * 1024
 FILES = {
@@ -64,12 +65,12 @@ def read_zip(path):
                 raise ValueError("Ambiguous duplicate collector file: " + name.name)
             if info.flag_bits & 1 or info.file_size > LIMIT:
                 raise ValueError("Encrypted or oversized evidence member")
-            total += info.file_size
-            if total > 2 * LIMIT:
-                raise ValueError("Evidence exceeds read budget")
             with archive.open(info) as stream:
                 payload = stream.read(LIMIT + 1)
             if len(payload) > LIMIT:
+                raise ValueError("Evidence exceeds read budget")
+            total += len(payload)
+            if total > 2 * LIMIT:
                 raise ValueError("Evidence exceeds read budget")
             data[name.name] = payload
     return data
@@ -206,8 +207,18 @@ def parse_archive(path):
         if loaded == [supplied_uuid]
         else "mismatch"
     )
-    manifest_uuid = str(manifest.get("binary_uuid", "")).upper() or None
-    manifest_sha = manifest.get("binary_sha256")
+    raw_manifest_uuid = manifest.get("binary_uuid")
+    manifest_uuid = (
+        raw_manifest_uuid.strip().upper()
+        if isinstance(raw_manifest_uuid, str) and raw_manifest_uuid.strip()
+        else None
+    )
+    raw_manifest_sha = manifest.get("binary_sha256")
+    manifest_sha = (
+        raw_manifest_sha.strip().lower()
+        if isinstance(raw_manifest_sha, str) and raw_manifest_sha.strip()
+        else None
+    )
     manifest_state = (
         "unknown"
         if not manifest_uuid or not manifest_sha or not supplied_sha
@@ -223,9 +234,15 @@ def parse_archive(path):
         if loaded == [manifest_uuid]
         else "mismatch"
     )
+    raw_boot_args = text("boot-args.txt")
+    boot_args = (
+        raw_boot_args.split("boot-args\t", 1)[1].strip() or None
+        if "boot-args\t" in raw_boot_args
+        else None
+    )
     return dict(
         archive=str(path),
-        boot_args=text("boot-args.txt").split("boot-args\t")[-1].strip() or None,
+        boot_args=boot_args,
         collected_at=text("collected-at.txt").strip() or None,
         provenance=dict(
             bundle_commit=commit,
@@ -258,7 +275,15 @@ def main():
     for path in args.archives:
         try:
             results.append(parse_archive(path))
-        except (OSError, ValueError, zipfile.BadZipFile, RuntimeError) as error:
+        except (
+            OSError,
+            ValueError,
+            zipfile.BadZipFile,
+            RuntimeError,
+            zlib.error,
+            EOFError,
+            NotImplementedError,
+        ) as error:
             results.append(dict(archive=str(path), error=str(error)))
     for previous, current in zip(results, results[1:]):
         if "error" not in previous and "error" not in current:

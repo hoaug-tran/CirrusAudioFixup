@@ -30,9 +30,13 @@ case "$evidence_home" in
     *) printf '%s\n' 'Could not resolve the desktop user home directory.' >&2; exit 1 ;;
 esac
 evidence_desktop="$evidence_home/Desktop"
+if [ -L "$evidence_home" ] || [ -L "$evidence_desktop" ]; then
+    printf '%s\n' 'Refusing symlinked home or Desktop directory.' >&2
+    exit 1
+fi
 if [ ! -d "$evidence_desktop" ]; then
     /bin/mkdir -p "$evidence_desktop" || exit 1
-    /usr/sbin/chown "$evidence_uid:$evidence_gid" "$evidence_desktop" || exit 1
+    /usr/sbin/chown -h "$evidence_uid:$evidence_gid" "$evidence_desktop" || exit 1
     /bin/chmod u+rwx "$evidence_desktop" || exit 1
 fi
 umask 077
@@ -44,16 +48,21 @@ collection_finished=0
 finish_evidence() {
     local result=$?
     trap - EXIT
+    if [ -L "$output" ]; then
+        printf 'Refusing symlinked evidence directory: %s\n' "$output" >&2
+        exit 1
+    fi
     if [ "$collection_finished" -ne 1 ]; then
         printf 'INTERRUPTED exit=%s\n' "$result" >>"$output/status.txt"
     fi
-    if ! /usr/sbin/chown -R "$evidence_uid:$evidence_gid" "$output" ||
+    if ! /usr/sbin/chown -hR "$evidence_uid:$evidence_gid" "$output" ||
        ! /bin/chmod -R u+rwX "$output"; then
         printf 'Could not grant user access to evidence: %s\n' "$output" >&2
         result=1
     fi
-    if /usr/bin/sudo -u "$evidence_user" /usr/bin/ditto -c -k --keepParent "$output" "$archive"; then
-        if /usr/sbin/chown "$evidence_uid:$evidence_gid" "$archive" &&
+    if [ ! -L "$archive" ] && /usr/bin/sudo -u "$evidence_user" /usr/bin/ditto -c -k --keepParent "$output" "$archive"; then
+        if [ ! -L "$archive" ] &&
+           /usr/sbin/chown -h "$evidence_uid:$evidence_gid" "$archive" &&
            /bin/chmod 600 "$archive" &&
            /usr/bin/sudo -u "$evidence_user" /usr/bin/unzip -tq "$archive"; then
             printf '\nSend: %s\n' "$archive"
@@ -172,19 +181,19 @@ extract_failed_evidence() {
 
 verify_build_provenance() {
     local manifest="$1" binary="$2" expected_hash actual_hash expected_uuid
-    expected_hash=$(/usr/bin/plutil -extract binary_sha256 raw -o - "$manifest" 2>/dev/null) || expected_hash=''
+    expected_hash=$(/usr/bin/plutil -extract binary_sha256 raw -o - "$manifest" 2>/dev/null | /usr/bin/tr '[:upper:]' '[:lower:]') || expected_hash=''
     actual_hash=$(/usr/bin/shasum -a 256 "$binary" | /usr/bin/awk '{print $1}') || return 1
-    if [ -z "$expected_hash" ] || [ "$expected_hash" != "$actual_hash" ]; then
+    if [[ ! "$expected_hash" =~ ^[0-9a-f]{64}$ ]] || [ "$expected_hash" != "$actual_hash" ]; then
         printf '%s\n' 'MISMATCH_OR_INVALID: supplied binary does not match manifest binary_sha256; source mapping is untrusted.'
         return 1
     fi
     expected_uuid=$(/usr/bin/plutil -extract binary_uuid raw -o - "$manifest" 2>/dev/null) || expected_uuid=''
-    if [ -z "$expected_uuid" ]; then
-        printf '%s\n' 'INVALID: manifest binary_uuid missing; loaded identity unknown.'
+    if [[ ! "$expected_uuid" =~ ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ ]]; then
+        printf '%s\n' 'INVALID: manifest binary_uuid missing or invalid; loaded identity unknown.'
         return 1
     fi
     printf '%s\n' 'MATCH: supplied binary hash matches manifest.'
-    if /usr/bin/grep -hF 'com.hoaugtr.CirrusAudioFixup ' "$output/loaded-kexts.txt" "$output/loaded-kexts-legacy.txt" 2>/dev/null | /usr/bin/grep -Fi "$expected_uuid" >/dev/null; then
+    if /usr/bin/grep -hF 'com.hoaugtr.CirrusAudioFixup ' "$output/loaded-kexts.txt" "$output/loaded-kexts-legacy.txt" 2>/dev/null | /usr/bin/grep -Fi -- "$expected_uuid" >/dev/null; then
         printf '%s\n' 'LOADED_UUID_MATCH: loaded extension UUID matches manifest. Source mapping is a build record, not a reproducible-build proof.'
     else
         printf '%s\n' 'LOADED_UUID_UNCONFIRMED: no matching loaded extension UUID in captured lists; inspect raw load state.'
@@ -284,7 +293,7 @@ if [ "$#" -gt 0 ]; then
         capture bundle-id /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$kext/Contents/Info.plist"
         capture bundle-version /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$kext/Contents/Info.plist"
         manifest="$kext/Contents/Resources/CirrusBuildManifest.plist"
-        if [ -f "$manifest" ]; then
+        if [ -f "$manifest" ] && [ ! -L "$manifest" ]; then
             /bin/cp -P "$manifest" "$output/build-manifest.plist" || capture_failed=1
             capture build-manifest /usr/bin/plutil -p "$manifest"
             capture build-manifest-sha256 /usr/bin/shasum -a 256 "$manifest"
@@ -292,12 +301,12 @@ if [ "$#" -gt 0 ]; then
             printf '%s\n' 'NOT_PROVIDED: supplied bundle has no CirrusBuildManifest.plist; exact source digest/dirty state unknown.' >"$output/build-manifest.txt"
             printf 'build-manifest NOT_PROVIDED\n' >>"$output/status.txt"
         fi
-        capture_optional bundle-signature /usr/bin/codesign -dv --verbose=4 "$kext"
+        capture_optional bundle-signature /usr/bin/codesign -dv --verbose=4 -- "$kext"
 
-        if [ -f "$binary" ]; then
+        if [ -f "$binary" ] && [ ! -L "$binary" ]; then
             capture binary-file /usr/bin/file "$binary"
             capture binary-sha256 /usr/bin/shasum -a 256 "$binary"
-            if [ -f "$manifest" ]; then
+            if [ -f "$manifest" ] && [ ! -L "$manifest" ]; then
                 if verify_build_provenance "$manifest" "$binary" >"$output/build-provenance-verdict.txt"; then
                     printf 'build-provenance exit=0\n' >>"$output/status.txt"
                 else

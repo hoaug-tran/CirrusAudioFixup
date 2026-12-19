@@ -66,6 +66,26 @@ with tempfile.TemporaryDirectory() as temporary:
         pass
     else:
         raise AssertionError("Invalid base64 accepted")
+    for encoding in ("utf-8", "utf-16le", "utf-16be"):
+        profile.write_bytes(
+            (
+                '<?xml version="1.0"?>'
+                '<!DOCTYPE a [<!ENTITY x "boom">]>'
+                '<nhSettings><Settings><kSet_MasterOutputGainDB Value="&x;"/></Settings></nhSettings>'
+            ).encode(encoding)
+        )
+        try:
+            module.audit_nahimic(profile)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"XML DTD/entity declaration accepted for {encoding}")
+    profile.write_bytes(
+        '<?xml version="1.0" encoding="utf-16"?><nhSettings><Settings><kSet_MasterOutputGainDB Value="0"/></Settings></nhSettings>'.encode(
+            "utf-16"
+        )
+    )
+    assert module.audit_nahimic(profile)["fields"]["MasterOutputGainDB"]["value"] == "0"
     result = module.audit(header, [packages], [driver])
     assert result["embedded_payloads"][0]["exact_matches"] == [str(payload)]
     assert result["embedded_payloads"][0]["size"] == 5
@@ -102,6 +122,12 @@ with tempfile.TemporaryDirectory() as temporary:
         pass
     else:
         raise AssertionError("Unsupported byte expression accepted")
+    try:
+        module.audit(header, [], [root / "nonexistent.sys"])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Non-regular/missing driver binary accepted")
 
 print(
     "PASS Windows payload audit: hashes, UTF-16 INF, strings, failures and read-only behavior"

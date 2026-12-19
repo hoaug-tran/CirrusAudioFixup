@@ -162,7 +162,7 @@ jobs:
           if STATUS=$(gh api --include "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}"); then
             echo "Release ${TAG} already exists. Skipping."
             echo "skip=true" >> "$GITHUB_OUTPUT"
-          elif [[ "$STATUS" =~ ^HTTP/[0-9.]+[[:space:]]404[[:space:]] ]]; then
+          elif [[ "$STATUS" =~ ^HTTP/[0-9.]+[[:space:]]+404([[:space:]]|$) ]]; then
             echo "skip=false" >> "$GITHUB_OUTPUT"
           else
             echo "Cannot determine release status for ${TAG}" >&2
@@ -185,8 +185,9 @@ jobs:
 
       - name: Prepare versioned release assets
         if: steps.release_check.outputs.skip != 'true'
+        env:
+          VERSION: ${{ steps.changelog.outputs.version }}
         run: |
-          VERSION="${{ steps.changelog.outputs.version }}"
           cp dist/CirrusAudioFixup-RELEASE.zip "CirrusAudioFixup-${VERSION}-RELEASE.zip"
           cp dist/CirrusAudioFixup-DEBUG.zip "CirrusAudioFixup-${VERSION}-DEBUG.zip"
           echo "" >> dist/RELEASE_NOTES.md

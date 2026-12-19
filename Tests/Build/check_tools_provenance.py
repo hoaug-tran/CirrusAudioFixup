@@ -32,6 +32,13 @@ def module(name):
 
 build = module("build_provenance")
 compare = module("compare_macos_evidence")
+workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+build_script = (ROOT / "Tools/Build/build_macos.sh").read_text(encoding="utf-8")
+for name, revision in build.PINNED_DEPENDENCIES.items():
+    checkout = workflow.split(f"repository: acidanthera/{name}\n", 1)[1].split("\n      - name:", 1)[0]
+    assert f"ref: {revision}\n" in checkout and f"path: {name}\n" in checkout
+for source in (workflow, build_script):
+    assert source.index("build_provenance.py verify-dependencies") < source.index("python3 Tests/run.py")
 with tempfile.TemporaryDirectory(prefix="cirrus-provenance-") as directory:
     root = Path(directory)
 
@@ -97,7 +104,28 @@ with tempfile.TemporaryDirectory(prefix="cirrus-provenance-") as directory:
         stdout=subprocess.DEVNULL,
     )
     dep_clean = build.snapshot(root)
+    revision = git("-C", str(dependency), "rev-parse", "HEAD").decode().strip()
+    with patch.object(build, "PINNED_DEPENDENCIES", {"Lilu": revision}):
+        build.verify_dependencies(root)
+    (root / "MacKernelSDK").mkdir()
+    for pins in ({"MacKernelSDK": revision}, {"Lilu": "0" * 40}):
+        with patch.object(build, "PINNED_DEPENDENCIES", pins):
+            try:
+                build.verify_dependencies(root)
+            except (ValueError, subprocess.CalledProcessError):
+                pass
+            else:
+                raise AssertionError("Missing or unpinned dependency accepted")
+    (root / "MacKernelSDK").rmdir()
     (dependency / "header.h").write_text("dirty dependency")
+    with patch.object(build, "PINNED_DEPENDENCIES", {"Lilu": revision}):
+        try:
+            build.verify_dependencies(root)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Modified dependency accepted")
+    assert (dependency / "header.h").read_text() == "dirty dependency"
     dep_dirty = build.snapshot(root)
     assert dep_dirty["dependency_status"]["Lilu"]
     assert dep_clean["source_sha256"] != dep_dirty["source_sha256"]
@@ -249,6 +277,32 @@ with tempfile.TemporaryDirectory(prefix="cirrus-provenance-") as directory:
             raise AssertionError("Oversized evidence accepted")
         except ValueError:
             pass
+    # Missing boot-args tab must report None (not error text), and non-string manifest fields must not crash.
+    bad_boot = compare.parse_archive(
+        archive(
+            {
+                "boot-args.txt": "$ /usr/sbin/nvram boot-args\n\nnvram: Error getting variable - 'boot-args'\n",
+                "build-manifest.plist": plistlib.dumps(
+                    dict(binary_uuid=12345, binary_sha256=["not-a-str"])
+                ),
+            }
+        )
+    )
+    assert bad_boot["boot_args"] is None
+    assert bad_boot["provenance"]["manifest_vs_supplied"] == "unknown"
+    good_boot = compare.parse_archive(
+        archive({"boot-args.txt": "$ /usr/sbin/nvram boot-args\n\nboot-args\t-v -cirrusdbg\n"})
+    )
+    assert good_boot["boot_args"] == "-v -cirrusdbg"
+    # Total budget must enforce actual decompressed payload length across members.
+    with patch.object(compare, "LIMIT", 5):
+        try:
+            compare.parse_archive(
+                archive({"bundle.txt": "12345", "boot-args.txt": "12345", "collected-at.txt": "1"})
+            )
+            raise AssertionError("Combined payload over 2 * LIMIT accepted")
+        except ValueError:
+            pass
     path = archive(files)
     cli = subprocess.run(
         [
@@ -363,6 +417,20 @@ fixture_shasum(){ "$TEST_PYTHON" -c 'import sys,hashlib; print(hashlib.sha256(op
         [bash, "-c", command], cwd=root, env=env, capture_output=True, text=True
     )
     assert result.returncode == 1 and "MISMATCH_OR_INVALID" in result.stdout
+    # Malformed or flag-like binary_uuid must be rejected before reaching grep.
+    binary.write_bytes(b"binary")
+    manifest_path.write_bytes(
+        plistlib.dumps(
+            dict(
+                binary_uuid="-e",
+                binary_sha256=hashlib.sha256(binary.read_bytes()).hexdigest(),
+            )
+        )
+    )
+    result = subprocess.run(
+        [bash, "-c", command], cwd=root, env=env, capture_output=True, text=True
+    )
+    assert result.returncode == 1 and "INVALID:" in result.stdout
 
 print(
     "PASS build source/dirty/dependency snapshots, mutation/UUID rejection, offline ZIP provenance and failure separation"

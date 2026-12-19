@@ -59,9 +59,9 @@ namespace cirrus::transport {
             request.address = mTargetAddress;
             request.flags = mTenBit ? kVoodooI2CTransfer10Bit : 0;
 
-            mLastReturn =
-                mTransferSymbol ? mProvider->callPlatformFunction(mTransferSymbol, false, &request, nullptr, nullptr, nullptr)
-                                : mProvider->callPlatformFunction(kVoodooI2CTransferKey, false, &request, nullptr, nullptr, nullptr);
+            mLastReturn = mTransferSymbol
+                              ? mProvider->callPlatformFunction(mTransferSymbol, false, &request, nullptr, nullptr, nullptr)
+                              : mProvider->callPlatformFunction(kVoodooI2CTransferKey, false, &request, nullptr, nullptr, nullptr);
             return mLastReturn == kIOReturnSuccess;
         }
 

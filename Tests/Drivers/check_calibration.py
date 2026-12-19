@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Fixtures"))
-from production_source_fixture import source as production_source, chip_state, method
+from production_source_fixture import source as production_source, method
 import re
 import subprocess
 import tempfile
@@ -113,7 +113,10 @@ struct CS35L41Amp {
     cirrus::core::AudioChannel channel=cirrus::core::AudioChannel::Left;
 };
 using AmplifierState = CS35L41Amp;
-namespace cirrus::devices::amplifiers::cs35l41::registers { constexpr uint8_t kI2cAddressRight = 0x41; }
+namespace cirrus::devices::amplifiers::cs35l41::registers {
+constexpr uint8_t kI2cAddressRight = 0x41;
+constexpr uint32_t kRegDieStatus1 = 0x00017040, kRegDieStatus2 = 0x00017044;
+}
 unsigned freedImages=0;
 void IOFree(void*,size_t) { ++freedImages; }
 class CirrusAudioFixup {
@@ -201,10 +204,21 @@ int main() {
     auto data=efi(); IORegistryEntry::data=&data;
     for(unsigned side=0;side<2;++side) {
         CirrusAudioFixup d; amp.address=side?0x41:0x40;
+        amp.channel=side?cirrus::core::AudioChannel::Right:cirrus::core::AudioChannel::Left;
         check(d.applyCalibration(amp,&image),"valid EFI accepted");
         check(d.memory[0]==(side?25U:23U) && d.memory[4]==(side?5933U:5846U) &&
               d.memory[8]==1 && d.memory[12]==d.memory[4]+1,"EFI channel/ambient/checksum match Linux");
     }
+    {
+        CirrusAudioFixup swappedLeft, swappedRight;
+        amp.channel=cirrus::core::AudioChannel::Left; amp.address=0x41;
+        check(swappedLeft.applyCalibration(amp,&image) && swappedLeft.memory[4]==5846U,
+              "swapped I2C address preserves logical Left channel calibration");
+        amp.channel=cirrus::core::AudioChannel::Right; amp.address=0x40;
+        check(swappedRight.applyCalibration(amp,&image) && swappedRight.memory[4]==5933U,
+              "swapped I2C address preserves logical Right channel calibration");
+    }
+    amp.channel=cirrus::core::AudioChannel::Left;
     amp.address=0x40;
     auto targeted=data;
     auto* targets=(cs35l41_amp_efi_data*)targeted.bytes.data();
@@ -248,11 +262,13 @@ int main() {
     auto* single=(cs35l41_amp_efi_data*)singleton.bytes.data();
     single->count=1; single->data[0]=targets->data[1];
     IORegistryEntry::data=&singleton;
+    amp.channel=cirrus::core::AudioChannel::Right;
     amp.address=0x41;
     CirrusAudioFixup outsideIndex;
     outsideIndex.memory[0x17044]=0x99AABBCC; outsideIndex.memory[0x17040]=0xDDEEFF00;
     check(outsideIndex.applyCalibration(amp,&image) && outsideIndex.memory[4]==5933,
           "UID lookup works even when channel index exceeds entry count");
+    amp.channel=cirrus::core::AudioChannel::Left;
     amp.address=0x40;
     auto emptySlot=data;
     ((cs35l41_amp_efi_data*)emptySlot.bytes.data())->data[0].calTime[0]=0;
@@ -317,7 +333,7 @@ int main() {
     for(unsigned mode=0;mode<9;++mode) {
         args.clear(); IORegistryEntry::data=&data; WMFWParser::missing=false;
         CirrusAudioFixup d;
-        CS35L41Amp right; right.name="R"; right.address=0x41;
+        CS35L41Amp right; right.name="R"; right.address=0x41; right.channel=cirrus::core::AudioChannel::Right;
         check(d.applyCalibration(amp,&image) && d.applyCalibration(right,&image),"seed both channel properties");
         check(d.numbers.size()==8,"both channels publish four verified values");
         if(mode==0) IORegistryEntry::data=nullptr;
@@ -342,6 +358,22 @@ int main() {
         check(d.applyCalibration(amp,&image) && d.numbers.size()==8,"successful retry republishes current evidence");
     }
     check(borrowedReads==0,"EFI data retained throughout parsing");
+    // Negative ambient temperature on 24-bit Halo XM hardware must pass masked readback.
+    {
+        struct Halo24Fixup : CirrusAudioFixup {
+            bool writeRegister(AmplifierState& a,uint32_t r,uint32_t v,unsigned s) {
+                return CirrusAudioFixup::writeRegister(a,r,v&0x00FFFFFFU,s);
+            }
+        } halo24;
+        OSData cold=efi(2);
+        auto* coldHdr=(cs35l41_amp_efi_data*)cold.bytes.data();
+        coldHdr->data[0].calAmbient=-15;
+        IORegistryEntry::data=&cold;
+        amp.channel=cirrus::core::AudioChannel::Left; amp.address=0x40;
+        check(halo24.applyCalibration(amp,&image),"negative ambient passes 24-bit XM readback");
+        check(halo24.memory[0]==(uint32_t(-15)&0x00FFFFFFU),"negative ambient masked to 24-bit XM word");
+        IORegistryEntry::data=&data;
+    }
     check(outstandingRefs==0 && data.refs==1 && wrongType.refs==1,"property references balanced across all paths");
     printf("%s calibration: EFI bounds, UID priority/wildcards/mismatch, UID read faults, ownership, L/R values, 12 I/O faults, boot gate, repeated state transitions\n",failures?"FAIL":"PASS");
     return failures?1:0;
@@ -361,20 +393,22 @@ replay = (
     const auto* records=(const cs35l41_amp_efi_data*)captured.bytes.data();
     for(unsigned side=0;side<2;++side){
         CirrusAudioFixup d; amp.address=side?0x41:0x40;
+        amp.channel=side?cirrus::core::AudioChannel::Right:cirrus::core::AudioChannel::Left;
         d.memory[0x17040]=records->data[side].calTarget[0];
         d.memory[0x17044]=records->data[side].calTarget[1];
         check(d.applyCalibration(amp,&image),"captured Zenbook EFI accepted");
         check(d.memory[4]==(side?CAPTURED_R:CAPTURED_L),"captured R0 matches Linux by silicon UID");
         check(d.properties["Cirrus_Calibration_Selection_L"].find("EXACT_SILICON_UID")!=std::string::npos,"captured UID used without machine-specific constants");
     }
+    amp.channel=cirrus::core::AudioChannel::Left;
     IORegistryEntry::data=&data;
 """.replace("CAPTURED_BYTES", ",".join(map(str, raw)))
     .replace("CAPTURED_L", str(captured["r0"][0]))
     .replace("CAPTURED_R", str(captured["r0"][1]))
 )
 checks = checks.replace(
-    "    amp.address=0x40;\n    auto targeted=data;",
-    replay + "    amp.address=0x40;\n    auto targeted=data;",
+    "    amp.channel=cirrus::core::AudioChannel::Left;\n    amp.address=0x40;\n    auto targeted=data;",
+    replay + "    amp.channel=cirrus::core::AudioChannel::Left;\n    amp.address=0x40;\n    auto targeted=data;",
 )
 with tempfile.TemporaryDirectory(prefix="cirrus-calibration-") as directory:
     tmp = Path(directory)

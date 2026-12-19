@@ -1,4 +1,5 @@
 #include "Devices/Amplifiers/CS35L56/CS35L56Internal.hpp"
+#include "Devices/Amplifiers/CS35L56/Resources/FirmwareResolver.hpp"
 
 namespace cirrus::devices::amplifiers::cs35l56 {
     void CS35L56Driver::delayUs(uint32_t us) {
@@ -26,6 +27,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
         mAmplifier.latestFailure = result;
         mAmplifier.faulted = true;
         mAmplifier.routePrepared = false;
+        mAmplifier.playbackStartCancelled = false;
         mHost.recordDiagnosticFailure(failure, reg, expected, actual, result, false);
         publishState("FAILED_OUTPUT_DISABLED");
         return result;
@@ -59,6 +61,8 @@ namespace cirrus::devices::amplifiers::cs35l56 {
     }
     IOReturn CS35L56Driver::authorizeBoard() {
         mAmplifier.authorized = false;
+        mResource = nullptr;
+        mRequiredFirmwareVersion = 0;
         if (!mAmplifier.identified || !mAmplifier.revisionSupported || !mHost.authorized() || mHost.bootArgEnabled("-cirrusro") ||
             !mContext.board.permits(mContext.actualBoard) || mContext.bindingIndex >= mContext.board.count || !mContext.actualDeviceHid ||
             strcmp(mContext.actualDeviceHid, "CSC3556")) {
@@ -87,8 +91,8 @@ namespace cirrus::devices::amplifiers::cs35l56 {
         } else {
             return fail(kIOReturnNotPermitted, diagnostics::DIAG_PLATFORM_CONFIG);
         }
-        mResource = selectFirmwareResource(cs35l56Firmware, cs35l56FirmwareCount, expected.subsystemVendor, expected.subsystemDevice,
-                                           expected.speakerId);
+        mResource = resolveFirmwareResource(expected.subsystemVendor, expected.subsystemDevice, expected.speakerId, mAmplifier.revisionId);
+        mRequiredFirmwareVersion = requiredFirmwareVersion(mResource);
         size_t size = 0;
         if (!mResource || !mResource->wmfw || !mResource->wmfwSize ||
             !selectChannelCoefficients(*mResource, binding.channelIndex == 1, size)) {

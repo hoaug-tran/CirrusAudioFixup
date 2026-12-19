@@ -588,7 +588,7 @@ namespace cirrus::transport::intel {
                 return kIOReturnNotReady;
             }
             auto* map = provider->mapDeviceMemoryWithIndex(pad.memoryIndex);
-            if (!map || !map->getVirtualAddress()) {
+            if (!map || !map->getVirtualAddress() || (map->getVirtualAddress() & 3) != 0) {
                 OSSafeReleaseNULL(map);
                 return kIOReturnNoResources;
             }
@@ -678,7 +678,7 @@ namespace cirrus::transport::intel {
             report("GPIO_MAP_BEGIN");
             line.map = provider->mapDeviceMemoryWithIndex(pad.memoryIndex);
             report("GPIO_MAP_END", line.map ? kIOReturnSuccess : kIOReturnNoResources);
-            if (!line.map || !line.map->getVirtualAddress()) {
+            if (!line.map || !line.map->getVirtualAddress() || (line.map->getVirtualAddress() & 3) != 0) {
                 return kIOReturnNoResources;
             }
             report("GPIO_MMIO_VALIDATE_BEGIN");

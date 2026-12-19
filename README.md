@@ -85,7 +85,7 @@ AppleHDA and AppleALC provide the default codec route (including `SimpleHDA` on 
 
 | Configuration                                   | Status                                                                                                                          |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Other `CSC3551` boards                          | ACPI discovery available for supported properties; matching embedded firmware and board validation required                     |
+| Other `CSC3551` / `CSC3556` boards              | ACPI discovery available for supported properties; matching embedded firmware and board validation required                     |
 | `CLSA0101` or an unknown legacy Lenovo identity | Automatic initialization disabled                                                                                               |
 | Intel LPSS SPI                                  | Supported SPT, BXT, CNL, TGL and MTL (Meteor Lake) PCI profiles; controller identity selects the register family and root clock |
 | AMD SPI                                         | `AMDI0061` and `AMDI0062`, V1/V2 command controllers; mode 0                                                                    |
@@ -368,7 +368,7 @@ Query the `CirrusAudioFixup` service in **IOService**. A matching ACPI node alon
 | `Cirrus_Calibration_Status_<channel>`                                | Whether measured calibration was applied or unavailable               |
 | `Cirrus_Build_Configuration`                                         | Debug or Release; compare the loaded build with the intended artifact |
 
-Use the channel suffixes actually published by the service; the Lenovo reference uses `left` and `right`.
+Use the channel suffixes actually published by the service: legacy CS35L41 profiles use `left` and `right`, discovered CS35L41 endpoints use `i2c0`/`i2c1` or `spi0`/`spi1`, and CS35L56 publishes per-amplifier state under `Cirrus_CS35L56_<index>_State` and `Cirrus_CS35L56_<index>_Calibration`.
 
 See the [verdict reference](docs/diagnostics/diagnostics.md#4-driver-and-playback-verdicts) for initialization and playback states. `READY_DSP` confirms DSP initialization; listen to both channels to check actual output.
 
@@ -439,6 +439,8 @@ Add `-IncludeDriverFiles` on Windows or `--include-firmware` on Linux when match
 
 For a new board or amplifier family, follow [the contribution requirements](CONTRIBUTING.md). Include matching Linux/Windows data, firmware and board wiring. Importing firmware alone does not add hardware support.
 
+The [firmware catalog](docs/firmware/README.md) documents pinned upstream coverage, production-resource precedence, reproducible generation and validation limits.
+
 If your laptop is not listed above, you can check whether it is already recognized in the hardware catalog by running `python3 Tools/Hardware/onboard_board.py --inspect <SSID>` (for example, `103C:8A28`) or by inspecting the `Cirrus_Candidate_*` fields in IORegistry (see [checking support status for unlisted laptops](docs/diagnostics/diagnostics.md#checking-support-status-for-unlisted-laptops)). Catalog lookup is informational only and never enables unverified hardware.
 
 ## Build from source
@@ -475,7 +477,7 @@ Both builds retain diagnostic symbols and matching dSYMs. Essential identity, fi
 python3 Tests/run.py
 ```
 
-Fixtures cover register access, firmware parsing, OTP/errata, controller ownership, ACPI discovery, calibration, playback transitions, PM and failure rollback. Some tests deliberately inject errors; judge the result by assertions and exit status. C++ compilers and shell tools are required. Sanitizer variants run where supported; Windows explicitly skips unavailable ASan/UBSan runtimes.
+Fixtures cover register access, firmware parsing, OTP/errata, controller ownership, ACPI discovery, calibration, playback transitions, PM, failure rollback and full stereo DSP end-to-end replay across all 15 supported laptops. Some tests deliberately inject errors; judge the result by assertions and exit status. C++ compilers and shell tools are required. Sanitizer variants run where supported; Windows explicitly skips unavailable ASan/UBSan runtimes.
 
 Host tests establish tested source behavior. Load compatibility, physical stereo output and sleep/wake must also be checked with the resulting macOS bundle.
 
@@ -506,4 +508,4 @@ Thanks to **Cirrus Logic**, the **Linux ALSA/ASoC contributors**, **Acidanthera*
 
 ## License
 
-Free for non-commercial use. See [LICENSE](LICENSE).
+Free for non-commercial use. See [LICENSE](LICENSE). Embedded Cirrus Logic firmware payloads are redistributed unmodified for Cirrus devices under [LICENSE.cirrus](LICENSE.cirrus) and [docs/firmware/WHENCE.cirrus](docs/firmware/WHENCE.cirrus), which are packaged inside `CirrusAudioFixup.kext/Contents/Resources/`.

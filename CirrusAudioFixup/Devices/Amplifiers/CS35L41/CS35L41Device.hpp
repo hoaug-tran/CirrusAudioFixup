@@ -6,7 +6,6 @@
 
 #include "Core/AmplifierDevice.hpp"
 #include "Core/RegisterIO.hpp"
-#include "Devices/Amplifiers/CS35L41/Hardware/Errata.hpp"
 #include "Devices/Amplifiers/CS35L41/Hardware/OTPMap.hpp"
 #include "Devices/Amplifiers/CS35L41/Hardware/Registers.hpp"
 #include "Devices/Amplifiers/CS35L41/PowerConfiguration.hpp"
@@ -46,11 +45,6 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         core::BusEndpoint endpoint() const override { return mEndpoint; }
         uint32_t deviceId() const { return mDeviceId; }
         uint32_t revisionId() const { return mRevisionId; }
-
-        const char* getName() const { return name(); }
-        uint8_t getAddress() const { return address(); }
-        uint32_t getDeviceId() const { return deviceId(); }
-        uint32_t getRevisionId() const { return revisionId(); }
 
         bool isPresent() const { return mPresent; }
         bool isInitialized() const { return mInitialized; }
@@ -124,7 +118,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 return false;
             }
             if (locked) {
-                *locked = (sts & 0x00000002) != 0;
+                *locked = (sts & registers::kMaskPllLock) != 0;
             }
             return true;
         }
@@ -163,11 +157,13 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         }
 
         bool unlockTestKey(core::RegisterIO& io) {
-            return io.write(registers::kRegTestKeyControl, 0x00000055) && io.write(registers::kRegTestKeyControl, 0x000000AA);
+            return io.write(registers::kRegTestKeyControl, registers::kValTestKeyUnlock1) &&
+                   io.write(registers::kRegTestKeyControl, registers::kValTestKeyUnlock2);
         }
 
         bool lockTestKey(core::RegisterIO& io) {
-            return io.write(registers::kRegTestKeyControl, 0x000000CC) && io.write(registers::kRegTestKeyControl, 0x00000033);
+            return io.write(registers::kRegTestKeyControl, registers::kValTestKeyLock1) &&
+                   io.write(registers::kRegTestKeyControl, registers::kValTestKeyLock2);
         }
 
         bool unpackOTP(core::RegisterIO& io) {
@@ -180,7 +176,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             uint32_t otpIdReg;
             uint32_t otpMem[80];
 
-            if (!io.read(0x00000010, &otpIdReg)) {
+            if (!io.read(registers::kRegOtpId, &otpIdReg)) {
                 return false;
             }
 
@@ -196,13 +192,13 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             }
 
             uint8_t otpRawBuf[80 * 4];
-            if (!io.bulkRead(0x00000400, otpRawBuf, sizeof(otpRawBuf))) {
+            if (!io.bulkRead(registers::kRegOtpMemory, otpRawBuf, sizeof(otpRawBuf))) {
                 return false;
             }
 
             for (size_t memIdx = 0; memIdx < 80; memIdx++) {
-                otpMem[memIdx] = (otpRawBuf[memIdx * 4] << 24) | (otpRawBuf[memIdx * 4 + 1] << 16) | (otpRawBuf[memIdx * 4 + 2] << 8) |
-                                 (otpRawBuf[memIdx * 4 + 3]);
+                otpMem[memIdx] = (uint32_t(otpRawBuf[memIdx * 4]) << 24) | (uint32_t(otpRawBuf[memIdx * 4 + 1]) << 16) |
+                                 (uint32_t(otpRawBuf[memIdx * 4 + 2]) << 8) | uint32_t(otpRawBuf[memIdx * 4 + 3]);
             }
 
             otpMap = otpMapMatch->map;
@@ -243,40 +239,6 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             return true;
         }
 
-        bool applyErrata(core::RegisterIO& io) {
-            // Keep the protected-register window bounded to the patch sequence.
-            // Relocking is required even if the first patch write fails.
-            if (!unlockTestKey(io)) {
-                return false;
-            }
-
-            const ErrataPatch* patch = nullptr;
-            size_t count = 0;
-            uint32_t revOnly = mRevisionId & 0xFF;
-
-            switch (revOnly) {
-            case 0xB2:
-                patch = kCs35l41RevB2ErrataPatch;
-                count = sizeof(kCs35l41RevB2ErrataPatch) / sizeof(ErrataPatch);
-                break;
-            default:
-                break;
-            }
-
-            bool success = true;
-            if (patch) {
-                for (size_t idx = 0; idx < count; idx++) {
-                    if (!io.write(patch[idx].reg, patch[idx].value)) {
-                        success = false;
-                        break;
-                    }
-                }
-            }
-
-            bool lockOk = lockTestKey(io);
-            return success && lockOk;
-        }
-
         bool setupGPIO(core::RegisterIO& io, uint8_t gpio1Function = 0, uint8_t gpio2Function = 2, bool configureGPIO1 = false) {
             if ((gpio1Function != 0 && gpio1Function != 1) || (gpio2Function != 0 && gpio2Function != 2)) {
                 return false;
@@ -292,20 +254,6 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             return ok;
         }
 
-        bool configureHardware(core::RegisterIO& io) {
-            bool ok = true;
-            ok = io.write(registers::kRegIrq1Mask1, 0xFFFFFFFF) && ok;
-            ok = io.write(registers::kRegIrq1Mask2, 0xFFFFFFFF) && ok;
-            ok = io.write(registers::kRegIrq1Mask3, 0xFFFFFFFF) && ok;
-            ok = io.write(registers::kRegIrq1Mask4, 0xFFFFFFFF) && ok;
-            ok = io.write(registers::kRegIrq2Mask1, 0xFFFFFFFF) && ok;
-            ok = io.write(registers::kRegIrq2Mask2, 0xFFFFFFFF) && ok;
-            ok = io.write(registers::kRegIrq2Mask3, 0xFFFFFFFF) && ok;
-            ok = io.write(registers::kRegIrq2Mask4, 0xFFFFFFFF) && ok;
-            ok = io.write(0x00002020, 0x00000006) && ok;
-            return ok;
-        }
-
         bool startPlayback(core::RegisterIO&) override {
             // This helper lacks route, topology, firmware and pair readiness.
             // Only CS35L41Driver's verified lifecycle may authorize playback.
@@ -316,15 +264,15 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             // Emergency mute only, not a substitute for topology-aware shutdown.
             // Clear AMP_EN (bit 0) without changing the other power fields.
             bool ok = io.write(registers::kRegAmplifierGainControl, 0);
-            ok = io.write(registers::kRegAmplifierDigitalVolumeControl, 0xA678) && ok;
-            return io.updateBits(registers::kRegPowerControl2, 1, 0) && ok;
+            ok = io.write(registers::kRegAmplifierDigitalVolumeControl, registers::kValMutedDigitalVolume) && ok;
+            return io.updateBits(registers::kRegPowerControl2, registers::kMaskAmpEnable, 0) && ok;
         }
 
         bool powerDown(core::RegisterIO& io) override {
             const bool muted = stopPlayback(io);
             uint32_t global = 0, power = 0;
             const bool idle = io.read(registers::kRegPowerControl1, &global) && io.read(registers::kRegPowerControl2, &power) &&
-                              !(global & 1) && !(power & (0x3001 | registers::kMaskBoostEnable));
+                              !(global & registers::kMaskGlobalEnable) && !(power & registers::kMaskActivePowerFields);
             if (muted && idle) {
                 mDspAlive = false;
             }

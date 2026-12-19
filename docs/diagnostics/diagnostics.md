@@ -109,17 +109,20 @@ The output archive will be placed at `~/Desktop/cirrus-evidence.XXXXXX.zip`.
 | Verdict                                 | Status         | Description                                                                                  |
 | :-------------------------------------- | :------------- | :------------------------------------------------------------------------------------------- |
 | `READY_DSP`                             | **Working**    | Amplifiers initialized successfully with validated firmware and active DSP protection.       |
+| `READY_DRIVERS`                         | **Working**    | Registered amplifier drivers initialized and are ready for playback coordination.            |
 | `READ_ONLY`                             | **Inspection** | Probing mode active (`-cirrusro`). Register writes and playback are disabled.                |
 | `READY_BYPASS_EXPLICIT`                 | **Warning**    | Running in direct DAC bypass mode (`-cirrusnodsp`, CS35L41 only). Speaker protection is off. |
 | `READY_DSP_OUTPUT_DISABLED_CALIBRATION` | **Warning**    | CS35L56 DSP initialized, but EFI calibration is unavailable so output remains disabled.      |
 | `OUTPUT_DISABLED_DSP_UNVERIFIED`        | **Error**      | DSP firmware was not validated; speaker output remains disabled.                             |
 | `WAITING_BOARD_IDENTITY`                | **Pending**    | Waiting for HDA/PCI board subsystem identity to become available.                            |
 | `WAITING_CONTROLLER_RESOURCES`          | **Pending**    | Waiting for I2C or SPI controller resources before bring-up.                                 |
+| `WAITING_FOR_RESOURCES`                 | **Pending**    | Waiting for deferred communication or board resources before retry.                          |
 | `WAITING_FOR_CODEC_IDENTITY`            | **Pending**    | Waiting for AppleALC / AppleHDA to publish the codec subsystem ID.                           |
 | `COMMUNICATION_FAILED`                  | **Error**      | Bus controller communication or wake reinitialization failed.                                |
 | `INCOMPLETE_TOPOLOGY`                   | **Error**      | One or more expected amplifier endpoints could not be discovered on the bus.                 |
 | `UNSUPPORTED_PLATFORM`                  | **Error**      | The board subsystem ID does not match any authorized hardware profile.                       |
 | `DEBUG_PHASE_HALTED`                    | **Debug**      | Initialization stopped early due to the `-cirrusphase` argument.                             |
+| `STARTUP_FAILED`                        | **Error**      | Service or amplifier-manager startup failed before driver bring-up completed.                |
 | `FAILED_INIT`                           | **Error**      | General initialization failure during amplifier setup.                                       |
 | `FAULT_LATCHED`                         | **Error**      | A protection fault or bus communication failure occurred; driver halted to protect hardware. |
 | `SUSPENDED`                             | **Power**      | Amplifiers are powered down in low-power sleep state.                                        |
@@ -137,7 +140,7 @@ The output archive will be placed at `~/Desktop/cirrus-evidence.XXXXXX.zip`.
 
 ## 5. Failure Codes
 
-When an attachment or runtime failure occurs, `Cirrus_Attach_First_Reason` or `Cirrus_Diag_FirstFailure` records the primary cause:
+When an attachment or runtime failure occurs, `Cirrus_Attach_First_Reason` (service attachment) or `Cirrus_Diag_FirstFailure_<channel>` (per-amplifier diagnostics; CS35L56 also reports per-channel state under `Cirrus_CS35L56_<index>_State` and `Cirrus_CS35L56_<index>_Calibration`) records the primary cause. Common diagnostic codes are listed below (see `CirrusAudioFixup/Diagnostics/FailureNames.hpp` for the complete list):
 
 | Code                                   | Meaning                                                                    | Recommended Action                                                                             |
 | :------------------------------------- | :------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------- |
@@ -146,7 +149,7 @@ When an attachment or runtime failure occurs, `Cirrus_Attach_First_Reason` or `C
 | `RESET_GPIO` / `RESET_WRITE`           | Amplifier hardware reset pulse failed.                                     | Check GPIO controller pin ownership and reset pin index in ACPI.                               |
 | `DEVICE_ID`                            | Readout ID did not match a supported Cirrus chip (`0x35A40` or `0x35A56`). | Verify chip model; unsupported revisions (e.g., CS35L41 A0) are rejected.                      |
 | `OTP_BOOT_ERROR` / `OTP_TIMEOUT`       | OTP memory trim readout failed.                                            | Inspect hardware supply voltages and power sequencing.                                         |
-| `FIRMWARE_MISSING`                     | No matching WMFW or BIN tuning files found in kext.                        | Check subsystem ID and speaker ID; verify resources in `FirmwareData.inc`.                     |
+| `FIRMWARE_MISSING`                     | No matching WMFW or BIN tuning files found in kext.                        | Check subsystem ID and speaker ID; verify resources in `FirmwareData.inc` / `FirmwareCatalog.inc`. |
 | `FIRMWARE_PARSE` / `COEFFICIENT_PARSE` | WMFW header, memory map, or BIN data corrupted.                            | File issue with original Linux/Windows firmware dump.                                          |
 | `DSP_BOOT` / `DSP_MAILBOX`             | DSP core did not boot or mailbox command timed out.                        | Check clock delivery (ASP bit clock) and boost power supply.                                   |
 | `PLL_UNLOCKED`                         | Audio PLL lost lock on the incoming stream clock.                          | Verify the host HDA output format is set to **48 kHz** (stereo or supported 4-channel format). |

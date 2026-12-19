@@ -5,9 +5,16 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         auto& amp = mAmplifier;
         amp.bringUpDisposition = cirrus::core::BringUpDisposition::Continue;
         amp.initialized = amp.firmwareValidated = amp.dspAlive = false;
+        amp.playbackActive = false;
         amp.playbackFaulted = false;
+        amp.playbackStartCancelled = false;
+        amp.cleanupAttempts = 0;
         amp.pllRecoveryPending = false;
         amp.pllRecoveryAttempts = 0;
+        amp.pllRetryCooldown = 0;
+        amp.clockWaitAfterCleanup = false;
+        amp.playbackTransition = {};
+        amp.shutdownTransition = {};
         amp.monitorCount = 0;
         amp.haloStateRegister = amp.haloHeartbeatRegister = 0;
         amp.diagnosticControlCount = amp.firmwareIdVersion = 0;
@@ -113,7 +120,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             }
             markDiagnosticSuccess(amp, STAGE_FIRMWARE_DISCOVERY);
             setDiagnosticStage(amp, STAGE_FIRMWARE_UPLOAD);
-            initializeFirmware(amp, "5D.0");
+            initializeFirmware(amp);
             if ((bootArgStrEquals("-cirrusphase", "firmware") && mHost.debugHalted()) && amp.firmwareValidated && !amp.playbackFaulted) {
                 amp.bringUpDisposition = cirrus::core::BringUpDisposition::DebugHalt;
                 return kIOReturnSuccess;
@@ -184,7 +191,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 DriverRegisterIO io(this, amp);
                 if (!amp.power.safeReset(io, [](uint32_t ms) { IOSleep(ms); })) {
                     clean = false;
-                    recordDiagnosticFailure(amp, DIAG_IDLE_ROLLBACK, 0x393C);
+                    recordDiagnosticFailure(amp, DIAG_IDLE_ROLLBACK, registers::kRegSwitchedBoostReset);
                 }
             }
         }
@@ -197,6 +204,10 @@ namespace cirrus::devices::amplifiers::cs35l41 {
 
     bool CS35L41Driver::pollRegisterBit(AmplifierState& amp, UInt32 reg, UInt32 mask, UInt32 targetVal, UInt32 timeoutMs,
                                         TraceSource source) {
+        if (!timeoutMs) {
+            mLastTransferReturn = kIOReturnBadArgument;
+            return false;
+        }
         UInt32 val = 0;
         for (UInt32 i = 0; i < timeoutMs; i++) {
             if (!readRegister(amp, reg, &val, source)) {
@@ -207,19 +218,22 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                            i + 1, i + 1);
                 return true;
             }
-            IOSleep(1);
+            if (i + 1 < timeoutMs) {
+                IOSleep(1);
+            }
         }
 
         CIRRUS_ERR("Amp %s: pollRegisterBit timeout! reg=0x%05X, mask=0x%X, val=0x%08X", amp.name, reg, mask, val);
 
         UInt32 st1 = 0, st2 = 0, st3 = 0, st4 = 0, pwr_ctrl2 = 0;
-        readRegister(amp, 0x10010, &st1, source);
-        readRegister(amp, 0x10014, &st2, source);
-        readRegister(amp, 0x10018, &st3, source);
-        readRegister(amp, 0x1001C, &st4, source);
-        readRegister(amp, 0x02018, &pwr_ctrl2, source);
+        readRegister(amp, registers::kRegIrq1Status1, &st1, source);
+        readRegister(amp, registers::kRegIrq1Status2, &st2, source);
+        readRegister(amp, registers::kRegIrq1Status3, &st3, source);
+        readRegister(amp, registers::kRegIrq1Status4, &st4, source);
+        readRegister(amp, registers::kRegPowerControl2, &pwr_ctrl2, source);
         CIRRUS_ERR("Amp %s: DIAGNOSTICS -> ST1=0x%08X ST2=0x%08X ST3=0x%08X ST4=0x%08X PWR_CTRL2=0x%08X", amp.name, st1, st2, st3, st4,
                    pwr_ctrl2);
+        mLastTransferReturn = kIOReturnTimeout;
 
         return false;
     }
@@ -285,6 +299,23 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             return result;
         }
         mAmplifier.deviceId = id;
+        uint32_t revision = 0;
+        if (!readRegister(mAmplifier, registers::kRegRevisionId, &revision, TRACE_PROBE)) {
+            const auto result =
+                mLastTransferReturn == kIOReturnSuccess || mLastTransferReturn == -1 ? kIOReturnNotReady : mLastTransferReturn;
+            mAmplifier.playbackFaulted = true;
+            recordDiagnosticFailure(mAmplifier, DIAG_DEVICE_ID, registers::kRegRevisionId, registers::kRevisionB2, revision, result);
+            return result;
+        }
+        // The installed errata sequence supports B2 only. Reject other metal
+        // revisions before reset, interrupt masks or protected-register writes.
+        if ((revision & registers::kRevisionIdMask) != registers::kRevisionB2) {
+            mAmplifier.playbackFaulted = true;
+            recordDiagnosticFailure(mAmplifier, DIAG_DEVICE_ID, registers::kRegRevisionId, registers::kRevisionB2, revision,
+                                    kIOReturnUnsupported);
+            return kIOReturnUnsupported;
+        }
+        mAmplifier.revisionId = revision;
         return kIOReturnSuccess;
     }
 
@@ -336,10 +367,29 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         const auto r = shutdownFlow();
         if (r != kIOReturnSuccess) {
             mAmplifier.playbackFaulted = true;
-        } else {
-            mAmplifier.playbackFaulted = false;
         }
         return r;
+    }
+
+    void CS35L41Driver::powerLost() {
+        auto& amp = mAmplifier;
+        amp.bringUpDisposition = core::BringUpDisposition::Continue;
+        amp.initialized = amp.firmwareValidated = amp.dspAlive = false;
+        amp.playbackActive = false;
+        amp.playbackFaulted = false;
+        amp.playbackStartCancelled = false;
+        amp.cleanupAttempts = 0;
+        amp.pllRecoveryPending = false;
+        amp.pllRecoveryAttempts = 0;
+        amp.pllRetryCooldown = 0;
+        amp.clockWaitAfterCleanup = false;
+        amp.playbackTransition = {};
+        amp.shutdownTransition = {};
+        amp.firmwareIdentityPending = false;
+        amp.firmwareIdentityDeadlineMs = 0;
+        amp.monitorCount = 0;
+        amp.haloStateRegister = amp.haloHeartbeatRegister = 0;
+        amp.diagnosticControlCount = amp.firmwareIdVersion = 0;
     }
 
     void CS35L41Driver::captureDiagnostics() {

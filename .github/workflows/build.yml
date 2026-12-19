@@ -12,6 +12,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: Build and Test
@@ -42,7 +45,9 @@ jobs:
           python3 --version
 
       - name: Run host regression test suite
-        run: python3 Tests/run.py
+        run: |
+          python3 Tools/Build/build_provenance.py verify-dependencies --root "$GITHUB_WORKSPACE"
+          python3 Tests/run.py
 
       - name: Record build source identity
         run: python3 Tools/Build/build_provenance.py snapshot --root "$GITHUB_WORKSPACE" --snapshot "$RUNNER_TEMP/cirrus-source.json"
@@ -130,7 +135,7 @@ jobs:
   release:
     name: Publish Release
     needs: [build]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -141,9 +146,12 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Verify release ancestry
+        run: git merge-base --is-ancestor "${GITHUB_SHA}^{commit}" origin/main
+
       - name: Validate release identity
         id: changelog
-        run: python3 Tools/Build/release_metadata.py --output-dir dist
+        run: python3 Tools/Build/release_metadata.py --tag "$GITHUB_REF_NAME" --output-dir dist
 
       - name: Check release status
         id: release_check
@@ -151,13 +159,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.changelog.outputs.tag }}
         run: |
-          STATUS=$(gh release view "$TAG" --json isDraft -q .isDraft 2>/dev/null || echo "not_found")
-          if [ "$STATUS" = "false" ]; then
-            echo "Version ${TAG} is already published. Skipping."
+          if STATUS=$(gh api --include "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}"); then
+            echo "Release ${TAG} already exists. Skipping."
             echo "skip=true" >> "$GITHUB_OUTPUT"
-          else
+          elif [[ "$STATUS" =~ ^HTTP/[0-9.]+[[:space:]]+404([[:space:]]|$) ]]; then
             echo "skip=false" >> "$GITHUB_OUTPUT"
-            echo "is_draft=$STATUS" >> "$GITHUB_OUTPUT"
+          else
+            echo "Cannot determine release status for ${TAG}" >&2
+            exit 1
           fi
 
       - name: Download Release artifact
@@ -176,8 +185,9 @@ jobs:
 
       - name: Prepare versioned release assets
         if: steps.release_check.outputs.skip != 'true'
+        env:
+          VERSION: ${{ steps.changelog.outputs.version }}
         run: |
-          VERSION="${{ steps.changelog.outputs.version }}"
           cp dist/CirrusAudioFixup-RELEASE.zip "CirrusAudioFixup-${VERSION}-RELEASE.zip"
           cp dist/CirrusAudioFixup-DEBUG.zip "CirrusAudioFixup-${VERSION}-DEBUG.zip"
           echo "" >> dist/RELEASE_NOTES.md
@@ -194,16 +204,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ steps.changelog.outputs.tag }}
           RELEASE_VERSION: ${{ steps.changelog.outputs.version }}
-          IS_DRAFT: ${{ steps.release_check.outputs.is_draft }}
         run: |
-          if [ "$IS_DRAFT" = "true" ]; then
-            gh release upload "$RELEASE_TAG" --clobber \
-              "CirrusAudioFixup-${RELEASE_VERSION}-RELEASE.zip" \
-              "CirrusAudioFixup-${RELEASE_VERSION}-DEBUG.zip"
-            gh release edit "$RELEASE_TAG" --draft=false --latest --title "CirrusAudioFixup $RELEASE_TAG" --notes-file dist/RELEASE_NOTES.md
-          else
-            gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" \
-              --title "CirrusAudioFixup $RELEASE_TAG" --notes-file dist/RELEASE_NOTES.md \
-              "CirrusAudioFixup-${RELEASE_VERSION}-RELEASE.zip" \
-              "CirrusAudioFixup-${RELEASE_VERSION}-DEBUG.zip"
-          fi
+          gh release create "$RELEASE_TAG" --verify-tag --target "$GITHUB_SHA" \
+            --title "CirrusAudioFixup $RELEASE_TAG" --notes-file dist/RELEASE_NOTES.md \
+            "CirrusAudioFixup-${RELEASE_VERSION}-RELEASE.zip" \
+            "CirrusAudioFixup-${RELEASE_VERSION}-DEBUG.zip"

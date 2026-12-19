@@ -5,6 +5,13 @@
 	};
 	objectVersion = 56;
 	objects = {
+		CAFE00220000000000000006 = {isa = PBXFileReference; lastKnownFileType = text; path = docs/firmware/WHENCE.cirrus; sourceTree = "<group>"; };
+		CAFE00220000000000000007 = {isa = PBXBuildFile; fileRef = CAFE00220000000000000006; };
+		CAFE00220000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = FirmwareCatalog.hpp; sourceTree = "<group>"; };
+		CAFE00220000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = FirmwareResolver.hpp; sourceTree = "<group>"; };
+		CAFE00220000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = FirmwareCatalog.inc; sourceTree = "<group>"; };
+		CAFE00220000000000000004 = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = FirmwareResolver.hpp; sourceTree = "<group>"; };
+		CAFE00220000000000000005 = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = FirmwareCatalog.inc; sourceTree = "<group>"; };
 		CAFE00210000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = AMDGPIOOutput.hpp; sourceTree = "<group>"; };
 		CAFE00200000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = ACPIGPIOAccess.hpp; sourceTree = "<group>"; };
 		CAFE00200000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = AMDGPIOInput.hpp; sourceTree = "<group>"; };
@@ -66,6 +73,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A5C100000000000000000002,
+				CAFE00220000000000000007,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -76,7 +84,7 @@
 			files = (
 			);
 			inputPaths = (
-				"$(SRCROOT)/Tools/verify_kext_vtables.py",
+				"$(SRCROOT)/Tools/Build/verify_kext_vtables.py",
 				"$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)",
 			);
 			name = "Verify OpenCore vtables";
@@ -586,6 +594,7 @@
 			isa = PBXGroup;
 			children = (
 				668DA30E06E7B7666A973316,
+				CAFE00220000000000000003,
 			);
 			sourceTree = "<group>";
 			path = Generated;
@@ -608,6 +617,7 @@
 				F10DC54D10BB3F32FE911E21,
 				828D89EA89B9CD8391BAC73F,
 				A1570F28CEE6D997D09CAC15,
+				CAFE00220000000000000002,
 				74A66266E4B1C8EE42AF0978,
 				53E69E8522D6B7A0D86DBC2F,
 				A03263A4BA55A2FF07FC04D6,
@@ -679,12 +689,6 @@
 			path = AttachmentState.hpp;
 			sourceTree = "<group>";
 		};
-		F020B0C511BE7C8145385429 = {
-			isa = PBXFileReference;
-			lastKnownFileType = sourcecode.cpp.h;
-			path = DiagnosticTracer.hpp;
-			sourceTree = "<group>";
-		};
 		E0605EA1EB37F708C4FAA377 = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.cpp.h;
@@ -708,7 +712,6 @@
 			children = (
 				67B8A9CD12704F0DA86390BA,
 				6A9F6AC950CEE5FC9E124C03,
-				F020B0C511BE7C8145385429,
 				E0605EA1EB37F708C4FAA377,
 				AA98911D63E8F93259AEBE62,
 				1EC86071840BB16D5072B690,
@@ -762,6 +765,7 @@
 			children = (
 				641075A4EF723F1F9B402853,
 				6D40FF03FC7BE8EE2E66E123,
+				CAFE00220000000000000001,
 				60CD727161402076075D9B61,
 			);
 			sourceTree = "<group>";
@@ -1910,6 +1914,7 @@
 				0AD0A071BDA6FC58580FF0FB,
 				BCB338BF6A2FB49A0486CA60,
 				A5C100000000000000000001,
+				CAFE00220000000000000006,
 				BCF42C0219F427D6A2F567AD,
 				156052F04525D0F710673CF0,
 				B023CA8F0F68491740229B47,
@@ -2132,6 +2137,7 @@
 			isa = PBXGroup;
 			children = (
 				B21E22A74FEB3AE5A63C34B5,
+				CAFE00220000000000000005,
 			);
 			path = Generated;
 			sourceTree = "<group>";
@@ -2143,6 +2149,7 @@
 				8AD4806FA7B1F8FE3E9D9AF2,
 				EF5A33B33E5DF0AD282EADED,
 				E88A273A5A6A81A272C1ED19,
+				CAFE00220000000000000004,
 				175A30132D3DDA662D135E80,
 			);
 			path = Resources;

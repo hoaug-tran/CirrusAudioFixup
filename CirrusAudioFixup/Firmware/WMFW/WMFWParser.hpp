@@ -30,12 +30,9 @@
 #define MAX_MAPPED_REGIONS 192
 
 enum class MappingStatus {
-    Ok = 0,
+    OK = 0,
     UnsupportedRegion,
     Overflow,
-    AlignmentError,
-    InvalidOffset,
-    OK = Ok,
 };
 
 struct FirmwareSpan {
@@ -92,75 +89,19 @@ struct WMFWControlRef {
 };
 
 struct FirmwareImage {
-    union {
-        uint32_t magic;
-        uint32_t fw_magic;
-    };
-    union {
-        uint32_t version;
-        uint32_t fw_version;
-    };
-    union {
-        uint32_t totalBytes;
-        uint32_t fw_total_bytes;
-    };
-    union {
-        uint32_t crc;
-        uint32_t fw_crc;
-    };
-    union {
-        uint32_t core;
-        uint32_t fw_core;
-    };
-    union {
-        uint32_t coreRevision;
-        uint32_t fw_core_rev;
-    };
+    uint32_t magic;
+    uint32_t version;
+    uint32_t totalBytes;
+    uint32_t crc;
+    uint32_t core;
+    uint32_t coreRevision;
 
-    union {
-        uint32_t firmwareId;
-        uint32_t fw_id;
-    };
-    union {
-        uint32_t haloFirmwareVersion;
-        uint32_t halo_fw_version;
-    };
-    union {
-        uint32_t algorithmTotal;
-        uint32_t n_algs;
-    };
-    union {
-        uint32_t xmDumpCrc;
-        uint32_t xm_dump_crc;
-    };
+    uint32_t firmwareId;
+    uint32_t haloFirmwareVersion;
+    uint32_t algorithmTotal;
 
     uint32_t algorithmCount;
     AlgorithmInfo algorithms[64];
-
-    union {
-        uint32_t algorithmId;
-        uint32_t algorithm_id;
-    };
-    union {
-        uint32_t algorithmVersion;
-        uint32_t algorithm_version;
-    };
-    union {
-        uint32_t algorithmXmBase;
-        uint32_t algorithm_xm_base;
-    };
-    union {
-        uint32_t algorithmXmSize;
-        uint32_t algorithm_xm_size;
-    };
-    union {
-        uint32_t algorithmYmBase;
-        uint32_t algorithm_ym_base;
-    };
-    union {
-        uint32_t algorithmYmSize;
-        uint32_t algorithm_ym_size;
-    };
 
     uint32_t wmfwAlgorithmCount;
     WMFWAlgorithm wmfwAlgorithms[64];
@@ -173,37 +114,7 @@ struct FirmwareImage {
 
     uint32_t coefficientCount;
     CoefficientBlock coefficients[128];
-    union {
-        uint32_t totalCoeffPayloadBytes;
-        uint32_t total_coeff_payload_bytes;
-    };
-
-    union {
-        uint32_t statXmBlocks;
-        uint32_t stat_xm_blocks;
-    };
-    union {
-        uint32_t statYmBlocks;
-        uint32_t stat_ym_blocks;
-    };
-    union {
-        uint32_t statPmBlocks;
-        uint32_t stat_pm_blocks;
-    };
-    union {
-        uint32_t statCoeffBlocks;
-        uint32_t stat_coeff_blocks;
-    };
-    union {
-        uint32_t statMetadataBlocks;
-        uint32_t stat_metadata_blocks;
-    };
-    union {
-        uint32_t statUnknownBlocks;
-        uint32_t stat_unknown_blocks;
-    };
-
-    uint32_t fingerprint;
+    uint32_t totalCoeffPayloadBytes;
 };
 
 struct MappedRegion {
@@ -219,15 +130,6 @@ struct MappedImage {
     uint32_t regionCount;
     uint32_t mappingCrc;
 };
-
-struct HaloMemoryPointer {
-    uint8_t region;
-    uint16_t wordOffset;
-};
-
-inline HaloMemoryPointer decodePointer(uint32_t value) {
-    return {static_cast<uint8_t>(value >> 16), static_cast<uint16_t>(value & 0xFFFF)};
-}
 
 class WMFWMemoryMapper {
   public:
@@ -358,7 +260,6 @@ class WMFWMemoryMapper {
                     }
                 }
             } else if (coeff.type == (WMFW_NAME_TEXT << 8) || coeff.type == (WMFW_INFO_TEXT << 8) || coeff.type == (WMFW_METADATA << 8)) {
-                // CIRRUS_LOG("Skipping non-memory coefficient block %u (ID=0x%06X type=0x%X)", i, coeff.id, type_masked);
                 continue;
             } else {
                 CIRRUS_ERR("Unsupported coefficient type 0x%X", coeff.type);
@@ -375,8 +276,6 @@ class WMFWMemoryMapper {
             if (status != MappingStatus::OK) {
                 return false;
             }
-            // CIRRUS_LOG("Coefficient %u: ID=0x%06X type=0x%X alg_base=0x%06X byte_offset=0x%08X mapped=0x%08X", i, coeff.id, type_masked,
-            //            algorithmBase, byteOffset, outReg.dspRegister);
 
             outReg.size = coeff.length;
             outReg.data.begin = coeff.data;
@@ -410,8 +309,6 @@ class WMFWParser {
         return ~crc;
     }
 
-    static inline uint32_t calculate_crc32(const uint8_t* data, size_t length) { return calculateCrc32(data, length); }
-
     static bool validateWMFW(const uint8_t* data, size_t size) {
         if (!data || size < 40 || size > 0xFFFFFFFFULL || memcmp(data, "WMFW", 4)) {
             return false;
@@ -442,11 +339,6 @@ class WMFWParser {
     static inline uint16_t readLE16(const uint8_t* p) { return p[0] | (p[1] << 8); }
 
     static inline uint32_t alignStringLen(uint32_t strLen, uint32_t fieldBytes) { return ((strLen + fieldBytes) + 3) & ~0x03; }
-
-    static uint32_t regionToReg(uint16_t type, uint32_t dspWord) {
-        uint32_t reg = 0;
-        return WMFWMemoryMapper::mapPackedAddress(static_cast<RegionType>(type), dspWord, 0, reg) == MappingStatus::OK ? reg : 0;
-    }
 
     static bool resolveControl(const FirmwareImage& fw, const WMFWControlRef& ref, uint32_t& reg) {
         reg = 0;
@@ -505,8 +397,7 @@ class WMFWParser {
         return false;
     }
 
-    static bool parseWMFWAlgorithmData(const uint8_t* data, size_t size, FirmwareImage* outImage, size_t file_offset, uint8_t fw_version) {
-        (void)file_offset;
+    static bool parseWMFWAlgorithmData(const uint8_t* data, size_t size, FirmwareImage* outImage, uint8_t fw_version) {
         if (size < 4) {
             return false;
         }
@@ -516,11 +407,7 @@ class WMFWParser {
             return false;
         }
 
-        uint32_t pos = 0;
-
-        if (pos + 4 > size) {
-            return false;
-        }
+        size_t pos = 0;
         uint32_t alg_id = readLE32(&data[pos]);
         pos += 4;
 
@@ -550,11 +437,6 @@ class WMFWParser {
         uint32_t ncoeff = readLE32(&data[pos]);
         pos += 4;
 
-        // CIRRUS_LOG("Algorithm:");
-        // CIRRUS_LOG("  id      = %u (0x%08X)", alg_id, alg_id);
-        // CIRRUS_LOG("  name    = %s", alg_name);
-        // CIRRUS_LOG("  coeffs  = %u", ncoeff);
-
         if (outImage->wmfwAlgorithmCount >= 64) {
             CIRRUS_LOG("Warning: Maximum algorithms reached.");
             return false;
@@ -568,7 +450,7 @@ class WMFWParser {
 
         for (uint32_t i = 0; i < ncoeff; i++) {
             if (pos + 8 > size) {
-                CIRRUS_LOG("Sanity Check Failed: pos (0x%04X) exceeds payload size", pos);
+                CIRRUS_LOG("Sanity Check Failed: pos (0x%04zX) exceeds payload size", pos);
                 return false;
             }
 
@@ -576,22 +458,18 @@ class WMFWParser {
             uint16_t c_type = readLE16(&data[pos + 2]);
             uint32_t c_size = readLE32(&data[pos + 4]);
 
-            uint32_t payload_start = pos + 8;
+            size_t payload_start = pos + 8;
             if (c_size > size - payload_start) {
                 return false;
             }
-            uint32_t coeff_end = payload_start + c_size;
+            size_t coeff_end = payload_start + c_size;
 
             if (c_size < 8) {
                 CIRRUS_LOG("Sanity Check Failed: Coeff[%u] c_size (%u) is suspiciously small", i, c_size);
                 return false;
             }
-            if (coeff_end > size) {
-                CIRRUS_LOG("Sanity Check Failed: Coeff[%u] c_size (%u) exceeds payload", i, c_size);
-                return false;
-            }
 
-            uint32_t inner_pos = payload_start;
+            size_t inner_pos = payload_start;
 
             if (inner_pos + 1 > coeff_end) {
                 return false;
@@ -628,13 +506,6 @@ class WMFWParser {
             uint16_t c_ctl_type = readLE16(&data[inner_pos]);
             uint16_t c_flags = readLE16(&data[inner_pos + 2]);
             uint32_t c_len = readLE32(&data[inner_pos + 4]);
-
-            // CIRRUS_LOG("  Coeff[%u] %s", i, c_name);
-            // CIRRUS_LOG("    offset   = 0x%04X", c_offset);
-            // CIRRUS_LOG("    type     = 0x%04X", c_type);
-            // CIRRUS_LOG("    ctl_type = 0x%04X", c_ctl_type);
-            // CIRRUS_LOG("    flags    = 0x%04X", c_flags);
-            // CIRRUS_LOG("    len      = %u", c_len);
 
             if (outImage->wmfwControlCount >= 512) {
                 return false;
@@ -681,15 +552,9 @@ class WMFWParser {
         outImage->magic = (header->magic[0] << 24) | (header->magic[1] << 16) | (header->magic[2] << 8) | header->magic[3];
         outImage->version = header->ver;
         outImage->totalBytes = (uint32_t)size;
-        outImage->crc = calculate_crc32(data, size);
+        outImage->crc = calculateCrc32(data, size);
         outImage->core = header->core;
         outImage->coreRevision = readLE16(data + 8);
-
-        // CIRRUS_LOG("WMFW File Header:");
-        // CIRRUS_LOG("  Magic    : 0x%08X", outImage->magic);
-        // CIRRUS_LOG("  Version  : %u", outImage->version);
-        // CIRRUS_LOG("  Core     : %u", outImage->core);
-        // CIRRUS_LOG("  Core Rev : 0x%08X", outImage->coreRevision);
 
         size_t pos = OSSwapLittleToHostInt32(header->len);
 
@@ -716,22 +581,16 @@ class WMFWParser {
                 switch (type) {
                 case WMFW_HALO_XM_PACKED:
                     reg.regionType = RegionType::XM_PACKED;
-                    outImage->statXmBlocks++;
                     break;
                 case WMFW_HALO_YM_PACKED:
                     reg.regionType = RegionType::YM_PACKED;
-                    outImage->statYmBlocks++;
                     break;
                 case WMFW_HALO_PM_PACKED:
                     reg.regionType = RegionType::PM_PACKED;
-                    outImage->statPmBlocks++;
                     break;
                 case WMFW_ALGORITHM_DATA:
                     reg.regionType = RegionType::ALGORITHM_DATA;
-                    // CIRRUS_LOG("WMFW Block Type: ALGORITHM_DATA (0xF2)");
-                    // CIRRUS_LOG("WMFW Block Start Offset: 0x%08zX", pos);
-                    // CIRRUS_LOG("WMFW Block Payload Size: %u bytes", len);
-                    if (!parseWMFWAlgorithmData(raw_region->data, len, outImage, pos, outImage->version)) {
+                    if (!parseWMFWAlgorithmData(raw_region->data, len, outImage, outImage->version)) {
                         return false;
                     }
                     break;
@@ -814,6 +673,11 @@ class WMFWParser {
         if (!data || size < 16 || size > 0xFFFFFFFFULL || memcmp(data, "WMDR", 4)) {
             return false;
         }
+        // Linux cs_dsp_load_coeff accepts format revisions 1, 2 and 3.
+        // The revision is the low byte of the big-endian header field.
+        if (data[11] < 1 || data[11] > 3) {
+            return false;
+        }
         uint32_t headerLength = readLE32(data + 4);
         if (headerLength < 16 || headerLength > size) {
             return false;
@@ -852,7 +716,7 @@ class WMFWParser {
             coeff.length = readLE32(data + pos + 16);
             pos += 20;
             coeff.data = data + pos;
-            coeff.payloadCrc = calculate_crc32(coeff.data, coeff.length);
+            coeff.payloadCrc = calculateCrc32(coeff.data, coeff.length);
             outImage->totalCoeffPayloadBytes += coeff.length;
             pos += (size_t(coeff.length) + 3) & ~size_t(3);
         }

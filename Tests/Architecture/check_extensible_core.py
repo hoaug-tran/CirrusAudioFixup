@@ -150,7 +150,10 @@ int main(){
  assert(!diag.updateBits(0,0xff,1)&&bus.calls==n);
  RegisterMap readonly(bus,c);n=bus.calls;assert(!readonly.write(0,1)&&bus.calls==n);
  Lock lock;bus.lock=&lock;RegisterMap locked(bus,c,true,&lock);
- assert(locked.updateBits(8,0xff,0x55)&&lock.calls==1&&!lock.held);bus.lock=nullptr;
+ assert(locked.updateBits(8,0xff,0x55)&&lock.calls==1&&!lock.held);
+ assert(!locked.pollBit(8,0xff,0,0)&&locked.lastReturn()==kIOReturnBadArgument&&lock.calls==2&&!lock.held);
+ assert(!locked.pollBit(8,0xff,0x99,2)&&locked.lastReturn()==kIOReturnTimeout&&lock.calls==5&&!lock.held);
+ bus.lock=nullptr;
  bus.failAt=bus.calls+1;value=0xdeadbeef;assert(!map.read(0,&value)&&value==0xdeadbeef&&map.lastReturn()==-99&&map.lastError()==-99);bus.failAt=0;
  // Eight-byte headers and a large controller limit still fit the fixed frame.
  Bus large;RegisterMapConfig pad;pad.paddingBytes=4;RegisterMap padded(large,pad,true);

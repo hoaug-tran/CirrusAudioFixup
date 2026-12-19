@@ -24,13 +24,14 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         IOReturn startPlayback() override;
         IOReturn stopPlayback() override;
         IOReturn safeShutdown() override;
+        void powerLost() override;
         void captureDiagnostics() override;
         IOReturn configureInterrupt(bool) override;
         IOReturn handleInterrupt() override;
         bool managesPlaybackTransitions() const override { return true; }
         IOReturn runtimeTick(const core::PlaybackContext&) override;
         bool playbackNeedsPreparation() const override;
-        bool playbackStartCancelled() const override { return mAmplifier.playbackStartCancelled; }
+        bool playbackStartCancelled() const override { return mAmplifier.playbackStartCancelled && !mAmplifier.playbackFaulted; }
         bool playbackPrepared() const override;
         bool playbackPending() const override { return mAmplifier.playbackTransition.pending() || mAmplifier.shutdownTransition.pending(); }
         bool playbackFaulted() const override;
@@ -46,10 +47,6 @@ namespace cirrus::devices::amplifiers::cs35l41 {
       private:
         friend class DriverRegisterIO;
         using AmplifierState = InstanceState;
-        struct RegisterSequence {
-            uint32_t reg, mask, value, delayUs;
-            bool updateBits;
-        };
         const platform::AmplifierDriverContext& mContext;
         platform::AmplifierHost& mHost;
         InstanceState mAmplifier{};
@@ -91,7 +88,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         bool updateRegisterBits(AmplifierState&, uint32_t, uint32_t, uint32_t, diagnostics::TraceSource = diagnostics::TRACE_OTHER);
         bool pollRegisterBit(AmplifierState&, uint32_t, uint32_t, uint32_t, uint32_t, diagnostics::TraceSource = diagnostics::TRACE_OTHER);
         bool configureCS35L41Interrupt(AmplifierState& amp, bool enabled);
-        void initializeFirmware(AmplifierState& amp, const char* phaseArg);
+        void initializeFirmware(AmplifierState& amp);
         bool applyCalibration(AmplifierState& amp, const FirmwareImage* image);
         bool checkProtectionStatus(AmplifierState& amp);
         bool stopPlayback(AmplifierState& amp);
@@ -105,7 +102,6 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         bool initializeCS35L41Device(AmplifierState& amp);
         uint32_t calculateRegistersCRC32(AmplifierState& amp);
         void dumpAllRegisters(AmplifierState& amp);
-        void runTimeBasedFSMCheck(AmplifierState& amp);
         bool unlockTestKey(AmplifierState& amp);
         bool lockTestKey(AmplifierState& amp);
         bool initializeHardwareErrata(AmplifierState& amp);
@@ -113,7 +109,6 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         bool unpackOTP(AmplifierState& amp);
         void snapshotRegisters(AmplifierState& amp, UInt32* snapshot);
         void compareRegisterSnapshots(AmplifierState& amp, const UInt32* oldSnapshot, const UInt32* newSnapshot);
-        bool applyRegisterSequence(AmplifierState& amp, const RegisterSequence* sequence, size_t count);
         bool applyPLL(AmplifierState& amp);
         bool applyASP(AmplifierState& amp);
         bool applyGPIO(AmplifierState& amp);
@@ -122,12 +117,9 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         bool bringUpDSP(AmplifierState& amp);
         bool verifyDSPAlive(AmplifierState& amp);
         bool parseDSPAlgorithms(AmplifierState& amp, FirmwareImage& outImage);
-        void uploadFirmware(AmplifierState& amp, const char* phaseArg);
         bool configureHardware(AmplifierState& amp);
         void logASPSnapshot(AmplifierState& amp);
-        void logDSPSnapshot(AmplifierState& amp);
         void logDSPBootReport(AmplifierState& amp);
-        void snapshotPlayback(AmplifierState& amp);
         void snapshotDiagnostics(AmplifierState& amp, const char* stage);
         void logPowerSnapshot(AmplifierState& amp);
         bool powerUpAmplifier(AmplifierState& amp);

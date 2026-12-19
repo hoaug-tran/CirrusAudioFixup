@@ -5,6 +5,9 @@
 #include "resources.hpp"
 #include "uploader.hpp"
 #include <vector>
+#if defined(__unix__) || defined(__APPLE__)
+#include <sys/mman.h>
+#endif
 
 void putBE(std::vector<uint8_t>& v, unsigned word, uint32_t n) {
     for (unsigned i = 0; i < 4; i++) {
@@ -18,6 +21,33 @@ void putLE(std::vector<uint8_t>& v, unsigned pos, uint32_t n) {
 }
 int main() {
     using cirrus::devices::amplifiers::cs35l41::selectFirmwareResource;
+#if defined(__unix__) || defined(__APPLE__)
+    {
+        // Anonymous virtual storage touches only the metadata pages. The last
+        // string must fit the declared region even when its offset nears 4 GiB.
+        constexpr size_t bytes = UINT32_MAX;
+        constexpr size_t mappingBytes = bytes + 4097;
+        auto* metadata = static_cast<uint8_t*>(mmap(nullptr, mappingBytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0));
+        assert(metadata != MAP_FAILED);
+        auto put = [&](size_t offset, uint32_t value) {
+            for (unsigned i = 0; i < 4; ++i) {
+                metadata[offset + i] = uint8_t(value >> (8 * i));
+            }
+        };
+        constexpr size_t lastHeader = 0xFFFFFFD0ULL;
+        put(12, 2);
+        put(20, uint32_t(lastHeader - 24));
+        put(lastHeader + 4, uint32_t(bytes - lastHeader - 8));
+        auto image = new FirmwareImage{};
+        assert(WMFWParser::parseWMFWAlgorithmData(metadata, bytes, image, 2));
+        assert(image->wmfwControlCount == 2);
+        *image = {};
+        metadata[lastHeader + 8] = 40;
+        assert(!WMFWParser::parseWMFWAlgorithmData(metadata, bytes, image, 2));
+        delete image;
+        assert(munmap(metadata, mappingBytes) == 0);
+    }
+#endif
     {
         using cirrus::devices::amplifiers::cs35l41::selectChannelCoefficients;
         uint8_t left[4]{}, right[4]{};
@@ -105,7 +135,7 @@ int main() {
     auto wmfw = cs35l41_dsp1_spk_prot_17aa3847_wmfw;
     auto wmfwSize = sizeof(cs35l41_dsp1_spk_prot_17aa3847_wmfw);
     assert(WMFWParser::parseWMFW(wmfw, wmfwSize, &fw));
-    assert(fw.fw_id == 0);
+    assert(fw.firmwareId == 0);
     std::vector<uint8_t> table(64);
     putBE(table, 3, 0x400A4);
     putBE(table, 4, 0x1500);
@@ -136,6 +166,17 @@ int main() {
     for (unsigned side = 0; side < 2; side++) {
         auto bin = side ? cs35l41_dsp1_spk_prot_17aa3847_spkid1_r0_bin : cs35l41_dsp1_spk_prot_17aa3847_spkid1_l0_bin;
         assert(WMFWParser::parseBIN(bin, 4984, &fw));
+        std::vector<uint8_t> format(bin, bin + 4984);
+        for (uint8_t revision : {1, 2, 3}) {
+            format[11] = revision;
+            assert(WMFWParser::parseBIN(format.data(), format.size(), &fw));
+        }
+        for (uint8_t revision : {0, 4, 255}) {
+            format[11] = revision;
+            assert(!WMFWParser::parseBIN(format.data(), format.size(), &fw));
+            assert(fw.coefficientCount == 0 && fw.totalCoeffPayloadBytes == 0);
+        }
+        assert(WMFWParser::parseBIN(bin, 4984, &fw));
         MappedImage mapped{};
         assert(WMFWMemoryMapper::mapCoefficients(fw, mapped));
         assert(mapped.regionCount == 2);
@@ -157,7 +198,7 @@ int main() {
             if (WMFWParser::parseBIN(bin, n, &fw)) {
                 assert(n >= 16 && fw.coefficientCount > 0);
             } else {
-                assert(fw.coefficientCount == 0 && fw.total_coeff_payload_bytes == 0);
+                assert(fw.coefficientCount == 0 && fw.totalCoeffPayloadBytes == 0);
             }
         }
         assert(!WMFWParser::parseBIN(bin, 200, &fw));

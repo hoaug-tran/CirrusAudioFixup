@@ -26,8 +26,8 @@ namespace cirrus::transport::amd {
         absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
         return ns / 1000;
     }
-    bool AMDSPIController::isD0() const {
-        if (!mProvider || !mPowerAvailable) {
+    bool AMDSPIController::providerIsD0() const {
+        if (!mProvider) {
             return false;
         }
         // Missing _PSC is legal. The owning service must still order all power
@@ -93,13 +93,13 @@ namespace cirrus::transport::amd {
             mLock = nullptr;
             return kIOReturnExclusiveAccess;
         }
-        mPowerAvailable = true;
-        if (!isD0()) {
+        if (!providerIsD0()) {
             shutdown();
             return kIOReturnNotReady;
         }
         mMap = provider->mapDeviceMemoryWithIndex(0);
-        if (!mMap || mMap->getLength() < AMDSPIEngine::kMinimumWindowBytes || !mMap->getVirtualAddress()) {
+        if (!mMap || mMap->getLength() < AMDSPIEngine::kMinimumWindowBytes || !mMap->getVirtualAddress() ||
+            (mMap->getVirtualAddress() & 3) != 0) {
             shutdown();
             return kIOReturnNoResources;
         }
@@ -107,7 +107,11 @@ namespace cirrus::transport::amd {
         result = mEngine.initialize(revision);
         if (result != kIOReturnSuccess) {
             shutdown();
+            return result;
         }
+        IOLockLock(mLock);
+        mPowerAvailable = true;
+        IOLockUnlock(mLock);
         return result;
     }
     IOReturn AMDSPIController::command(const SPIEndpoint& ep, const uint8_t* tx, size_t nt, uint8_t* rx, size_t nr) {
@@ -116,9 +120,12 @@ namespace cirrus::transport::amd {
         }
         // The owner serializes lifecycle and borrowers. AML must never run under
         // the controller transaction lock; it may acquire unrelated IOKit locks.
-        const bool powered = mWindow.base && isD0();
         IOLockLock(mLock);
-        IOReturn result = powered ? mEngine.command(ep, tx, nt, rx, nr) : kIOReturnNotReady;
+        const bool ready = mWindow.base && mPowerAvailable;
+        IOLockUnlock(mLock);
+        const bool powered = ready && providerIsD0();
+        IOLockLock(mLock);
+        IOReturn result = (powered && mWindow.base && mPowerAvailable) ? mEngine.command(ep, tx, nt, rx, nr) : kIOReturnNotReady;
         IOLockUnlock(mLock);
         return result;
     }
@@ -135,19 +142,27 @@ namespace cirrus::transport::amd {
         if (!mLock) {
             return kIOReturnNotReady;
         }
-        mPowerAvailable = true;
-        const bool powered = mWindow.base && isD0();
         IOLockLock(mLock);
-        IOReturn result = powered ? mEngine.resume() : kIOReturnNotReady;
-        if (result != kIOReturnSuccess) {
-            mPowerAvailable = false;
-        }
+        const bool hasWindow = mWindow.base != nullptr;
+        IOLockUnlock(mLock);
+        const bool powered = hasWindow && providerIsD0();
+        IOLockLock(mLock);
+        IOReturn result = (powered && mWindow.base) ? mEngine.resume() : kIOReturnNotReady;
+        mPowerAvailable = result == kIOReturnSuccess;
         IOLockUnlock(mLock);
         return result;
     }
     void AMDSPIController::shutdown() {
         // The owner has stopped/joined clients; no caller can wait on this lock.
-        const bool powered = mWindow.base && isD0();
+        bool hasPower = false;
+        if (mLock) {
+            IOLockLock(mLock);
+            hasPower = mWindow.base && mPowerAvailable;
+            IOLockUnlock(mLock);
+        } else {
+            hasPower = mWindow.base && mPowerAvailable;
+        }
+        const bool powered = hasPower && providerIsD0();
         if (mLock) {
             IOLockLock(mLock);
         }

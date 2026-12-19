@@ -22,8 +22,8 @@ IOReturn CirrusAudioFixup::lifecycleAction(OSObject* owner, void* operation, voi
     if (!self) {
         return kIOReturnBadArgument;
     }
-    const uintptr_t action = reinterpret_cast<uintptr_t>(operation);
-    if (action == 2) {
+    const auto action = static_cast<PowerAction>(reinterpret_cast<uintptr_t>(operation));
+    if (action == PowerAction::Stop) {
         const bool pending = self->mResumePending;
         self->mStartupPending = false;
         self->handlePowerChange(false);
@@ -33,7 +33,7 @@ IOReturn CirrusAudioFixup::lifecycleAction(OSObject* owner, void* operation, voi
             self->acknowledgeSetPowerState();
         }
     } else if (!self->mStopping) {
-        self->handlePowerChange(action != 0);
+        self->handlePowerChange(action != PowerAction::Sleep);
         if (self->mResumePending) {
             return kIOReturnNotReady;
         }
@@ -47,10 +47,11 @@ IOReturn CirrusAudioFixup::setPowerState(unsigned long state, IOService* device)
     }
     CIRRUS_LOG("BOOT_FLOW PM_CHANGE_BEGIN state=%lu", static_cast<unsigned long>(state));
     if (mCommandGate) {
-        IOReturn result = mCommandGate->runAction(lifecycleAction, reinterpret_cast<void*>(state));
+        const auto action = state != 0 ? PowerAction::Wake : PowerAction::Sleep;
+        IOReturn result = mCommandGate->runAction(lifecycleAction, reinterpret_cast<void*>(static_cast<uintptr_t>(action)));
         if (result == kIOReturnNotReady) {
             // IOKit expects an acknowledgement timeout in microseconds.
-            return 35000000;
+            return kPowerAckTimeoutUs;
         }
         if (result != kIOReturnSuccess) {
             CIRRUS_ERR("PM gate failed: 0x%08X", result);
@@ -138,6 +139,7 @@ void CirrusAudioFixup::handlePowerChange(bool powered) {
     } else {
         if (mStartupPending) {
             mPowerAvailable = true;
+            setProperty("Cirrus_PM_Powered", uint64_t(uint32_t(1)), 32);
             if (mProbeTimer) {
                 mProbeTimer->setTimeoutMS(10);
             }

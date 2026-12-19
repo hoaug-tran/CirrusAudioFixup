@@ -30,7 +30,7 @@ namespace cirrus::transport::amd {
             uint64_t nowUs() override;
             void delayUs(uint32_t us) override { IODelay(us); }
         };
-        bool isD0() const;
+        bool providerIsD0() const;
         static bool resolveRevision(IOACPIPlatformDevice* provider, AMDSPIRevision& revision);
         AMDSPIController(const AMDSPIController&) = delete;
         AMDSPIController& operator=(const AMDSPIController&) = delete;

@@ -15,6 +15,7 @@ parser.add_argument(
 args = parser.parse_args()
 suites = (
     "Platform/check_machine_matrix",
+    "Platform/check_all_machines_e2e",
     "Drivers/reproduce_host",
     "Drivers/check_registers",
     "Drivers/check_cs35l56_driver",
@@ -57,6 +58,8 @@ suites = (
     "Platform/check_runtime",
     "Platform/check_audio_events",
     "Drivers/check_firmware_identity",
+    "Build/check_linux_firmware_import",
+    "Drivers/check_firmware_catalog",
     "Architecture/check_architecture",
     "Build/check_release",
     "Build/check_build_policy",

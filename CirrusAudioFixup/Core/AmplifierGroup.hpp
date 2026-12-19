@@ -52,6 +52,16 @@ namespace cirrus::core {
                 IOReturn ret = mMembers[i]->startPlayback();
                 if (ret != kIOReturnSuccess) {
                     if (mMembers[i]->status().stage == AmplifierStage::Ready) {
+                        IOReturn rollbackErr = kIOReturnSuccess;
+                        for (size_t j = i; j > 0; --j) {
+                            IOReturn stopErr = mMembers[j - 1]->stopPlayback();
+                            if (rollbackErr == kIOReturnSuccess) {
+                                rollbackErr = stopErr;
+                            }
+                        }
+                        if (rollbackErr != kIOReturnSuccess) {
+                            return fail(rollbackErr, mCount);
+                        }
                         refreshPlaybackState();
                         return ret;
                     }
@@ -103,6 +113,8 @@ namespace cirrus::core {
             if (mStage != AmplifierStage::Suspended) {
                 return kIOReturnNotReady;
             }
+            const bool shouldResumePlayback = mResumePlayback;
+            mResumePlayback = false;
             for (size_t i = 0; i < mCount; ++i) {
                 IOReturn ret = mMembers[i]->resume();
                 if (ret != kIOReturnSuccess) {
@@ -110,7 +122,7 @@ namespace cirrus::core {
                 }
             }
             mStage = AmplifierStage::Ready;
-            return mResumePlayback ? startPlayback() : kIOReturnSuccess;
+            return shouldResumePlayback ? startPlayback() : kIOReturnSuccess;
         }
         IOReturn failRuntime(IOReturn failure) { return fail(failure, mCount); }
         void refreshPlaybackState() {
@@ -168,6 +180,7 @@ namespace cirrus::core {
                     member->detach();
                 }
             }
+            mResumePlayback = false;
             mStage = AmplifierStage::Faulted;
             return result;
         }

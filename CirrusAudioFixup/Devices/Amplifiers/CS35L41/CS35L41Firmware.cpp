@@ -1,6 +1,5 @@
 #include "Devices/Amplifiers/CS35L41/CS35L41Internal.hpp"
-#include "Devices/Amplifiers/CS35L41/Resources/FirmwareData.hpp"
-#include "Devices/Amplifiers/CS35L41/Resources/FirmwareSelection.hpp"
+#include "Devices/Amplifiers/CS35L41/Resources/FirmwareResolver.hpp"
 #include "Firmware/Calibration/EFICalibration.hpp"
 #include "Firmware/Calibration/EFICalibrationSource.hpp"
 #include "Firmware/WMFW/WMFWParser.hpp"
@@ -14,8 +13,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                selectChannelCoefficients(*resource, false, left) && selectChannelCoefficients(*resource, true, right);
     }
 
-    void CS35L41Driver::initializeFirmware(AmplifierState& amp, const char* phaseArg) {
-        (void)phaseArg;
+    void CS35L41Driver::initializeFirmware(AmplifierState& amp) {
         CIRRUS_LOG("starting full initialization for amplifier: %s", amp.name);
         amp.firmwareValidated = false;
         amp.dspAlive = false;
@@ -289,10 +287,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             return false;
         }
 
-        uint8_t ampIdx = (amp.channel == cirrus::core::AudioChannel::Right ||
-                          amp.address == cirrus::devices::amplifiers::cs35l41::registers::kI2cAddressRight)
-                             ? 1
-                             : 0;
+        uint8_t ampIdx = (amp.channel == cirrus::core::AudioChannel::Right) ? 1 : 0;
         bool foundData = false;
         bool invalidData = false;
         bool uidReadFailed = false;
@@ -335,7 +330,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                     if (hasTarget) {
                         uint32_t high = 0, low = 0;
                         uidReadFailed =
-                            !readRegister(amp, 0x00017044, &high, TRACE_FIRMWARE) || !readRegister(amp, 0x00017040, &low, TRACE_FIRMWARE);
+                            !readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegDieStatus2, &high, TRACE_FIRMWARE) ||
+                            !readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegDieStatus1, &low, TRACE_FIRMWARE);
                         siliconUid = (uint64_t(high) << 32) | low;
                     }
                     const auto selected = uidReadFailed ? firmware::EFICalibration::RecordSelection{}
@@ -408,15 +404,16 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             return true;
         }
 
-        bool ok = writeRegister(amp, addrAmbient, (uint32_t)ambientVal, TRACE_FIRMWARE) &&
-                  writeRegister(amp, addrR, r0Val, TRACE_FIRMWARE) && writeRegister(amp, addrStatus, statusVal, TRACE_FIRMWARE) &&
+        const uint32_t ambientWord = uint32_t(ambientVal) & 0x00FFFFFFU;
+        bool ok = writeRegister(amp, addrAmbient, ambientWord, TRACE_FIRMWARE) && writeRegister(amp, addrR, r0Val, TRACE_FIRMWARE) &&
+                  writeRegister(amp, addrStatus, statusVal, TRACE_FIRMWARE) &&
                   writeRegister(amp, addrChecksum, checksumVal, TRACE_FIRMWARE);
 
         uint32_t rbAmbient = 0, rbR = 0, rbStatus = 0, rbChecksum = 0;
         bool verified = ok && readRegister(amp, addrAmbient, &rbAmbient, TRACE_FIRMWARE) &&
                         readRegister(amp, addrR, &rbR, TRACE_FIRMWARE) && readRegister(amp, addrStatus, &rbStatus, TRACE_FIRMWARE) &&
-                        readRegister(amp, addrChecksum, &rbChecksum, TRACE_FIRMWARE) && rbAmbient == (uint32_t)ambientVal && rbR == r0Val &&
-                        rbStatus == statusVal && rbChecksum == checksumVal;
+                        readRegister(amp, addrChecksum, &rbChecksum, TRACE_FIRMWARE) && (rbAmbient & 0x00FFFFFFU) == ambientWord &&
+                        rbR == r0Val && rbStatus == statusVal && rbChecksum == checksumVal;
 
         char calProp[80];
         snprintf(calProp, sizeof(calProp), "Cirrus_Calibration_Status_%s", amp.name);
@@ -539,6 +536,12 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                     return true;
                 }
             }
+            for (size_t i = 0; i < cs35l41FirmwareCatalogCount; ++i) {
+                if (cs35l41FirmwareCatalog[i].runtimeEligible && cs35l41FirmwareCatalog[i].resource.subsystemVendor == vendor &&
+                    cs35l41FirmwareCatalog[i].resource.subsystemDevice == device) {
+                    return true;
+                }
+            }
             for (size_t i = 0; i < sizeof(kSsidQuirks) / sizeof(kSsidQuirks[0]); ++i) {
                 if (kSsidQuirks[i].fromVendor == vendor && kSsidQuirks[i].fromDevice == device) {
                     return true;
@@ -548,6 +551,31 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 }
             }
             return false;
+        };
+
+        auto readDataU32 = [](OSData* data) -> uint32_t {
+            uint32_t value = 0;
+            const void* bytes = (data && data->getLength() >= sizeof(value)) ? data->getBytesNoCopy() : nullptr;
+            if (bytes) {
+                memcpy(&value, bytes, sizeof(value));
+            }
+            return value;
+        };
+        auto readDataU16 = [](OSData* data) -> uint16_t {
+            uint16_t value = 0;
+            const void* bytes = (data && data->getLength() >= sizeof(value)) ? data->getBytesNoCopy() : nullptr;
+            if (bytes) {
+                memcpy(&value, bytes, sizeof(value));
+            }
+            return value;
+        };
+        auto readDataU8 = [](OSData* data) -> uint8_t {
+            uint8_t value = 0;
+            const void* bytes = (data && data->getLength() >= sizeof(value)) ? data->getBytesNoCopy() : nullptr;
+            if (bytes) {
+                memcpy(&value, bytes, sizeof(value));
+            }
+            return value;
         };
 
         IOService* audioController = getAudioController();
@@ -565,19 +593,37 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 subVendor = pciDev->configRead16(kIOPCIConfigSubSystemVendorID);
                 subDevice = pciDev->configRead16(kIOPCIConfigSubSystemID);
                 revisionId = pciDev->configRead8(kIOPCIConfigRevisionID);
+                if (vendorId == 0xFFFF) {
+                    vendorId = 0;
+                }
+                if (deviceId == 0xFFFF) {
+                    deviceId = 0;
+                }
+                if (subVendor == 0xFFFF) {
+                    subVendor = 0;
+                }
+                if (subDevice == 0xFFFF) {
+                    subDevice = 0;
+                }
+                if (revisionId == 0xFF) {
+                    revisionId = 0;
+                }
             }
 
             if (subVendor == 0 || subDevice == 0) {
                 OSData* subVenData = OSDynamicCast(OSData, audioController->getProperty("subsystem-vendor-id"));
                 if (subVenData && subVenData->getLength() >= 4) {
-                    subVendor = *((uint32_t*)subVenData->getBytesNoCopy()) & 0xFFFF;
+                    subVendor = readDataU32(subVenData) & 0xFFFF;
                 } else if (subVenData && subVenData->getLength() >= 2) {
-                    subVendor = *((uint16_t*)subVenData->getBytesNoCopy());
+                    subVendor = readDataU16(subVenData);
+                }
+                if (subVendor == 0xFFFF) {
+                    subVendor = 0;
                 }
 
                 OSData* subDevData = OSDynamicCast(OSData, audioController->getProperty("subsystem-id"));
                 if (subDevData && subDevData->getLength() >= 4) {
-                    uint32_t rawSub = *((uint32_t*)subDevData->getBytesNoCopy());
+                    uint32_t rawSub = readDataU32(subDevData);
                     if (subVendor == 0 && rawSub > 0xFFFF) {
                         uint16_t low = rawSub & 0xFFFF;
                         uint16_t high = rawSub >> 16;
@@ -592,32 +638,44 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                         subDevice = rawSub & 0xFFFF;
                     }
                 } else if (subDevData && subDevData->getLength() >= 2) {
-                    subDevice = *((uint16_t*)subDevData->getBytesNoCopy());
+                    subDevice = readDataU16(subDevData);
+                }
+                if (subVendor == 0xFFFF) {
+                    subVendor = 0;
+                }
+                if (subDevice == 0xFFFF) {
+                    subDevice = 0;
                 }
             }
 
             if (vendorId == 0 || deviceId == 0) {
                 OSData* venData = OSDynamicCast(OSData, audioController->getProperty("vendor-id"));
                 if (venData && venData->getLength() >= 4) {
-                    vendorId = *((uint32_t*)venData->getBytesNoCopy()) & 0xFFFF;
+                    vendorId = readDataU32(venData) & 0xFFFF;
                 } else if (venData && venData->getLength() >= 2) {
-                    vendorId = *((uint16_t*)venData->getBytesNoCopy());
+                    vendorId = readDataU16(venData);
+                }
+                if (vendorId == 0xFFFF) {
+                    vendorId = 0;
                 }
 
                 OSData* devData = OSDynamicCast(OSData, audioController->getProperty("device-id"));
                 if (devData && devData->getLength() >= 4) {
-                    deviceId = *((uint32_t*)devData->getBytesNoCopy()) & 0xFFFF;
+                    deviceId = readDataU32(devData) & 0xFFFF;
                 } else if (devData && devData->getLength() >= 2) {
-                    deviceId = *((uint16_t*)devData->getBytesNoCopy());
+                    deviceId = readDataU16(devData);
+                }
+                if (deviceId == 0xFFFF) {
+                    deviceId = 0;
                 }
             }
 
             if (revisionId == 0) {
                 OSData* revData = OSDynamicCast(OSData, audioController->getProperty("revision-id"));
                 if (revData && revData->getLength() >= 4) {
-                    revisionId = *((uint32_t*)revData->getBytesNoCopy());
+                    revisionId = readDataU32(revData);
                 } else if (revData && revData->getLength() >= 1) {
-                    revisionId = *((uint8_t*)revData->getBytesNoCopy());
+                    revisionId = readDataU8(revData);
                 }
             }
             char propPath[64];
@@ -692,7 +750,10 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                     subData = OSDynamicCast(OSData, entry->getProperty("IOHDACodecFunctionSubsystemID"));
                 }
                 if (subData && subData->getLength() >= 4) {
-                    codecSSID = *(const uint32_t*)subData->getBytesNoCopy();
+                    if (const auto* bytes = static_cast<const uint8_t*>(subData->getBytesNoCopy())) {
+                        codecSSID =
+                            uint32_t(bytes[0]) | (uint32_t(bytes[1]) << 8) | (uint32_t(bytes[2]) << 16) | (uint32_t(bytes[3]) << 24);
+                    }
                     if (codecSSID) {
                         break;
                     }
@@ -719,8 +780,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             ssid = codecSSID;
             subVendor = ssid >> 16;
             subDevice = ssid & 0xFFFF;
-        } else {
-            ssid = (subVendor << 16) | subDevice;
+        } else if (subVendor != 0 && subDevice != 0 && subVendor != 0xFFFF && subDevice != 0xFFFF) {
+            ssid = (uint32_t(subVendor) << 16) | subDevice;
         }
 
         // A verified binding supplies speaker-board identity even when the host
@@ -791,8 +852,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         amp.firmwareIdentityPending = false;
         amp.firmwareIdentityDeadlineMs = 0;
 
-        const FirmwareResource* foundRes =
-            selectFirmwareResource(cs35l41Firmware, cs35l41FirmwareCount, uint16_t(subVendor), uint16_t(subDevice), spkid);
+        const FirmwareResource* foundRes = resolveFirmwareResource(uint16_t(subVendor), uint16_t(subDevice), spkid, amp.revisionId);
 
         if (!foundRes) {
             if (spkid == UINT32_MAX) {
@@ -853,9 +913,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             return;
         }
 
-        if (foundRes->wmfwSize >= 4 && foundRes->wmfw[0] == 'W' && foundRes->wmfw[1] == 'M' && foundRes->wmfw[2] == 'F' &&
-            foundRes->wmfw[3] == 'W') {
-        } else {
+        if (foundRes->wmfw[0] != 'W' || foundRes->wmfw[1] != 'M' || foundRes->wmfw[2] != 'F' || foundRes->wmfw[3] != 'W') {
             CIRRUS_ERR("wmfw magic header verification failed for ssid %08X", ssid);
             OSString* statusStr = OSString::withCString("INVALID_RESOURCE");
             if (statusStr) {
@@ -942,7 +1000,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                    foundRes->fwName, static_cast<unsigned long>(amp.wmfwSize), fwVersion, fwCrc, foundRes->binName,
                    static_cast<unsigned long>(amp.binSize), binVersion, binCrc);
 
-        CIRRUS_LOG("tuning selection on %s: channel=%s spkid=%d bin=%s crc=0x%08X size=%lu (l0_crc=0x%08X r0_crc=0x%08X r0_present=%d)",
+        CIRRUS_LOG("tuning selection on %s: channel=%s spkid=%u bin=%s crc=0x%08X size=%lu (l0_crc=0x%08X r0_crc=0x%08X r0_present=%d)",
                    amp.name, isRight ? "RIGHT(r0)" : "LEFT(l0)", spkid, (isRight && foundRes->binRight) ? "r0" : "l0", binCrc,
                    static_cast<unsigned long>(chanBinSize), calculateCrc32(foundRes->bin, foundRes->binSize),
                    foundRes->binRight ? calculateCrc32(foundRes->binRight, foundRes->binRightSize) : 0, foundRes->binRight ? 1 : 0);
@@ -1021,8 +1079,6 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             return failBoot();
         }
 
-        uint64_t mpuStart = mach_absolute_time();
-
         checkedWrite(cirrus::devices::amplifiers::cs35l41::registers::kRegDsp1MpuLockConfig, 0x5555);
         checkedWrite(cirrus::devices::amplifiers::cs35l41::registers::kRegDsp1MpuLockConfig, 0xAAAA);
 
@@ -1055,10 +1111,6 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         if (!writesOk || !mpuLocked) {
             return failBoot();
         }
-
-        uint64_t mpuEnd = mach_absolute_time();
-        (void)mpuStart;
-        (void)mpuEnd;
 
         snprintf(propName, sizeof(propName), "Cirrus_DSP_MEM_WINDOW_%s", amp.name);
         statusStr = OSString::withCString("OK");
@@ -1215,26 +1267,28 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             uint32_t xmVioSts = 0, xmVioAddr = 0;
             uint32_t ymVioSts = 0, ymVioAddr = 0;
             uint32_t pmVioSts = 0, pmVioAddr = 0;
-            if (!readRegister(amp, 0x02BC3104, &xmVioSts)) {
+            if (!readRegister(amp, registers::kRegDsp1MpuXmVioStatus, &xmVioSts)) {
                 return failBoot();
             }
-            if (!readRegister(amp, 0x02BC3100, &xmVioAddr)) {
+            if (!readRegister(amp, registers::kRegDsp1MpuXmVioAddr, &xmVioAddr)) {
                 return failBoot();
             }
-            if (!readRegister(amp, 0x02BC310C, &ymVioSts)) {
+            if (!readRegister(amp, registers::kRegDsp1MpuYmVioStatus, &ymVioSts)) {
                 return failBoot();
             }
-            if (!readRegister(amp, 0x02BC3108, &ymVioAddr)) {
+            if (!readRegister(amp, registers::kRegDsp1MpuYmVioAddr, &ymVioAddr)) {
                 return failBoot();
             }
-            if (!readRegister(amp, 0x02BC3114, &pmVioSts)) {
+            if (!readRegister(amp, registers::kRegDsp1MpuPmVioStatus, &pmVioSts)) {
                 return failBoot();
             }
-            if (!readRegister(amp, 0x02BC3110, &pmVioAddr)) {
+            if (!readRegister(amp, registers::kRegDsp1MpuPmVioAddr, &pmVioAddr)) {
                 return failBoot();
             }
 
-            bool actualMpuFault = ((xmVioSts & 0x007E0000) != 0) || ((ymVioSts & 0x007E0000) != 0) || ((pmVioSts & 0x007E0000) != 0);
+            bool actualMpuFault = ((xmVioSts & registers::kMaskDspMpuViolation) != 0) ||
+                                  ((ymVioSts & registers::kMaskDspMpuViolation) != 0) ||
+                                  ((pmVioSts & registers::kMaskDspMpuViolation) != 0);
 
             CIRRUS_ERR("MPU FAULT REPORT on %s: XM vio_sts=0x%08X vio_addr=0x%08X | "
                        "YM vio_sts=0x%08X vio_addr=0x%08X | PM vio_sts=0x%08X vio_addr=0x%08X",
@@ -1248,16 +1302,16 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             }
 
             uint32_t scratch[4] = {0};
-            if (!readRegister(amp, 0x02B805C0, &scratch[0])) {
+            if (!readRegister(amp, registers::kRegDsp1Scratch1, &scratch[0])) {
                 return failBoot();
             }
-            if (!readRegister(amp, 0x02B805C8, &scratch[1])) {
+            if (!readRegister(amp, registers::kRegDsp1Scratch2, &scratch[1])) {
                 return failBoot();
             }
-            if (!readRegister(amp, 0x02B805D0, &scratch[2])) {
+            if (!readRegister(amp, registers::kRegDsp1Scratch3, &scratch[2])) {
                 return failBoot();
             }
-            if (!readRegister(amp, 0x02B805D8, &scratch[3])) {
+            if (!readRegister(amp, registers::kRegDsp1Scratch4, &scratch[3])) {
                 return failBoot();
             }
             CIRRUS_ERR("DSP SCRATCH on %s: s1=0x%08X s2=0x%08X s3=0x%08X s4=0x%08X "
@@ -1312,7 +1366,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         }
 
         uint8_t dummy[4] = {0};
-        if (bulkRead(amp, 0x02000000, dummy, 4, TRACE_DUMP)) {
+        if (bulkRead(amp, registers::kRegDsp1XMemoryPacked, dummy, 4, TRACE_DUMP)) {
             xmPass = true;
         }
 
@@ -1320,19 +1374,19 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         uint32_t ymVio = 0, ymVioAddr = 0;
         uint32_t pmVio = 0, pmVioAddr = 0;
         uint32_t sc1 = 0, sc2 = 0, sc3 = 0, sc4 = 0;
-        readable = readRegister(amp, 0x2BC3104, &xmVio, TRACE_DUMP) && readable;
-        readable = readRegister(amp, 0x2BC3100, &xmVioAddr, TRACE_DUMP) && readable;
-        readable = readRegister(amp, 0x2BC310C, &ymVio, TRACE_DUMP) && readable;
-        readable = readRegister(amp, 0x2BC3108, &ymVioAddr, TRACE_DUMP) && readable;
-        readable = readRegister(amp, 0x2BC3114, &pmVio, TRACE_DUMP) && readable;
-        readable = readRegister(amp, 0x2BC3110, &pmVioAddr, TRACE_DUMP) && readable;
-        readable = readRegister(amp, 0x2B805C0, &sc1, TRACE_DUMP) && readable;
-        readable = readRegister(amp, 0x2B805C8, &sc2, TRACE_DUMP) && readable;
-        readable = readRegister(amp, 0x2B805D0, &sc3, TRACE_DUMP) && readable;
-        readable = readRegister(amp, 0x2B805D8, &sc4, TRACE_DUMP) && readable;
+        readable = readRegister(amp, registers::kRegDsp1MpuXmVioStatus, &xmVio, TRACE_DUMP) && readable;
+        readable = readRegister(amp, registers::kRegDsp1MpuXmVioAddr, &xmVioAddr, TRACE_DUMP) && readable;
+        readable = readRegister(amp, registers::kRegDsp1MpuYmVioStatus, &ymVio, TRACE_DUMP) && readable;
+        readable = readRegister(amp, registers::kRegDsp1MpuYmVioAddr, &ymVioAddr, TRACE_DUMP) && readable;
+        readable = readRegister(amp, registers::kRegDsp1MpuPmVioStatus, &pmVio, TRACE_DUMP) && readable;
+        readable = readRegister(amp, registers::kRegDsp1MpuPmVioAddr, &pmVioAddr, TRACE_DUMP) && readable;
+        readable = readRegister(amp, registers::kRegDsp1Scratch1, &sc1, TRACE_DUMP) && readable;
+        readable = readRegister(amp, registers::kRegDsp1Scratch2, &sc2, TRACE_DUMP) && readable;
+        readable = readRegister(amp, registers::kRegDsp1Scratch3, &sc3, TRACE_DUMP) && readable;
+        readable = readRegister(amp, registers::kRegDsp1Scratch4, &sc4, TRACE_DUMP) && readable;
 
-        const uint32_t MPU_VIO_MASK = 0x007E0000;
-        bool mpuClean = ((xmVio & MPU_VIO_MASK) == 0 && (ymVio & MPU_VIO_MASK) == 0 && (pmVio & MPU_VIO_MASK) == 0);
+        bool mpuClean = ((xmVio & registers::kMaskDspMpuViolation) == 0 && (ymVio & registers::kMaskDspMpuViolation) == 0 &&
+                         (pmVio & registers::kMaskDspMpuViolation) == 0);
 
         CIRRUS_LOG("dsp status verify results for %s: core_reset=%s, core_en=%s, sysid=%s(0x%08X), "
                    "mailbox=%s(fw_status=%u), halo_state=0x%08X, xm_read=%s",
@@ -1360,7 +1414,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
     bool CS35L41Driver::parseDSPAlgorithms(AmplifierState& amp, FirmwareImage& outImage) {
         uint8_t table[40 + 31 * 24] = {};
         outImage.algorithmCount = 0;
-        if (!bulkRead(amp, 0x02800000, table, 40, TRACE_FIRMWARE)) {
+        if (!bulkRead(amp, registers::kRegDsp1XMemoryUnpacked, table, 40, TRACE_FIRMWARE)) {
             return false;
         }
         uint32_t count = WMFWParser::readUnpacked32BE(table, 9);
@@ -1373,7 +1427,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             if (chunk > 252) {
                 chunk = 252;
             }
-            if (!bulkRead(amp, static_cast<uint32_t>(0x02800000 + offset), table + offset, chunk, TRACE_FIRMWARE)) {
+            if (!bulkRead(amp, static_cast<uint32_t>(registers::kRegDsp1XMemoryUnpacked + offset), table + offset, chunk, TRACE_FIRMWARE)) {
                 return false;
             }
             offset += chunk;
@@ -1381,53 +1435,4 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         return WMFWParser::parseAlgorithmTable(table, length, outImage);
     }
 
-    void CS35L41Driver::uploadFirmware(AmplifierState& amp, const char* phaseArg) {
-        (void)phaseArg;
-        CIRRUS_LOG("starting firmware upload on %s", amp.name);
-
-        if (!amp.wmfwData || amp.wmfwSize == 0) {
-            CIRRUS_LOG("no wmfw firmware data present on %s, skipping upload", amp.name);
-            return;
-        }
-
-        FirmwareImage* image = (FirmwareImage*)IOMalloc(sizeof(FirmwareImage));
-        if (!image) {
-            CIRRUS_ERR("failed to allocate memory for firmware image on %s", amp.name);
-            return;
-        }
-
-        if (!WMFWParser::parseWMFW(amp.wmfwData, amp.wmfwSize, image)) {
-            CIRRUS_ERR("wmfw parsing failed on %s", amp.name);
-            IOFree(image, sizeof(FirmwareImage));
-            return;
-        }
-
-        MappedImage* mappedImg = (MappedImage*)IOMalloc(sizeof(MappedImage));
-        if (!mappedImg) {
-            CIRRUS_ERR("failed to allocate memory for mapped image on %s", amp.name);
-            IOFree(image, sizeof(FirmwareImage));
-            return;
-        }
-
-        if (!WMFWMemoryMapper::mapFirmwareImage(*image, *mappedImg)) {
-            CIRRUS_ERR("firmware mapping failed on %s", amp.name);
-            IOFree(mappedImg, sizeof(MappedImage));
-            IOFree(image, sizeof(FirmwareImage));
-            return;
-        }
-
-        auto* session = static_cast<UploadSession*>(IOMalloc(sizeof(UploadSession)));
-        DriverRegisterIO io(this, amp);
-        if (session && WMFWUploadScheduler::run(amp.name, io, *mappedImg, *session)) {
-            CIRRUS_LOG("firmware upload complete on %s", amp.name);
-        } else {
-            CIRRUS_ERR("firmware upload failed on %s", amp.name);
-        }
-
-        if (session) {
-            IOFree(session, sizeof(UploadSession));
-        }
-        IOFree(mappedImg, sizeof(MappedImage));
-        IOFree(image, sizeof(FirmwareImage));
-    }
 }

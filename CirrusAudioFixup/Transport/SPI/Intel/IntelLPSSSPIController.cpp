@@ -347,7 +347,7 @@ namespace cirrus::transport::intel {
                             return kIOReturnNotReady;
                         }
 #if defined(KERNEL)
-                        if (gCirrusDebug) {
+                        if (gCirrusDebug && mOwner) {
                             mOwner->setProperty("Cirrus_Intel_SPI_PMCSR_Before_D0", uint64_t(before), 32);
                         }
 #endif
@@ -357,7 +357,7 @@ namespace cirrus::transport::intel {
                         // D3hot -> D0 requires recovery before BAR/MMIO access.
                         IOSleep(10);
 #if defined(KERNEL)
-                        if (gCirrusDebug) {
+                        if (gCirrusDebug && mOwner) {
                             mOwner->setProperty("Cirrus_Intel_SPI_PMCSR_After_D0", uint64_t(mPCI->configRead16(pmcsrOffset)), 32);
                         }
 #endif
@@ -487,15 +487,46 @@ namespace cirrus::transport::intel {
         if (!mPCI || !mLock || !mOwner) {
             return kIOReturnNotReady;
         }
-        if (mWindow.base) {
-            return kIOReturnSuccess;
-        }
         auto* owner = mOwner;
         auto reject = [this](const char* reason, IOReturn result) {
             mBindFailureReason = reason;
             traceStage(mOwner, reason, result);
             return result;
         };
+        if (mWindow.base) {
+            if (!mSuspended) {
+                return kIOReturnSuccess;
+            }
+            const auto powerResult = acquirePower();
+            if (powerResult != kIOReturnSuccess) {
+                if (mPowerPending) {
+                    return powerResult;
+                }
+                shutdown();
+                return reject("INTEL_CONTROLLER_POWER_REQUEST_FAILED", powerResult);
+            }
+            IOLockLock(mLock);
+            IOReturn result = kIOReturnNotReady;
+            if (mWindow.base && pciIsD0()) {
+                mPCI->setMemoryEnable(true);
+                if (mPCI->configRead16(kIOPCIConfigCommand) & 2U) {
+                    result = mEngine.resume();
+                } else {
+                    mEngine.markOffline();
+                }
+            } else {
+                mEngine.markOffline();
+            }
+            if (result == kIOReturnSuccess) {
+                mSuspended = false;
+            }
+            IOLockUnlock(mLock);
+            if (result != kIOReturnSuccess) {
+                shutdown();
+                return reject("INTEL_CONTROLLER_ENGINE_INITIALIZATION_FAILED", result);
+            }
+            return kIOReturnSuccess;
+        }
         const auto powerResult = acquirePower();
         if (powerResult != kIOReturnSuccess) {
             if (mPowerPending) {
@@ -529,7 +560,8 @@ namespace cirrus::transport::intel {
             owner->setProperty("Cirrus_SPI_BAR_Physical", uint64_t(mMap->getPhysicalAddress()), 64);
         }
 #endif
-        if (!mMap || mMap->getLength() < LPSSSPIEngine::kMinimumWindowBytes || !mMap->getVirtualAddress()) {
+        if (!mMap || mMap->getLength() < LPSSSPIEngine::kMinimumWindowBytes || !mMap->getVirtualAddress() ||
+            (mMap->getVirtualAddress() & 3) != 0) {
             const char* reason = !mMap                                                    ? "INTEL_CONTROLLER_BAR_MAPPING_FAILED"
                                  : mMap->getLength() < LPSSSPIEngine::kMinimumWindowBytes ? "INTEL_CONTROLLER_BAR_TOO_SMALL"
                                                                                           : "INTEL_CONTROLLER_BAR_ADDRESS_UNAVAILABLE";
@@ -670,7 +702,11 @@ namespace cirrus::transport::intel {
                 // CS35L56 requires the following PING even if SYSTEM_RESET failed.
                 // Preserve the first error, and retain the bus through every delay.
                 if (delayUs) {
-                    IOSleep(delayUs / 1000 + (delayUs % 1000 != 0));
+                    if (delayUs < 1000) {
+                        IODelay(delayUs);
+                    } else {
+                        IOSleep(delayUs / 1000 + (delayUs % 1000 != 0));
+                    }
                 }
             }
         }
@@ -856,6 +892,7 @@ namespace cirrus::transport::intel {
         } else {
             mEngine.markOffline();
         }
+        mSuspended = true;
         IOLockUnlock(mLock);
         mPowerPending = false;
         if (mPowerClient) {
@@ -910,6 +947,9 @@ namespace cirrus::transport::intel {
         } else {
             mEngine.markOffline();
         }
+        if (result == kIOReturnSuccess) {
+            mSuspended = false;
+        }
         IOLockUnlock(mLock);
         mTracedSelects = 0;
         traceStage(mOwner, "RESUME_END", result);
@@ -918,6 +958,7 @@ namespace cirrus::transport::intel {
 
     void IntelLPSSSPIController::shutdown() {
         mPowerPending = false;
+        mSuspended = false;
         traceStage(mOwner, "SHUTDOWN_BEGIN");
         // The owner must have stopped and joined all callers before this method;
         // freeing a lock while another caller waits on it is not safe.

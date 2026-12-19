@@ -8,6 +8,13 @@ import plistlib
 import re
 
 
+def validate_firmware_resources(root, bundle):
+    for source in (root / "LICENSE.cirrus", root / "docs/firmware/WHENCE.cirrus"):
+        packaged = bundle / "Contents/Resources" / source.name
+        if not packaged.is_file() or packaged.read_bytes() != source.read_bytes():
+            raise ValueError(f"Missing or altered bundled firmware notice: {packaged}")
+
+
 def validate(changelog, info, tag=None):
     blocks = list(
         re.finditer(r"^## \[([^\]]+)\].*\n([\s\S]*?)(?=^## \[|\Z)", changelog, re.M)
@@ -55,6 +62,7 @@ def main():
         validate((root / "CHANGELOG.md").read_text(encoding="utf-8"), bundled, args.tag)
         if bundled.get("CFBundleIdentifier") != info.get("CFBundleIdentifier"):
             raise ValueError("Built bundle identifier differs from source")
+        validate_firmware_resources(root, args.bundle)
     if args.output_dir:
         args.output_dir.mkdir(parents=True, exist_ok=True)
         (args.output_dir / "RELEASE_NOTES.md").write_text(

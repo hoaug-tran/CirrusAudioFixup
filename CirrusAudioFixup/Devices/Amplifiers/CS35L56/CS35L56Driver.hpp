@@ -24,9 +24,11 @@ namespace cirrus::devices::amplifiers::cs35l56 {
             return mAmplifier.playbackActive ? stopPlayback() : kIOReturnSuccess;
         }
         IOReturn safeShutdown() override;
+        void powerLost() override;
         IOReturn runtimeTick(const core::PlaybackContext&) override;
         bool validatePlayback(const core::PlaybackContext&) override;
         bool managesPlaybackTransitions() const override { return true; }
+        bool playbackStartCancelled() const override { return mAmplifier.playbackStartCancelled && !mAmplifier.faulted; }
         bool playbackPrepared() const override { return mAmplifier.routePrepared && !mAmplifier.faulted; }
         bool playbackFaulted() const override { return mAmplifier.faulted; }
         core::ObservedPlayback observedPlayback() const override {
@@ -40,6 +42,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
         platform::AmplifierHost& mHost;
         InstanceState mAmplifier{};
         const FirmwareResource* mResource{nullptr};
+        uint32_t mRequiredFirmwareVersion{0};
         void probeAmplifier();
         bool writable() const;
         bool stopAt(const char*);

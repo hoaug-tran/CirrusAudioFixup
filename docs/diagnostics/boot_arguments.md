@@ -44,7 +44,7 @@ When using `-cirrusphase=<name>`, execution stops after the specified phase:
 - `asp`: Audio Serial Port configuration _(CS35L41)_.
 - `gpio`: GPIO pin functions _(CS35L41)_.
 - `platform`: Board profile resolution _(CS35L41)_.
-- `firmware`: Stops before uploading WMFW image _(CS35L41, CS35L56)_.
+- `firmware`: Stops after uploading WMFW/coefficients and applying calibration (before DSP bring-up on CS35L41, before ready verification on CS35L56).
 - `dsp`: Halts DSP core immediately after boot checks _(CS35L41, CS35L56)_.
 
 ---
@@ -53,7 +53,7 @@ When using `-cirrusphase=<name>`, execution stops after the specified phase:
 
 | Argument                    | Description                                                                                           |
 | :-------------------------- | :---------------------------------------------------------------------------------------------------- |
-| `-cirrusssid=<value>`       | Overrides detected subsystem ID for resource lookup (e.g., `0x103C89C6` or `103C89C6`).               |
+| `-cirrusssid=<value>`       | Overrides detected subsystem ID for resource lookup (e.g., `0x103C89C6`; use the `0x` prefix for hex because `PE_parse_boot_argn` parses bare numbers as decimal). |
 | `-cirrusspkid=<value>`      | Overrides speaker ID (0-255) for all channels when selecting CS35L41 firmware.                        |
 | `-cirrusspkidl=<value>`     | Overrides speaker ID for the left channel only on CS35L41 (takes precedence over shared ID).          |
 | `-cirrusspkidr=<value>`     | Overrides speaker ID for the right channel only on CS35L41 (takes precedence over shared ID).         |

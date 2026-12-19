@@ -18,19 +18,21 @@ parser.add_argument("--reference-dir", type=Path, required=True)
 parser.add_argument("--output", type=Path, required=True)
 args = parser.parse_args()
 reference = args.reference_dir
-header = (reference / "cs35l41.h").read_text()
-library = (reference / "cs35l41-lib.c").read_text()
+header = (reference / "cs35l41.h").read_text(encoding="utf-8")
+library = (reference / "cs35l41-lib.c").read_text(encoding="utf-8")
 macros = dict(re.findall(r"^#define\s+(\w+)\s+([^\n]+)", header, re.M))
 if (reference / "cs_dsp.c").exists():
     macros.update(
         re.findall(
-            r"^#define\s+(\w+)\s+([^\n]+)", (reference / "cs_dsp.c").read_text(), re.M
+            r"^#define\s+(\w+)\s+([^\n]+)", (reference / "cs_dsp.c").read_text(encoding="utf-8"), re.M
         )
     )
 macros.update(re.findall(r"^\s*(CSPL_\w+)\s*=\s*([^,\n]+),", header, re.M))
 
 
-def number(expression, values):
+def number(expression, values, seen=None):
+    if seen is None:
+        seen = frozenset()
     expression = re.sub(r"/\*.*?\*/", "", expression).strip()
     expression = re.sub(r"\b(0[xX][0-9a-fA-F]+|\d+)[uUlL]+\b", r"\1", expression)
     node = ast.parse(expression, mode="eval").body
@@ -39,15 +41,23 @@ def number(expression, values):
         if isinstance(n, ast.Constant) and isinstance(n.value, int):
             return n.value
         if isinstance(n, ast.Name):
-            return number(values[n.id], values)
+            if n.id in seen:
+                raise ValueError(f"Cyclic macro reference: {n.id}")
+            return number(values[n.id], values, seen | {n.id})
         if isinstance(n, ast.Call) and isinstance(n.func, ast.Name):
             a = [resolve(v) for v in n.args]
             if n.func.id == "BIT" and len(a) == 1:
+                if not 0 <= a[0] <= 63:
+                    raise ValueError(f"Shift out of bounds in {expression}")
                 return 1 << a[0]
             if n.func.id == "GENMASK" and len(a) == 2:
+                if not (0 <= a[1] <= a[0] <= 63):
+                    raise ValueError(f"GENMASK bounds invalid in {expression}")
                 return ((1 << (a[0] + 1)) - 1) ^ ((1 << a[1]) - 1)
         if isinstance(n, ast.BinOp):
             a, b = resolve(n.left), resolve(n.right)
+            if isinstance(n.op, (ast.LShift, ast.RShift)) and not 0 <= b <= 64:
+                raise ValueError(f"Shift out of bounds in {expression}")
             for kind, operation in (
                 (ast.LShift, lambda: a << b),
                 (ast.RShift, lambda: a >> b),
@@ -85,13 +95,13 @@ def array(source, name):
 
 registers = (
     ROOT / "CirrusAudioFixup/Devices/Amplifiers/CS35L41/Hardware/Registers.hpp"
-).read_text()
+).read_text(encoding="utf-8")
 constants = dict(
     re.findall(
         r"constexpr\s+(?:uint8_t|uint16_t|uint32_t)\s+(\w+)\s*=\s*([^;]+);", registers
     )
 )
-registry = ast.parse((ROOT / "Tests/Drivers/check_registers.py").read_text())
+registry = ast.parse((ROOT / "Tests/Drivers/check_registers.py").read_text(encoding="utf-8"))
 assignments = {
     n.targets[0].id: ast.literal_eval(n.value)
     for n in registry.body
@@ -164,7 +174,7 @@ for address, name in re.findall(r'\{\s*(0x[\da-fA-F]+),\s*"(CS35L41_\w+)"', regi
 checks = []
 otp = (
     ROOT / "CirrusAudioFixup/Devices/Amplifiers/CS35L41/Hardware/OTPMap.hpp"
-).read_text()
+).read_text(encoding="utf-8")
 for index in (1, 2):
     a, b = array(otp, "kOtpMap" + str(index)), array(library, "otp_map_" + str(index))
     checks.append(
@@ -177,7 +187,7 @@ for index in (1, 2):
     )
 errata = (
     ROOT / "CirrusAudioFixup/Devices/Amplifiers/CS35L41/Hardware/Errata.hpp"
-).read_text()
+).read_text(encoding="utf-8")
 a, b = (
     array(errata, "kCs35l41RevB2ErrataPatch"),
     array(library, "cs35l41_revb2_errata_patch"),
@@ -187,7 +197,7 @@ checks.append(
 )
 power = (
     ROOT / "CirrusAudioFixup/Devices/Amplifiers/CS35L41/PowerConfiguration.hpp"
-).read_text()
+).read_text(encoding="utf-8")
 for local, upstream in (("k1", "cs35l41_bst_k1_table"), ("k2", "cs35l41_bst_k2_table")):
     a, b = array(power, local), array(library, upstream)
     checks.append(dict(name="Boost " + local, entries=sum(map(len, a)), match=a == b))
@@ -218,7 +228,7 @@ inventory = []
 for path in sorted((ROOT / "CirrusAudioFixup").rglob("*")):
     if path.suffix not in (".hpp", ".cpp"):
         continue
-    for line, text in enumerate(path.read_text().splitlines(), 1):
+    for line, text in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         for literal in re.findall(
             r"\b(?:0[xX][0-9a-fA-F]+|\d+)(?:[uUlL]+)?\b", text.split("//")[0]
         ):
@@ -240,7 +250,7 @@ result = dict(
     limitations="Literal inventory is not semantic or hardware certification; unmapped symbols are uncovered.",
 )
 args.output.parent.mkdir(parents=True, exist_ok=True)
-args.output.write_text(json.dumps(result, indent=2) + "\n")
+args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
 print(
     f"{len(comparisons)} register + {len(descriptor_comparisons)} descriptor comparisons; tables={checks}; uncovered={len(uncovered)}; "
     f"literal occurrences={len(inventory)}; failures={failures}"

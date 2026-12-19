@@ -28,24 +28,14 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         // Reset by resource discovery on every cold start and wake. This is the
         // board/channel tuning gain, independent of the host volume slider.
         uint32_t tuningPcmGain{17};
-        uint32_t finalCrc{0};
 
         unsigned int monitorCount{0};
         bool initialized{false};
         bool dspAlive{false};
 
-        uint32_t lastIrq1Status1{0};
-        uint32_t lastIrq1Status3{0};
-        uint32_t lastPowerManagementStatus{0};
-        uint32_t lastMailbox2{0};
-        uint32_t lastStreamArbitrationError{0};
-        uint32_t lastClockDetect{0};
-        uint32_t lastStreamArbitrationControl{0};
-
         uint32_t lastTimestamp{0};
         bool playbackActive{false};
         bool playbackStartCancelled{false};
-        uint32_t playbackStableCount{0};
 
         struct InterestingControl {
             char name[64]{};

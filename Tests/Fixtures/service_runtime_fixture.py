@@ -39,6 +39,7 @@ FIXTURE_SHIM = r"""
         IOReturn loadFirmware() override{auto r=loadFirmwareFlow();if(r!=0)mAmplifier.playbackFaulted=true;return r;}
         IOReturn verifyReady() override{auto r=verifyReadyFlow();if(r!=0)mAmplifier.playbackFaulted=true;return r;}
         IOReturn safeShutdown() override{auto r=shutdownFlow();if(r!=0)mAmplifier.playbackFaulted=true;return r;}
+        void powerLost() override{mAmplifier.bringUpDisposition=cirrus::core::BringUpDisposition::Continue;mAmplifier.initialized=mAmplifier.firmwareValidated=mAmplifier.dspAlive=false;mAmplifier.playbackActive=mAmplifier.playbackFaulted=mAmplifier.playbackStartCancelled=false;mAmplifier.cleanupAttempts=mAmplifier.pllRecoveryAttempts=mAmplifier.pllRetryCooldown=0;mAmplifier.pllRecoveryPending=mAmplifier.clockWaitAfterCleanup=false;mAmplifier.playbackTransition={};mAmplifier.shutdownTransition={};mAmplifier.firmwareIdentityPending=false;mAmplifier.firmwareIdentityDeadlineMs=0;}
         IOReturn startPlayback() override{return owner.commitCS35L41Playback(mAmplifier);}
         IOReturn stopPlayback() override{return owner.stopPlayback(mAmplifier)?0:kIOReturnNotReady;}
         void captureDiagnostics() override{owner.captureCS35L41FailureSnapshot(mAmplifier,mAmplifier.diagnostic.latestFailure);}
@@ -50,7 +51,7 @@ FIXTURE_SHIM = r"""
         bool playbackNeedsPreparation() const override{return mAmplifier.initialized && !mAmplifier.playbackActive && (!mAmplifier.playbackFaulted || (mAmplifier.pllRecoveryPending && mAmplifier.pllRecoveryAttempts<3));}
         bool playbackPrepared() const override{return mAmplifier.initialized && !mAmplifier.playbackFaulted && mAmplifier.playbackTransition.phase==cirrus::devices::amplifiers::cs35l41::PlaybackPhase::Prepared;}
         bool playbackFaulted() const override{return mAmplifier.playbackFaulted && (!mAmplifier.pllRecoveryPending || mAmplifier.pllRecoveryAttempts>=3);}
-        bool playbackStartCancelled() const override{return mAmplifier.playbackStartCancelled;}
+        bool playbackStartCancelled() const override{return mAmplifier.playbackStartCancelled && !mAmplifier.playbackFaulted;}
         bool playbackPending() const override{return mAmplifier.playbackTransition.pending() || mAmplifier.shutdownTransition.pending();}
         IOReturn cancelPlayback() override{if(!mAmplifier.shutdownTransition.pending() && mAmplifier.cleanupAttempts<3 && (mAmplifier.playbackActive || mAmplifier.playbackTransition.pending()))owner.stopRuntimePlayback(mAmplifier);return 0;}
         cirrus::core::ObservedPlayback observedPlayback() const override{return mAmplifier.playbackActive?cirrus::core::ObservedPlayback::Active:cirrus::core::ObservedPlayback::Idle;}
@@ -75,7 +76,7 @@ FIXTURE_SHIM = r"""
         bool stopPlayback(AmplifierState& a){return owner.stopPlayback(a);}
         void discoverFirmware(AmplifierState& a){owner.discoverFirmware(a);}
         void logASPSnapshot(AmplifierState& a){owner.logASPSnapshot(a);}
-        void initializeFirmware(AmplifierState& a,const char* p){owner.initializeFirmware(a,p);}
+        void initializeFirmware(AmplifierState& a){owner.initializeFirmware(a);}
 """
 DRIVER = driver_source()
 for flow in (

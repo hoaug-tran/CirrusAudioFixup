@@ -16,6 +16,7 @@ with tempfile.TemporaryDirectory(prefix="cirrus-gpio-binding-") as directory:
     (tmp / "test.cpp").write_text(r"""
 #define KERNEL 1
 #include "Platform/ACPI/ACPIBoardMetadata.hpp"
+#include "Platform/ACPI/ACPIGPIOAccess.hpp"
 #include "Transport/SPI/Intel/IntelSPIChipSelects.hpp"
 using namespace cirrus::transport;
 using namespace cirrus::transport::intel;
@@ -325,6 +326,17 @@ int main(){
    assert(comm1Map->r[resetOffset/4]==0x44000201);
   }
   assert(!tglGpio.opened&&tglGpio.opens==1&&tglGpio.closes==1&&comm1Map->refs==1&&comm2Map->refs==1);
+ }
+ // Oversized caller buffer (>16 bytes) and long _HID string must never overflow candidate[16].
+ {
+  IOACPIPlatformDevice longHidGpio;
+  longHidGpio.values["_HID"]=make<OSString>("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
+  char wideHid[64]{};
+  assert(extractGPIOProviderHID(&longHidGpio,wideHid,sizeof(wideHid)));
+  assert(strlen(wideHid)==15 && !strcmp(wideHid,"ABCDEFGHIJKLMNO"));
+  longHidGpio.values["_CID"]=make<OSString>("INTC1056");
+  assert(extractGPIOProviderHID(&longHidGpio,wideHid,sizeof(wideHid)));
+  assert(!strcmp(wideHid,"INTC1056"));
  }
 }
 """)

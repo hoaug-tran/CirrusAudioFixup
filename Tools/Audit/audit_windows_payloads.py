@@ -12,6 +12,7 @@ import math
 import re
 import struct
 import xml.etree.ElementTree as ET
+from xml.parsers import expat
 from pathlib import Path
 
 
@@ -59,6 +60,19 @@ def audit_nahimic(path):
     This report must never be used as a register-write recipe.
     """
     data = path.read_bytes()
+
+    def disallow_dtd(*_):
+        raise ValueError(f"XML DTD/entity declarations are disallowed in {path}")
+
+    checker = expat.ParserCreate()
+    checker.StartDoctypeDeclHandler = disallow_dtd
+    checker.EntityDeclHandler = disallow_dtd
+    checker.UnparsedEntityDeclHandler = disallow_dtd
+    checker.NotationDeclHandler = disallow_dtd
+    try:
+        checker.Parse(data, True)
+    except expat.ExpatError as error:
+        raise ET.ParseError(str(error)) from error
     root = ET.fromstring(data)
     fields = {}
     for setting in root.iter():
@@ -104,19 +118,29 @@ def audit_nahimic(path):
 
 
 def audit(header, roots, drivers):
+    max_payload_bytes = 16 * 1024 * 1024
+    max_driver_bytes = 64 * 1024 * 1024
     arrays = embedded_payloads(header)
     candidates = {}
     configurations = []
     for root in roots:
         if not root.is_dir():
             raise ValueError(f"Missing package directory: {root}")
+        resolved_root = root.resolve()
         for path in sorted(root.rglob("*")):
-            if not path.is_file():
+            if path.is_symlink() or not path.is_file():
+                continue
+            resolved_path = path.resolve()
+            if not resolved_path.is_relative_to(resolved_root):
                 continue
             if path.suffix.lower() in (".wmfw", ".bin", ".bincfg"):
+                if path.stat().st_size > max_payload_bytes:
+                    raise ValueError(f"Payload file exceeds size limit: {path}")
                 data = path.read_bytes()
                 candidates.setdefault(digest(data), []).append(str(path))
             elif path.suffix.lower() == ".inf":
+                if path.stat().st_size > max_payload_bytes:
+                    raise ValueError(f"INF file exceeds size limit: {path}")
                 data = path.read_bytes()
                 encoding = (
                     "utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
@@ -157,6 +181,10 @@ def audit(header, roots, drivers):
         )
     binaries = []
     for path in drivers:
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"Refusing non-regular or symlinked driver binary: {path}")
+        if path.stat().st_size > max_driver_bytes:
+            raise ValueError(f"Driver binary exceeds size limit: {path}")
         data = path.read_bytes()
         binaries.append(
             {

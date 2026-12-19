@@ -53,9 +53,14 @@ namespace cirrus::devices::amplifiers::cs35l56 {
     }
     IOReturn CS35L56Driver::startPlayback() {
         using namespace registers;
-        if (!writable() || !mAmplifier.initialized || !mAmplifier.calibrated || mAmplifier.faulted || !mAmplifier.routePrepared ||
-            !mHost.routeUnchanged(mAmplifier.routeGeneration)) {
+        mAmplifier.playbackStartCancelled = false;
+        if (!writable() || !mAmplifier.initialized || !mAmplifier.calibrated || mAmplifier.faulted || !mAmplifier.routePrepared) {
             return kIOReturnNotPermitted;
+        }
+        if (!mHost.routeUnchanged(mAmplifier.routeGeneration)) {
+            mAmplifier.routePrepared = false;
+            mAmplifier.playbackStartCancelled = true;
+            return kIOReturnNotReady;
         }
         if (mAmplifier.playbackActive) {
             return kIOReturnSuccess;
@@ -65,10 +70,20 @@ namespace cirrus::devices::amplifiers::cs35l56 {
             bool committed{false};
             ~PlaybackCleanup() {
                 if (!committed) {
-                    driver.stopPlayback();
+                    (void)driver.stopPlayback();
                 }
             }
         } cleanup{*this};
+        auto cancelStart = [&]() -> IOReturn {
+            cleanup.committed = true;
+            const IOReturn stopResult = stopPlayback();
+            if (stopResult == kIOReturnSuccess && !mAmplifier.faulted) {
+                mAmplifier.playbackStartCancelled = true;
+                return kIOReturnNotReady;
+            }
+            mAmplifier.playbackStartCancelled = false;
+            return stopResult != kIOReturnSuccess ? stopResult : kIOReturnNotReady;
+        };
         // Revalidate after idle or possible power loss before any AUDIO_PLAY.
         const auto verified = verifyReady();
         if (verified != kIOReturnSuccess) {
@@ -79,14 +94,15 @@ namespace cirrus::devices::amplifiers::cs35l56 {
             return protection;
         }
         if (!mHost.routeUnchanged(mAmplifier.routeGeneration)) {
-            return kIOReturnNotReady;
+            return cancelStart();
         }
         if (!DSPControl::sendMailbox(mContext.io, kCommandAudioPlay, delayUs)) {
             return transferFailure(diagnostics::DIAG_DSP_BOOT);
         }
         uint32_t state = 0;
         bool ready = false;
-        for (uint32_t elapsed = 0; elapsed <= kPS0TimeoutUs; elapsed += kPS0PollUs) {
+        const uint64_t ps0Started = mach_absolute_time();
+        for (uint32_t elapsed = 0;; elapsed += kPS0PollUs) {
             if (!mContext.io.read(kRegTransducerState, &state)) {
                 return transferFailure(diagnostics::DIAG_DSP_BOOT, kRegTransducerState);
             }
@@ -94,22 +110,23 @@ namespace cirrus::devices::amplifiers::cs35l56 {
                 ready = true;
                 break;
             }
-            if (elapsed < kPS0TimeoutUs) {
-                delayUs(kPS0PollUs);
+            uint64_t elapsedNs = 0;
+            absolutetime_to_nanoseconds(mach_absolute_time() - ps0Started, &elapsedNs);
+            if (elapsedNs / 1000 >= kPS0TimeoutUs || elapsed >= kPS0TimeoutUs) {
+                break;
             }
+            delayUs(kPS0PollUs);
         }
         if (!ready) {
             return fail(kIOReturnTimeout, diagnostics::DIAG_DSP_BOOT, kRegTransducerState);
         }
         if (!mHost.routeUnchanged(mAmplifier.routeGeneration)) {
-            stopPlayback();
-            return kIOReturnNotReady;
+            return cancelStart();
         }
         const uint32_t channel = (mContext.bindingIndex < mContext.board.count)
                                      ? mContext.board.amplifiers[mContext.bindingIndex].channelIndex
                                      : mContext.endpoint.spiChipSelect;
         if (channel > 31) {
-            stopPlayback();
             return fail(kIOReturnUnsupported, diagnostics::DIAG_PLAYBACK_INVARIANT);
         }
         const uint32_t aspMask = kAspReceiveMask | (1U << channel);
@@ -117,14 +134,20 @@ namespace cirrus::devices::amplifiers::cs35l56 {
         if (!mContext.io.write(kRegAspEnables, aspMask) || !mContext.io.read(kRegAspEnables, &enables)) {
             return transferFailure(diagnostics::DIAG_PLAYBACK_INVARIANT);
         }
-        if (enables != aspMask || !mHost.routeUnchanged(mAmplifier.routeGeneration)) {
+        if (enables != aspMask) {
             return fail(kIOReturnNotReady, diagnostics::DIAG_PLAYBACK_INVARIANT);
+        }
+        if (!mHost.routeUnchanged(mAmplifier.routeGeneration)) {
+            return cancelStart();
         }
         if (!mContext.io.write(kRegUserMute, 0) || !mContext.io.read(kRegUserMute, &mute)) {
             return transferFailure(diagnostics::DIAG_PLAYBACK_INVARIANT);
         }
-        if (enables != aspMask || mute || !mHost.routeUnchanged(mAmplifier.routeGeneration)) {
+        if (mute) {
             return fail(kIOReturnNotReady, diagnostics::DIAG_PLAYBACK_INVARIANT);
+        }
+        if (!mHost.routeUnchanged(mAmplifier.routeGeneration)) {
+            return cancelStart();
         }
         mAmplifier.playbackActive = true;
         cleanup.committed = true;
@@ -161,7 +184,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
         if (!mContext.io.read(kRegUserMute, &mute)) {
             failed(kRegUserMute);
         } else if (mute != 1) {
-            const auto error = fail(kIOReturnNotReady, diagnostics::DIAG_IDLE_ROLLBACK, kRegUserMute);
+            const auto error = fail(kIOReturnNotReady, diagnostics::DIAG_IDLE_ROLLBACK, kRegUserMute, 1, mute);
             if (result == kIOReturnSuccess) {
                 result = error;
             }
@@ -169,7 +192,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
         if (!mContext.io.read(kRegAspEnables, &enables)) {
             failed(kRegAspEnables);
         } else if (enables) {
-            const auto error = fail(kIOReturnNotReady, diagnostics::DIAG_IDLE_ROLLBACK, kRegAspEnables);
+            const auto error = fail(kIOReturnNotReady, diagnostics::DIAG_IDLE_ROLLBACK, kRegAspEnables, 0, enables);
             if (result == kIOReturnSuccess) {
                 result = error;
             }

@@ -4,7 +4,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Fixtures"))
 from production_source_fixture import method
 from production_source_fixture import source as production_source, chip_state
-import re
 import subprocess
 import tempfile
 from service_runtime_fixture import PRODUCTION_DRIVER, FIELDS, BIND, IOLIB
@@ -36,7 +35,6 @@ names = [
     "publishRuntimeStatus",
     "applyPLL",
     "applyASP",
-    "applyRegisterSequence",
     "powerUpAmplifier",
     "verifyIdleConfiguration",
 ]
@@ -195,7 +193,6 @@ using UInt8=uint8_t;
 using UInt16=uint16_t;
 using UInt32=uint32_t;
 using IOReturn=int;
-struct RegisterSequence { UInt32 reg,mask,value,delayUs; bool updateBits; };
 constexpr bool kOSBooleanTrue=true;
 #define kVoodooI2CTransferKey "VoodooI2CTransfer"
 #define kVoodooI2CTransfer10Bit 0x0001
@@ -515,12 +512,12 @@ public:
         a.firmwareIdentityPending=!identityAvailable;
     }
     void captureCS35L41FailureSnapshot(AmplifierState&,DiagnosticFailure){}
-    IOReturn initializeCS35L41Hardware(CS35L41Amp& a){if(!a.firmwareIdentityPending)++identityInitializations;a.initialized=false;a.bringUpDisposition=cirrus::core::BringUpDisposition::Continue;return 0;}
+    IOReturn initializeCS35L41Hardware(CS35L41Amp& a){if(!a.firmwareIdentityPending)++identityInitializations;a.initialized=false;a.playbackActive=false;a.playbackFaulted=false;a.playbackStartCancelled=false;a.cleanupAttempts=0;a.pllRecoveryPending=false;a.pllRecoveryAttempts=0;a.pllRetryCooldown=0;a.clockWaitAfterCleanup=false;a.playbackTransition={};a.shutdownTransition={};a.bringUpDisposition=cirrus::core::BringUpDisposition::Continue;return 0;}
     IOReturn loadCS35L41Firmware(CS35L41Amp& a){a.bringUpDisposition=a.firmwareIdentityPending?cirrus::core::BringUpDisposition::Wait:cirrus::core::BringUpDisposition::Continue;return 0;}
     IOReturn verifyCS35L41Ready(CS35L41Amp& a){a.initialized=true;return 0;}
     IOReturn shutdownCS35L41(CS35L41Amp& a){bool stopped=stopPlayback(a);bool halted=stopDSP(a);a.initialized=false;a.firmwareValidated=false;return stopped&&halted?0:kIOReturnNotReady;}
     void bringUpAmplifiers(){if(mNeedsReinitialization)++restores;if(bindAmplifierDrivers())mAmplifierManager.bringUp();}
-    void initializeFirmware(CS35L41Amp&,const char*) {}
+    void initializeFirmware(CS35L41Amp&) {}
     static const char* failureName(DiagnosticFailure) { return "failure"; }
     static const char* stageName(DriverStage) { return "stage"; }
     // Existing lifecycle tests drive the production callback until a pending
@@ -1199,6 +1196,101 @@ int main() {
     checkNew(irqDriver.properties["Cirrus_Amp_IRQ_Mode"]=="FAULT_LATCHED_IRQ_DISABLED","IRQ fault evidence survives polling fallback");
     checkNew(irqDriver.numericProperties.count("Cirrus_Runtime_0_IRQ_Return")==1 && irqDriver.numericProperties["Cirrus_Runtime_0_IRQ_Return"]<=UINT32_MAX,"IRQ native failure is published as raw 32 bits");
     checkNew(irqDriver.properties["Cirrus_Driver_Verdict"]=="FAULT_LATCHED","IRQ fault immediately updates aggregate verdict");
+    CirrusAudioFixup irqActiveShutdown;
+    IOInterruptEventSource irqActiveSource;
+    Timer irqActiveTimer;
+    irqActiveShutdown.mAmpInterrupt=&irqActiveSource;
+    irqActiveShutdown.mProbeTimer=&irqActiveTimer;
+    irqActiveShutdown.runBackgroundMonitor();
+    checkNew(irqActiveShutdown.mAmplifiers[0].playbackActive,"active IRQ test reaches playback before protection fault");
+    irqActiveTimer.lastDelay=100;
+    irqActiveShutdown.regs[0x10010]=0x80;
+    CirrusAudioFixup::amplifierInterruptReceived(reinterpret_cast<OSObject*>(&irqActiveShutdown),&irqActiveSource,1);
+    checkNew(!irqActiveSource.enabled && irqActiveShutdown.mAmplifiers[0].playbackFaulted &&
+                 irqActiveShutdown.mAmplifiers[0].shutdownTransition.pending() && irqActiveTimer.lastDelay==1,
+             "protection IRQ during active playback re-arms 1 ms probe timer to finish pending async shutdown");
+    for(unsigned step=0; step<8 && irqActiveShutdown.mAmplifiers[0].shutdownTransition.pending(); ++step) {
+        irqActiveShutdown.runMonitorStep();
+    }
+    checkNew(!irqActiveShutdown.mAmplifiers[0].playbackActive && !irqActiveShutdown.mAmplifiers[0].shutdownTransition.pending() &&
+                 irqActiveShutdown.mAmplifiers[0].cleanupAttempts==0 && irqActiveShutdown.mAmplifiers[0].playbackFaulted,
+             "protection IRQ async shutdown completes to safe muted state and resets cleanupAttempts while keeping fault latched");
+    // Reproducer A (Must Fix #1): 3 cycles of PLL loss + clean shutdown + headphone-event recovery must NOT leak cleanupAttempts to 3.
+    {
+        CirrusAudioFixup pllLeak;
+        IOInterruptEventSource pllIrqSource;
+        Timer pllTimer;
+        pllLeak.mAmpInterrupt=&pllIrqSource;
+        pllLeak.mProbeTimer=&pllTimer;
+        pllLeak.mAudioState={true,true,true,true,1};
+        for(unsigned cycle=0; cycle<3; ++cycle) {
+            pllLeak.pll=true;
+            pllLeak.mAudioState={true,true,true,true,cycle*2+1};
+            pllLeak.runBackgroundMonitor();
+            checkNew(pllLeak.mAmplifiers[0].playbackActive,"PLL leak test reaches active playback");
+            pllLeak.pll=false;
+            pllLeak.runBackgroundMonitor();
+            checkNew(!pllLeak.mAmplifiers[0].playbackActive && pllLeak.mAmplifiers[0].playbackFaulted &&
+                         pllLeak.mAmplifiers[0].pllRecoveryPending && pllLeak.mAmplifiers[0].cleanupAttempts==0,
+                     "verified safe shutdown after PLL fault resets cleanupAttempts");
+            pllLeak.mAudioState={true,false,true,false,cycle*2+2};
+            pllLeak.runBackgroundMonitor();
+            checkNew(!pllLeak.mAmplifiers[0].playbackFaulted && pllLeak.mAmplifiers[0].cleanupAttempts==0,
+                     "headphone-event PLL recovery resets fault and cleanupAttempts");
+        }
+        pllLeak.pll=true;
+        pllLeak.mAudioState={true,true,true,true,9};
+        pllLeak.runBackgroundMonitor();
+        checkNew(pllLeak.mAmplifiers[0].playbackActive && pllLeak.mAmplifiers[0].cleanupAttempts==0,
+                 "4th playback cycle starts with cleanupAttempts==0");
+        pllLeak.regs[0x10010]=0x80;
+        CirrusAudioFixup::amplifierInterruptReceived(reinterpret_cast<OSObject*>(&pllLeak),&pllIrqSource,1);
+        checkNew(pllLeak.mAmplifiers[0].shutdownTransition.pending() && pllTimer.lastDelay==1,
+                 "protection IRQ after 3 headphone PLL recovery cycles still initiates mute shutdown");
+        for(unsigned step=0; step<8 && pllLeak.mAmplifiers[0].shutdownTransition.pending(); ++step) {
+            pllLeak.runMonitorStep();
+        }
+        checkNew(!pllLeak.mAmplifiers[0].playbackActive && pllLeak.mAmplifiers[0].playbackFaulted,
+                 "protection IRQ after 3 headphone PLL recovery cycles completes hardware mute");
+    }
+    // Reproducer B (Must Fix #1): fault + suspend/resume must NOT leave stale cleanupAttempts across wake.
+    {
+        CirrusAudioFixup pmLeak;
+        IOInterruptEventSource pmIrqSource;
+        Timer pmTimer;
+        pmLeak.mAmpInterrupt=&pmIrqSource;
+        pmLeak.mProbeTimer=&pmTimer;
+        pmLeak.runBackgroundMonitor();
+        checkNew(pmLeak.mAmplifiers[0].playbackActive,"PM leak test reaches playback");
+        pmLeak.regs[0x10010]=0x80;
+        CirrusAudioFixup::amplifierInterruptReceived(reinterpret_cast<OSObject*>(&pmLeak),&pmIrqSource,1);
+        checkNew(pmLeak.mAmplifiers[0].shutdownTransition.pending(),"fault starts pending shutdown before sleep");
+        pmLeak.handlePowerChange(false);
+        pmLeak.regs[0x10010]=0;
+        pmLeak.handlePowerChange(true);
+        checkNew(pmLeak.mAmplifiers[0].cleanupAttempts==0 && !pmLeak.mAmplifiers[0].playbackFaulted,
+                 "wake reinitialization resets cleanupAttempts and stale fault");
+        // Restore mock DSP/HDA readiness after wake (mock loadCS35L41Firmware does not reload DSP).
+        pmLeak.mAmplifiers[0].firmwareValidated=true;
+        pmLeak.mAmplifiers[0].dspAlive=true;
+        pmLeak.mAmplifiers[0].monitorCount=1;
+        pmLeak.regs[CS35L41_DSP1_CCM_CORE_CTRL]=HALO_CORE_EN;
+        pmLeak.regs[pmLeak.mAmplifiers[0].haloStateRegister]=2;
+        pmLeak.mHdaControllerObserved=pmLeak.mHdaStreamActive=pmLeak.mHdaConverterPrepared=true;
+        pmLeak.mHdaLastStreamTag=1;
+        pmLeak.mHdaLastFormat=0x0031;
+        pmLeak.runBackgroundMonitor();
+        checkNew(pmLeak.mAmplifiers[0].playbackActive,"post-wake playback activates cleanly");
+        pmLeak.regs[0x10010]=0x80;
+        CirrusAudioFixup::amplifierInterruptReceived(reinterpret_cast<OSObject*>(&pmLeak),&pmIrqSource,1);
+        checkNew(pmLeak.mAmplifiers[0].shutdownTransition.pending() && pmTimer.lastDelay==1,
+                 "post-wake protection IRQ still initiates mute shutdown");
+        for(unsigned step=0; step<8 && pmLeak.mAmplifiers[0].shutdownTransition.pending(); ++step) {
+            pmLeak.runMonitorStep();
+        }
+        checkNew(!pmLeak.mAmplifiers[0].playbackActive && pmLeak.mAmplifiers[0].playbackFaulted,
+                 "post-wake protection IRQ completes hardware mute");
+    }
     CirrusAudioFixup irqSetupFault;
     assert(irqSetupFault.bindAmplifierDrivers() && irqSetupFault.mAmplifierManager.bringUp()==0);
     irqSetupFault.failAt=2;

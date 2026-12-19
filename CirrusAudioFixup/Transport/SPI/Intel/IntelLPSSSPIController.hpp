@@ -116,6 +116,7 @@ namespace cirrus::transport::intel {
         uint64_t mPowerStartedNs{0};
         unsigned mPowerSamples{0};
         bool mPowerPending{false};
+        bool mSuspended{false};
         IOPMPowerState mPowerStates[2]{};
         IOMemoryMap* mMap{nullptr};
         IOLock* mLock{nullptr};

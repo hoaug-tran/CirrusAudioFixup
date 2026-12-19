@@ -111,6 +111,13 @@ void CirrusAudioFixup::amplifierInterruptReceived(OSObject* owner, IOInterruptEv
         self->setProperty("Cirrus_Amp_IRQ_Mode", "POLLING_UNEXPLAINED_IRQ_DISABLED");
     }
     self->mAmplifierManager.refreshPlaybackState();
+    bool pending = false;
+    for (size_t i = 0; i < self->mAmplifierManager.count(); ++i) {
+        pending |= self->mAmplifierManager.playbackPending(i);
+    }
+    if (pending && self->mProbeTimer) {
+        self->mProbeTimer->setTimeoutMS(1);
+    }
     if (!healthy || self->publishRuntimeStatus()) {
         self->publishDriverVerdict();
     }
@@ -311,7 +318,8 @@ bool CirrusAudioFixup::synchronizeHdaStream() {
         return false;
     }
 
-    volatile uint8_t* base = (volatile uint8_t*)map->getVirtualAddress();
+    const uintptr_t address = static_cast<uintptr_t>(map->getVirtualAddress());
+    volatile uint8_t* base = (address && (address & 3) == 0) ? reinterpret_cast<volatile uint8_t*>(address) : nullptr;
     mHdaState.observed = base != nullptr;
     if (!base) {
         publishStatus("INVALID_BAR_ADDRESS");
@@ -325,6 +333,9 @@ bool CirrusAudioFixup::synchronizeHdaStream() {
     uint8_t activeDescriptor = 0xFF;
     unsigned runningOutputs = 0;
 
+#if defined(KERNEL)
+    OSSynchronizeIO();
+#endif
     uint16_t gcap = *(volatile uint16_t*)(base + 0x00);
     uint32_t gctl = *(volatile uint32_t*)(base + 0x08);
     if (gcap == 0xFFFF || gctl == 0xFFFFFFFF || !(gctl & 1)) {
@@ -565,9 +576,6 @@ void CirrusAudioFixup::runBackgroundMonitor() {
         mAmplifierManager.stage() == cirrus::core::AmplifierStage::Suspended) {
         return;
     }
-    if (mStopping || !mPowerAvailable || mNeedsReinitialization || mDebugPhaseHalted) {
-        return;
-    }
     if (retryBringUpResources()) {
         return;
     }
@@ -764,10 +772,9 @@ IOService* CirrusAudioFixup::audioController() {
             pciVendor = pci->configRead16(kIOPCIConfigVendorID);
         } else {
             OSData* venData = OSDynamicCast(OSData, service->getProperty("vendor-id"));
-            if (venData && venData->getLength() >= 4) {
-                pciVendor = *((uint32_t*)venData->getBytesNoCopy()) & 0xFFFF;
-            } else if (venData && venData->getLength() >= 2) {
-                pciVendor = *((uint16_t*)venData->getBytesNoCopy());
+            const auto* venBytes = venData ? static_cast<const uint8_t*>(venData->getBytesNoCopy()) : nullptr;
+            if (venBytes && venData->getLength() >= 2) {
+                pciVendor = uint32_t(venBytes[0]) | (uint32_t(venBytes[1]) << 8);
             }
         }
         if (pciVendor == 0xFFFF || pciVendor == 0xFFFFFFFF || pciVendor == 0) {
@@ -776,9 +783,9 @@ IOService* CirrusAudioFixup::audioController() {
 
         int score = 0;
         OSData* classCodeData = OSDynamicCast(OSData, service->getProperty("class-code"));
-        if (classCodeData && classCodeData->getLength() >= 3) {
-            const uint8_t* bytes = (const uint8_t*)classCodeData->getBytesNoCopy();
-            if (bytes[2] == 0x04 && bytes[1] == 0x03) {
+        const auto* classBytes = classCodeData ? static_cast<const uint8_t*>(classCodeData->getBytesNoCopy()) : nullptr;
+        if (classBytes && classCodeData->getLength() >= 3) {
+            if (classBytes[2] == 0x04 && classBytes[1] == 0x03) {
                 score += 50;
             }
         }

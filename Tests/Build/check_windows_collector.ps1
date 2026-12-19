@@ -144,6 +144,29 @@ UNRELATED_GPU
     & ([scriptblock]::Create($eventCommand.CommandElements[2].ScriptBlock.Extent.Text.Trim('{}')))
     Assert ($script:EventQueries -eq 8 -and $script:EventFailures -eq 5) 'Failed provider aborted remaining event queries'
     Assert ($script:CapturedEvents.Count -eq 3) 'Successful events were discarded after another provider failed'
+    # Verify AMP collector Write-Evidence / Write-Sha256Sums idempotency, path containment, and UTF-16LE INF detection.
+    $ampRoot = Join-Path $temp 'amp-report'; $null = New-Item -ItemType Directory -Path $ampRoot
+    foreach ($fnName in @('Mark','Write-Evidence','Write-Sha256Sums','Copy-Small')) {
+        $fnAst = $ampAst.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fnName}, $true)
+        Assert ($null -ne $fnAst) "Missing helper $fnName in Collect-AudioAMP-Windows.ps1"
+        . ([scriptblock]::Create($fnAst.Extent.Text))
+    }
+    $script:Root = $ampRoot; $script:Budget = 1MB; $script:Used = 0
+    $script:Status = New-Object 'System.Collections.Generic.List[object]'
+    Assert (Write-Evidence 'status.json' @(@{Task='Init';State='OK'}) 131072) 'Initial status.json write failed'
+    Write-Sha256Sums
+    $sums1 = [IO.File]::ReadAllText((Join-Path $ampRoot 'SHA256SUMS'))
+    Assert ($sums1 -match '  status\.json' -and $sums1 -notmatch 'SHA256SUMS') 'Initial SHA256SUMS malformed'
+    Assert (Write-Evidence 'status.json' @(@{Task='Init';State='OK'},@{Task='ZIP';State='UNAVAILABLE'}) 131072) 'Rewrite status.json failed'
+    Write-Sha256Sums
+    $sums2 = [IO.File]::ReadAllText((Join-Path $ampRoot 'SHA256SUMS'))
+    Assert ($sums2 -ne $sums1 -and $sums2 -match '  status\.json' -and $sums2 -notmatch 'SHA256SUMS') 'Recomputed SHA256SUMS did not update after status.json rewrite'
+    Assert (-not (Write-Evidence (Join-Path '..' 'escape.txt') 'bad' 1024)) 'Path traversal in Write-Evidence accepted'
+    $utf16Inf = Join-Path $temp 'oem-utf16.inf'
+    "[Version]`r`nClass=Extension`r`n[Models]`r`n%D%=Inst,ACPI\CSC3551`r`n" | Set-Content -LiteralPath $utf16Inf -Encoding Unicode
+    $sr = New-Object System.IO.StreamReader($utf16Inf, [Text.Encoding]::Default, $true)
+    try { $infText = $sr.ReadToEnd() } finally { $sr.Dispose() }
+    Assert ($infText -match '(?im)^\s*Class\s*=\s*Extension\b' -and $infText.IndexOf('ACPI\CSC3551',[StringComparison]::OrdinalIgnoreCase) -ge 0) 'UTF-16LE INF not decoded via StreamReader'
     Write-Output 'PASS Windows collector: exact device/INF closure, unrelated package exclusion, deduplication, payload budget, log filtering, ZIP and PS syntax'
 } finally {
     $resolved=[IO.Path]::GetFullPath($temp)

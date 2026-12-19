@@ -277,6 +277,32 @@ with tempfile.TemporaryDirectory(prefix="cirrus-provenance-") as directory:
             raise AssertionError("Oversized evidence accepted")
         except ValueError:
             pass
+    # Missing boot-args tab must report None (not error text), and non-string manifest fields must not crash.
+    bad_boot = compare.parse_archive(
+        archive(
+            {
+                "boot-args.txt": "$ /usr/sbin/nvram boot-args\n\nnvram: Error getting variable - 'boot-args'\n",
+                "build-manifest.plist": plistlib.dumps(
+                    dict(binary_uuid=12345, binary_sha256=["not-a-str"])
+                ),
+            }
+        )
+    )
+    assert bad_boot["boot_args"] is None
+    assert bad_boot["provenance"]["manifest_vs_supplied"] == "unknown"
+    good_boot = compare.parse_archive(
+        archive({"boot-args.txt": "$ /usr/sbin/nvram boot-args\n\nboot-args\t-v -cirrusdbg\n"})
+    )
+    assert good_boot["boot_args"] == "-v -cirrusdbg"
+    # Total budget must enforce actual decompressed payload length across members.
+    with patch.object(compare, "LIMIT", 5):
+        try:
+            compare.parse_archive(
+                archive({"bundle.txt": "12345", "boot-args.txt": "12345", "collected-at.txt": "1"})
+            )
+            raise AssertionError("Combined payload over 2 * LIMIT accepted")
+        except ValueError:
+            pass
     path = archive(files)
     cli = subprocess.run(
         [
@@ -391,6 +417,20 @@ fixture_shasum(){ "$TEST_PYTHON" -c 'import sys,hashlib; print(hashlib.sha256(op
         [bash, "-c", command], cwd=root, env=env, capture_output=True, text=True
     )
     assert result.returncode == 1 and "MISMATCH_OR_INVALID" in result.stdout
+    # Malformed or flag-like binary_uuid must be rejected before reaching grep.
+    binary.write_bytes(b"binary")
+    manifest_path.write_bytes(
+        plistlib.dumps(
+            dict(
+                binary_uuid="-e",
+                binary_sha256=hashlib.sha256(binary.read_bytes()).hexdigest(),
+            )
+        )
+    )
+    result = subprocess.run(
+        [bash, "-c", command], cwd=root, env=env, capture_output=True, text=True
+    )
+    assert result.returncode == 1 and "INVALID:" in result.stdout
 
 print(
     "PASS build source/dirty/dependency snapshots, mutation/UUID rejection, offline ZIP provenance and failure separation"

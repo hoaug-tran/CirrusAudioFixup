@@ -4,7 +4,7 @@
 set -Eeuo pipefail
 if ! command -v python3 >/dev/null 2>&1; then echo 'python3 is required (no automatic installs)' >&2; exit 1; fi
 exec python3 - "$@" <<'PY'
-import argparse, datetime as dt, gzip, hashlib, json, os, pathlib, re, shutil, subprocess, sys, tarfile, tempfile
+import argparse, datetime as dt, gzip, hashlib, json, os, pathlib, re, shutil, stat, subprocess, sys, tarfile, tempfile
 P = pathlib.Path
 ap = argparse.ArgumentParser(description='Small, portable Linux audio / smart-AMP evidence bundle')
 ap.add_argument('--output', default=None, help='Output directory (defaults to the invoking user home)')
@@ -18,7 +18,7 @@ if not 0 <= a.trace_seconds <= 15: ap.error('--trace-seconds must be 0..15')
 os.umask(0o077)
 try:
     import pwd
-    uid = int(os.environ.get('SUDO_UID', os.getuid()))
+    uid = int(os.environ['SUDO_UID']) if os.geteuid() == 0 and 'SUDO_UID' in os.environ else os.getuid()
     user = pwd.getpwuid(uid); home = P(user.pw_dir); gid = user.pw_gid
 except (ImportError, KeyError, ValueError):
     uid = os.getuid(); gid = os.getgid(); home = P.home()
@@ -50,11 +50,24 @@ def store(rel, data, src='', cap=262144):
     target.write_bytes(data); used += len(data)
     record(src, rel, state, '%d bytes' % len(data)); return True
 
-def read(src, rel, cap=262144):
+def read(src, rel, cap=262144, nofollow=False):
     src = P(src)
     try:
         # Bounded reads; never recursively read arbitrary sysfs binary/control files.
-        with src.open('rb') as f: data = f.read(cap + 1)
+        if nofollow:
+            flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0)
+            fd = os.open(str(src), flags)
+            try:
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    record(src, rel, 'SKIPPED', 'non-regular file'); return False
+                with os.fdopen(fd, 'rb') as f:
+                    fd = -1
+                    data = f.read(cap + 1)
+            finally:
+                if fd >= 0:
+                    os.close(fd)
+        else:
+            with src.open('rb') as f: data = f.read(cap + 1)
         return store(rel, data, str(src), cap)
     except (OSError, ValueError) as e:
         record(src, rel, 'UNAVAILABLE', str(e)); return False
@@ -190,7 +203,7 @@ try:
     for item in inventory:
         if item.get('driver'): relevant.add(item['driver'])
     for m in sorted(relevant):
-        run('drivers/'+re.sub(r'[^a-zA-Z0-9_.-]','_',m)+'.txt',['modinfo',m],cap=16384)
+        run('drivers/'+re.sub(r'[^a-zA-Z0-9_.-]','_',m)+'.txt',['modinfo','--',m],cap=16384)
     # Regmap may be huge; only matched amplifier maps and a small bounded register snapshot.
     regbase=P('/sys/kernel/debug/regmap')
     count=0
@@ -252,20 +265,26 @@ try:
                     except OSError as e: record('tracefs',inst,'UNAVAILABLE','cleanup: '+str(e))
             except OSError as e: record('tracefs','trace','UNAVAILABLE',str(e))
     # List firmware names only by default: binary payloads are typically bulky and proprietary.
-    fw=[]; count=0
+    fw=[]; count=0; seen_roots=set()
     for root in ('/lib/firmware','/usr/lib/firmware'):
         if not P(root).is_dir(): continue
+        real_root=os.path.realpath(root)
+        if real_root in seen_roots: continue
+        seen_roots.add(real_root)
         for base,dirs,files in os.walk(root,followlinks=False):
             dirs[:]=[d for d in dirs if not (P(base)/d).is_symlink()]
             for name in files:
                 path=P(base)/name; rel=str(path.relative_to(root))
-                if not AMP.search(rel): continue
-                try: size=path.stat().st_size
+                if not AMP.search(rel) or path.is_symlink(): continue
+                try:
+                    st=path.lstat()
+                    if not stat.S_ISREG(st.st_mode): continue
+                    size=st.st_size
                 except OSError: continue
                 fw.append({'path':str(path),'bytes':size})
                 if a.include_firmware and size<=2*1024**2 and count+size<=8*1024**2:
                     dest='firmware/'+re.sub(r'[^A-Za-z0-9_./-]','_',rel)
-                    if read(path,dest,2*1024**2): count+=size
+                    if read(path,dest,2*1024**2,nofollow=True): count+=size
                 if len(fw)>=256: break
             if len(fw)>=256: break
         if len(fw)>=256: break

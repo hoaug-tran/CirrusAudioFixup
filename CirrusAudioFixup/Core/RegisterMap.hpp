@@ -137,6 +137,7 @@ namespace cirrus::core {
         }
         bool pollBit(uint32_t reg, uint32_t mask, uint32_t target, uint32_t attempts) override {
             if (!validConfig() || !attempts || (target & ~mask) || (mask & ~valueMask())) {
+                Guard guard(mLock);
                 return fail(kIOReturnBadArgument);
             }
             for (uint32_t i = 0; i < attempts; ++i) {
@@ -151,6 +152,7 @@ namespace cirrus::core {
                     IOSleep(1);
                 }
             }
+            Guard guard(mLock);
             return fail(kIOReturnTimeout);
         }
 

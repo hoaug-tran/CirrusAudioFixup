@@ -22,9 +22,6 @@ namespace cirrus::core {
         virtual uint8_t address() const { return 0xff; }
         virtual BusEndpoint endpoint() const { return {}; }
 
-        const char* getName() const { return name(); }
-        uint8_t getAddress() const { return address(); }
-
         virtual bool probe(RegisterIO& io) = 0;
 
         enum class InitResult { Success, DeviceNotFound, ResetFailed, BootTimeout, BootError };

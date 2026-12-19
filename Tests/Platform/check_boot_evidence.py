@@ -180,9 +180,10 @@ struct CirrusAudioFixup:IOService {
  struct Gate {CirrusAudioFixup* self;int runAction(int(*f)(OSObject*,void*,void*,void*,void*),void* a){return f(self,a,nullptr,nullptr,nullptr);}} gate{this};
  Gate* mCommandGate=&gate;
  std::map<std::string,std::string> properties;
+ std::map<std::string,uint64_t> numbers;
  void setProperty(const char* k,const char* v){properties[k]=v;}
  void setProperty(const char*,bool){}
- void setProperty(const char*,uint64_t,unsigned){}
+ void setProperty(const char* k,uint64_t v,unsigned){numbers[k]=v;}
  void recordAttachmentFailure(const char*,const char*,int,unsigned,const char*){++failures;}
  bool setupCommunication(IOService*){assert(!mNativeSPI.pending);++setups;return setupOK;}
  bool finishStartup(){assert(!mNativeSPI.pending);++finishes;return finishOK;}
@@ -301,6 +302,18 @@ int main(){
   termFail.stop(termFail.mProvider);
   termFail.free();
   assert(!termFail.mWorkLoop && !termFail.mProbeTimer && !termFail.mCommandGate);
+ }
+
+ // Test 6: Sleep -> wake during deferred startup publishes Cirrus_PM_Powered=1 and re-arms timer without resumeCommunication()
+ {
+  CirrusAudioFixup pendingPM;
+  assert(pendingPM.mStartupPending && pendingPM.mPowerAvailable);
+  assert(pendingPM.setPowerState(0, &pendingPM) == IOPMAckImplied);
+  assert(!pendingPM.mPowerAvailable && pendingPM.numbers["Cirrus_PM_Powered"] == 0 && pendingPM.suspendsComm == 1);
+  const unsigned armsBefore = pendingPM.timer.arms;
+  assert(pendingPM.setPowerState(1, &pendingPM) == IOPMAckImplied);
+  assert(pendingPM.mPowerAvailable && pendingPM.numbers["Cirrus_PM_Powered"] == 1);
+  assert(pendingPM.timer.arms == armsBefore + 1 && pendingPM.resumesComm == 0 && !pendingPM.mResumePending);
  }
 }
 """

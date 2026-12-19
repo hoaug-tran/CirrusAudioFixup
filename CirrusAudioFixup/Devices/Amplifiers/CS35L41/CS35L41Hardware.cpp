@@ -302,24 +302,6 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         return true;
     }
 
-    bool CS35L41Driver::applyRegisterSequence(AmplifierState& amp, const RegisterSequence* sequence, size_t count) {
-        for (size_t i = 0; i < count; i++) {
-            if (sequence[i].updateBits) {
-                if (!updateRegisterBits(amp, sequence[i].reg, sequence[i].mask, sequence[i].value, TRACE_PROBE)) {
-                    return false;
-                }
-            } else {
-                if (!writeRegister(amp, sequence[i].reg, sequence[i].value, TRACE_PROBE)) {
-                    return false;
-                }
-            }
-            if (sequence[i].delayUs > 0) {
-                IODelay(sequence[i].delayUs);
-            }
-        }
-        return true;
-    }
-
     bool CS35L41Driver::applyPLL(AmplifierState& amp) {
         uint64_t startTime = mach_absolute_time();
 

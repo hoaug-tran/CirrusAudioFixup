@@ -8,7 +8,6 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         amp.playbackActive = false;
         amp.playbackFaulted = false;
         amp.playbackStartCancelled = false;
-        amp.playbackStableCount = 0;
         amp.cleanupAttempts = 0;
         amp.pllRecoveryPending = false;
         amp.pllRecoveryAttempts = 0;
@@ -205,6 +204,10 @@ namespace cirrus::devices::amplifiers::cs35l41 {
 
     bool CS35L41Driver::pollRegisterBit(AmplifierState& amp, UInt32 reg, UInt32 mask, UInt32 targetVal, UInt32 timeoutMs,
                                         TraceSource source) {
+        if (!timeoutMs) {
+            mLastTransferReturn = kIOReturnBadArgument;
+            return false;
+        }
         UInt32 val = 0;
         for (UInt32 i = 0; i < timeoutMs; i++) {
             if (!readRegister(amp, reg, &val, source)) {
@@ -215,7 +218,9 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                            i + 1, i + 1);
                 return true;
             }
-            IOSleep(1);
+            if (i + 1 < timeoutMs) {
+                IOSleep(1);
+            }
         }
 
         CIRRUS_ERR("Amp %s: pollRegisterBit timeout! reg=0x%05X, mask=0x%X, val=0x%08X", amp.name, reg, mask, val);
@@ -228,6 +233,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         readRegister(amp, registers::kRegPowerControl2, &pwr_ctrl2, source);
         CIRRUS_ERR("Amp %s: DIAGNOSTICS -> ST1=0x%08X ST2=0x%08X ST3=0x%08X ST4=0x%08X PWR_CTRL2=0x%08X", amp.name, st1, st2, st3, st4,
                    pwr_ctrl2);
+        mLastTransferReturn = kIOReturnTimeout;
 
         return false;
     }
@@ -372,7 +378,6 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         amp.playbackActive = false;
         amp.playbackFaulted = false;
         amp.playbackStartCancelled = false;
-        amp.playbackStableCount = 0;
         amp.cleanupAttempts = 0;
         amp.pllRecoveryPending = false;
         amp.pllRecoveryAttempts = 0;

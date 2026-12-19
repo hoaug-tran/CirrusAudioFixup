@@ -47,10 +47,6 @@ namespace cirrus::devices::amplifiers::cs35l41 {
       private:
         friend class DriverRegisterIO;
         using AmplifierState = InstanceState;
-        struct RegisterSequence {
-            uint32_t reg, mask, value, delayUs;
-            bool updateBits;
-        };
         const platform::AmplifierDriverContext& mContext;
         platform::AmplifierHost& mHost;
         InstanceState mAmplifier{};
@@ -113,7 +109,6 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         bool unpackOTP(AmplifierState& amp);
         void snapshotRegisters(AmplifierState& amp, UInt32* snapshot);
         void compareRegisterSnapshots(AmplifierState& amp, const UInt32* oldSnapshot, const UInt32* newSnapshot);
-        bool applyRegisterSequence(AmplifierState& amp, const RegisterSequence* sequence, size_t count);
         bool applyPLL(AmplifierState& amp);
         bool applyASP(AmplifierState& amp);
         bool applyGPIO(AmplifierState& amp);

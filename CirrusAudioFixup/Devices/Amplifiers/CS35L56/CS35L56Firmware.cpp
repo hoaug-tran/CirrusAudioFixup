@@ -46,10 +46,14 @@ namespace cirrus::devices::amplifiers::cs35l56 {
         OSObject* property = firmware::copyEFICalibrationProperty();
         auto* data = OSDynamicCast(OSData, property);
         uint64_t uid = 0;
-        const bool uidKnown = data && DSPControl::readSiliconUid(mContext.io, uid);
+        if (data && !DSPControl::readSiliconUid(mContext.io, uid)) {
+            OSSafeReleaseNULL(property);
+            transferFailure(diagnostics::DIAG_DSP_BOOT, registers::kRegOtpMemory53);
+            return false;
+        }
         const auto index = mContext.board.amplifiers[mContext.bindingIndex].channelIndex;
-        const bool selected = uidKnown && firmware::EFICalibration::select(static_cast<const uint8_t*>(data->getBytesNoCopy()),
-                                                                           data->getLength(), uid, index, calibration);
+        const bool selected = data && firmware::EFICalibration::select(static_cast<const uint8_t*>(data->getBytesNoCopy()),
+                                                                       data->getLength(), uid, index, calibration);
         OSSafeReleaseNULL(property);
         if (!selected) {
             publishState("CALIBRATION_UNAVAILABLE_OUTPUT_DISABLED");

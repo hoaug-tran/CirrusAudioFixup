@@ -358,6 +358,22 @@ int main() {
         check(d.applyCalibration(amp,&image) && d.numbers.size()==8,"successful retry republishes current evidence");
     }
     check(borrowedReads==0,"EFI data retained throughout parsing");
+    // Negative ambient temperature on 24-bit Halo XM hardware must pass masked readback.
+    {
+        struct Halo24Fixup : CirrusAudioFixup {
+            bool writeRegister(AmplifierState& a,uint32_t r,uint32_t v,unsigned s) {
+                return CirrusAudioFixup::writeRegister(a,r,v&0x00FFFFFFU,s);
+            }
+        } halo24;
+        OSData cold=efi(2);
+        auto* coldHdr=(cs35l41_amp_efi_data*)cold.bytes.data();
+        coldHdr->data[0].calAmbient=-15;
+        IORegistryEntry::data=&cold;
+        amp.channel=cirrus::core::AudioChannel::Left; amp.address=0x40;
+        check(halo24.applyCalibration(amp,&image),"negative ambient passes 24-bit XM readback");
+        check(halo24.memory[0]==(uint32_t(-15)&0x00FFFFFFU),"negative ambient masked to 24-bit XM word");
+        IORegistryEntry::data=&data;
+    }
     check(outstandingRefs==0 && data.refs==1 && wrongType.refs==1,"property references balanced across all paths");
     printf("%s calibration: EFI bounds, UID priority/wildcards/mismatch, UID read faults, ownership, L/R values, 12 I/O faults, boot gate, repeated state transitions\n",failures?"FAIL":"PASS");
     return failures?1:0;

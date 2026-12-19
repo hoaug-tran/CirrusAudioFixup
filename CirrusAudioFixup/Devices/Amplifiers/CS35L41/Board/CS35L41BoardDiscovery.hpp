@@ -161,7 +161,11 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             usedChannel[channels[index]] = true;
             auto& device = result->devices[i];
             if (facts) {
-                boost[index] = facts->boostType();
+                const uint32_t targetBoost = (!facts->internalBoost && boost[index] == 2) ? 2U : facts->boostType();
+                if (boost[index] != targetBoost) {
+                    boost[index] = targetBoost;
+                    gpio1[index] = facts->gpio1Function();
+                }
                 inductor[index] = facts->inductor;
                 peak[index] = facts->peak;
                 capacitor[index] = facts->capacitor;

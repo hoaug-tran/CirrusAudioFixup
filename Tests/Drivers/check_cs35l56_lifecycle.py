@@ -37,7 +37,7 @@ struct IO : core::RegisterIO {
  unsigned scalar=0,failAt=0,writes=0,sequences=0,uploads=0,pauses=0,failBulkWrites=0;
  uint32_t failedReadRegister=0xffffffff,corruptRegister=0xffffffff,resetVersion=0,programVersion=0;
  unsigned irqMask20Reads=0,irqMask20Writes=0;bool failMask20Configuration=false;
- int error=0;bool failed=false,stuckMailbox=false,stuckBoot=false,stuckPower=false,failUpload=false,stuckUnmuted=false;
+ int error=0;bool failed=false,stuckMailbox=false,stuckBoot=false,stuckPower=false,stuckTransducer=false,failUpload=false,stuckUnmuted=false;
  bool* dropRouteOnUnmute=nullptr;unsigned failMuteWrites=0;
  std::vector<uint8_t> tuning;
  IO() {
@@ -80,7 +80,7 @@ struct IO : core::RegisterIO {
   if(reg==kRegDspVirtualMailbox1){
    if(value==kCommandShutdown)regs[kRegDspPowerState]=1;
    if(value==kCommandAudioPause){++pauses;regs[kRegTransducerState]=3;}
-   if(value==kCommandAudioPlay)regs[kRegTransducerState]=0;
+   if(value==kCommandAudioPlay)regs[kRegTransducerState]=stuckTransducer?3:0;
    regs[reg]=0;
   }
   return true;
@@ -247,6 +247,7 @@ int main(){
  for(unsigned failure=1;failure<=scalarCount;++failure){
   Fixture f;f.io.failAt=failure;const auto result=f.lifecycle.bringUp();assert(f.io.failed);
   if(result==0){assert(f.driver.report().initialized&&!f.driver.report().faulted);
+   assert(f.io.failedReadRegister!=kRegOtpMemory53&&f.io.failedReadRegister!=kRegOtpMemory53+4);
    assert(f.io.failedReadRegister==kRegIrqStatus||f.io.failedReadRegister==kRegDspHaloState||
           f.io.failedReadRegister==kRegDspVirtualMailbox2||std::string(f.driver.report().readyVerdict)=="READY_DSP_OUTPUT_DISABLED_CALIBRATION");}
   else{assert(result==-77);assert(f.lifecycle.status().firstFailure==-77);assert(f.lifecycle.status().stage==core::AmplifierStage::Faulted);}
@@ -442,6 +443,10 @@ int main(){
   assert(a.driver.runtimeTick(a.playback())==0&&b.driver.runtimeTick(b.playback())==0);
   b.io.failAt=b.io.scalar+2;assert(group.startPlayback()==-77);a.idle();b.idle();
   assert(a.driver.safeShutdown()==0&&b.driver.safeShutdown()==0);}
+ // Stuck non-PS0 transducer state must time out cleanly via wall-clock deadline.
+ {Fixture f;assert(f.lifecycle.bringUp()==0);assert(f.driver.runtimeTick(f.playback())==0);
+  f.io.stuckTransducer=true;assert(f.driver.startPlayback()==kIOReturnTimeout);
+  f.io.stuckTransducer=false;f.idle();assert(f.driver.safeShutdown()==0);}
  // A cold reset while idle invalidates readiness before AUDIO_PLAY.
  {Fixture f;assert(f.lifecycle.bringUp()==0);assert(f.driver.runtimeTick(f.playback())==0);
   f.io.regs[kRegProtectionStatus]=1;assert(f.driver.startPlayback()!=0);f.idle();assert(f.driver.safeShutdown()==0);}

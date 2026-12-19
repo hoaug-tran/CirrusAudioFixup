@@ -57,7 +57,7 @@ class WMFWUploadPlanner {
                 return false;
             }
             if (policy.alignPayload && (tx.size % 4 != 0)) {
-                CIRRUS_ERR("UPLOAD_PLAN_INVALID: payload size %d is not 4-byte aligned", tx.size);
+                CIRRUS_ERR("UPLOAD_PLAN_INVALID: payload size %u is not 4-byte aligned", tx.size);
                 return false;
             }
 
@@ -78,7 +78,7 @@ class WMFWUploadPlanner {
         }
 
         if (outPlan.totalSize != region.size) {
-            CIRRUS_ERR("UPLOAD_PLAN_INVALID: Continuity check failed (%d vs %d)", outPlan.totalSize, region.size);
+            CIRRUS_ERR("UPLOAD_PLAN_INVALID: Continuity check failed (%u vs %u)", outPlan.totalSize, region.size);
             return false;
         }
 
@@ -365,7 +365,7 @@ class WMFWUploadScheduler {
 
             bool planOk = WMFWUploadPlanner::generatePlan(i, region, policy, *plan);
             if (!planOk) {
-                CIRRUS_ERR("Amp %s: Region %d plan FAIL", deviceName, i);
+                CIRRUS_ERR("Amp %s: Region %u plan FAIL", deviceName, i);
                 RegionResult& res = session.results[session.regionCount++];
                 res = {i, region.regionType, region.size, 0, false, 0, 0};
                 break;
@@ -395,7 +395,7 @@ class WMFWUploadScheduler {
                 session.totalTransactions += res.transactionCount;
             } else {
                 session.nativeError = stats.nativeError;
-                CIRRUS_ERR("Amp %s:   Region %d (%s) FAIL — stopping", deviceName, i, rname);
+                CIRRUS_ERR("Amp %s:   Region %u (%s) FAIL — stopping", deviceName, i, rname);
                 break;
             }
         }
@@ -407,7 +407,7 @@ class WMFWUploadScheduler {
         session.complete = session.regionCount == expectedRegions && session.passCount == expectedRegions;
 
         if (!session.complete) {
-            CIRRUS_ERR("Amp %s: WMFW UPLOAD INCOMPLETE — %d/%d regions passed", deviceName, session.passCount, session.regionCount);
+            CIRRUS_ERR("Amp %s: WMFW UPLOAD INCOMPLETE — %u/%u regions passed", deviceName, session.passCount, session.regionCount);
         }
 
         return session.complete;

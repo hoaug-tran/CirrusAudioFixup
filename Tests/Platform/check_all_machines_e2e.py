@@ -800,7 +800,8 @@ static void runCS35L41Machine(const CS35L41Machine& m, const platform::Amplifier
     }
 
     // 5. Headphone plug mid-startPlayback(): member 0 starts, member 1 cancels cleanly ->
-    //    AmplifierGroup MUST roll back member 0 to muted Ready without latching Faulted!
+    //    AmplifierGroup MUST roll back member 0 to muted Ready without latching Faulted,
+    //    and runtime cancelPlayback(1) MUST drive member 1 cleanly back to GLOBAL_EN=0!
     drivePrepare(0x0031, 2);
     host1.routeValid = false; // Simulate headphone plugged after member 0 unmutes
     assert(manager.startPlayback() == kIOReturnNotReady);
@@ -808,6 +809,15 @@ static void runCS35L41Machine(const CS35L41Machine& m, const platform::Amplifier
     assert(!manager.report(0).faulted && !manager.report(1).faulted);
     assert(chip0.regs[kRegAmplifierDigitalVolumeControl] == kValMutedDigitalVolume);
     assert((chip0.regs[kRegPowerControl1] & kMaskGlobalEnable) == 0);
+    assert(manager.cancelPlayback(1) == kIOReturnSuccess);
+    for (unsigned step = 0; step < 16 && manager.playbackPending(1); ++step) {
+        fixtureTimeMs += 2;
+        core::PlaybackContext cancelPb{false, true, false, false, 2, 1, 0x0031, fixtureTimeMs};
+        assert(manager.runtimeTick(1, cancelPb) == kIOReturnSuccess);
+    }
+    assert(!manager.playbackPending(1) && !manager.report(1).faulted);
+    assert(chip1.regs[kRegAmplifierDigitalVolumeControl] == kValMutedDigitalVolume);
+    assert((chip1.regs[kRegPowerControl1] & kMaskGlobalEnable) == 0);
     host1.routeValid = true;
     // Replugging speakers must work cleanly on 4-ch HDA format 0x0033!
     drivePrepare(0x0033, 3);

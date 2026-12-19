@@ -37,17 +37,21 @@ namespace cirrus::transport {
             return false;
         }
         hid[0] = '\0';
-        auto parseObject = [maxLen](OSObject* object, char* out) -> bool {
-            if (!object || !out) {
+        auto parseObject = [](OSObject* object, char* out, size_t outSize) -> bool {
+            if (!object || !out || outSize < 2) {
                 return false;
             }
             out[0] = '\0';
             if (auto* str = OSDynamicCast(OSString, object)) {
-                snprintf(out, maxLen, "%s", str->getCStringNoCopy());
+                const char* cstr = str->getCStringNoCopy();
+                if (!cstr) {
+                    return false;
+                }
+                snprintf(out, outSize, "%s", cstr);
                 return out[0] != '\0';
             }
             if (auto* data = OSDynamicCast(OSData, object)) {
-                const size_t len = data->getLength() < maxLen - 1 ? data->getLength() : maxLen - 1;
+                const size_t len = data->getLength() < outSize - 1 ? data->getLength() : outSize - 1;
                 if (len && data->getBytesNoCopy()) {
                     memcpy(out, data->getBytesNoCopy(), len);
                     out[len] = '\0';
@@ -60,7 +64,7 @@ namespace cirrus::transport {
         char candidate[16]{};
         OSObject* object = nullptr;
         const auto hidRet = provider->evaluateObject("_HID", &object);
-        if (hidRet == kIOReturnSuccess && object && parseObject(object, candidate)) {
+        if (hidRet == kIOReturnSuccess && object && parseObject(object, candidate, sizeof(candidate))) {
             snprintf(hid, maxLen, "%s", candidate);
             if (isSupportedGPIOController(hid)) {
                 OSSafeReleaseNULL(object);
@@ -69,7 +73,7 @@ namespace cirrus::transport {
         }
         OSSafeReleaseNULL(object);
         const auto cidRet = provider->evaluateObject("_CID", &object);
-        if (cidRet == kIOReturnSuccess && object && parseObject(object, candidate)) {
+        if (cidRet == kIOReturnSuccess && object && parseObject(object, candidate, sizeof(candidate))) {
             if (isSupportedGPIOController(candidate) || !hid[0]) {
                 snprintf(hid, maxLen, "%s", candidate);
             }
@@ -80,7 +84,7 @@ namespace cirrus::transport {
         }
         OSSafeReleaseNULL(object);
         if (auto* name = OSDynamicCast(OSData, provider->getProperty("name"))) {
-            if (parseObject(name, candidate)) {
+            if (parseObject(name, candidate, sizeof(candidate))) {
                 if (isSupportedGPIOController(candidate) || !hid[0]) {
                     snprintf(hid, maxLen, "%s", candidate);
                 }
@@ -90,7 +94,7 @@ namespace cirrus::transport {
             }
         }
         if (auto* str = OSDynamicCast(OSString, provider->getProperty("name"))) {
-            if (parseObject(str, candidate)) {
+            if (parseObject(str, candidate, sizeof(candidate))) {
                 if (isSupportedGPIOController(candidate) || !hid[0]) {
                     snprintf(hid, maxLen, "%s", candidate);
                 }

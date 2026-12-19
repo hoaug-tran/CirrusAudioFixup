@@ -35,7 +35,6 @@ names = [
     "publishRuntimeStatus",
     "applyPLL",
     "applyASP",
-    "applyRegisterSequence",
     "powerUpAmplifier",
     "verifyIdleConfiguration",
 ]
@@ -194,7 +193,6 @@ using UInt8=uint8_t;
 using UInt16=uint16_t;
 using UInt32=uint32_t;
 using IOReturn=int;
-struct RegisterSequence { UInt32 reg,mask,value,delayUs; bool updateBits; };
 constexpr bool kOSBooleanTrue=true;
 #define kVoodooI2CTransferKey "VoodooI2CTransfer"
 #define kVoodooI2CTransfer10Bit 0x0001
@@ -514,7 +512,7 @@ public:
         a.firmwareIdentityPending=!identityAvailable;
     }
     void captureCS35L41FailureSnapshot(AmplifierState&,DiagnosticFailure){}
-    IOReturn initializeCS35L41Hardware(CS35L41Amp& a){if(!a.firmwareIdentityPending)++identityInitializations;a.initialized=false;a.playbackActive=false;a.playbackFaulted=false;a.playbackStartCancelled=false;a.playbackStableCount=0;a.cleanupAttempts=0;a.pllRecoveryPending=false;a.pllRecoveryAttempts=0;a.pllRetryCooldown=0;a.clockWaitAfterCleanup=false;a.playbackTransition={};a.shutdownTransition={};a.bringUpDisposition=cirrus::core::BringUpDisposition::Continue;return 0;}
+    IOReturn initializeCS35L41Hardware(CS35L41Amp& a){if(!a.firmwareIdentityPending)++identityInitializations;a.initialized=false;a.playbackActive=false;a.playbackFaulted=false;a.playbackStartCancelled=false;a.cleanupAttempts=0;a.pllRecoveryPending=false;a.pllRecoveryAttempts=0;a.pllRetryCooldown=0;a.clockWaitAfterCleanup=false;a.playbackTransition={};a.shutdownTransition={};a.bringUpDisposition=cirrus::core::BringUpDisposition::Continue;return 0;}
     IOReturn loadCS35L41Firmware(CS35L41Amp& a){a.bringUpDisposition=a.firmwareIdentityPending?cirrus::core::BringUpDisposition::Wait:cirrus::core::BringUpDisposition::Continue;return 0;}
     IOReturn verifyCS35L41Ready(CS35L41Amp& a){a.initialized=true;return 0;}
     IOReturn shutdownCS35L41(CS35L41Amp& a){bool stopped=stopPlayback(a);bool halted=stopDSP(a);a.initialized=false;a.firmwareValidated=false;return stopped&&halted?0:kIOReturnNotReady;}

@@ -1,4 +1,3 @@
-
 #pragma once
 #include "Platform/ACPI/ACPIObject.hpp"
 #include "Platform/ACPI/ACPIPath.hpp"

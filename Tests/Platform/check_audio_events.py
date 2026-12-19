@@ -346,6 +346,19 @@ int main() {
         assert(deliveries==2 && delivered.engineRunning && !delivered.requiresRegistryPoll);
         earlyAttach->free(); delete earlyAttach;
 
+        // Partial hook install on non-dedicated engine must retain registry polling until BOTH hooks are active.
+        controlHook=false; engineHook=true;
+        deliveries=0;
+        auto* partialHook=AudioEventSource::create(&pci,&pci,receive,true);
+        assert(partialHook && partialHook->attach()); partialHook->checkForWork();
+        assert(deliveries==1 && delivered.speakers && delivered.engineRunning && delivered.requiresRegistryPoll);
+        setState(&spkEng,0); partialHook->checkForWork();
+        assert(deliveries==2 && !delivered.engineRunning && delivered.requiresRegistryPoll);
+        controlHook=true;
+        setState(&spkEng,1); partialHook->checkForWork();
+        assert(deliveries==3 && delivered.engineRunning && !delivered.requiresRegistryPoll);
+        partialHook->free(); delete partialHook;
+
         // Split-engine boot ordering: headphone engine bound first, speaker engine arrives later.
         IOService pciOrder,vhdaOrder,hpOnly,hpOnlySel,lateSpk,lateSpkSel;
         child(vhdaOrder,pciOrder,"VoodooHDADevice");

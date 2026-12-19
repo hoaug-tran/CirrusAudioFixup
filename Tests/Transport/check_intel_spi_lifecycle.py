@@ -142,6 +142,12 @@ int main(){
         uint8_t otherFrames[30]{};
         assert(bus.writeSequence(ep,otherFrames,10,3,0)!=kIOReturnBadArgument);
         assert(lockedSleeps==2&&!lockStorage.held);
+        // Sub-millisecond sequence delays must busy-delay via IODelay rather than sleeping >=1 ms.
+        const auto nsBeforeSubMs=fakeNs;
+        requireLockedSleep=true;
+        assert(bus.writeSequence(ep,frames,10,2,500)!=kIOReturnBadArgument);
+        requireLockedSleep=false;
+        assert(lockedSleeps==2&&!lockStorage.held&&fakeNs-nsBeforeSubMs>=1000000);
         auto clock=pci.map.regs[0x200/4];
         bus.suspend();
         assert(bus.exchange(ep,tx,rx,10)==kIOReturnNotReady&&pci.map.regs[0x200/4]==clock);
@@ -199,6 +205,10 @@ int main(){
      assert(bus.accessible());
      bus.suspend();assert(!bus.accessible());
      cold.state=0xb;assert(bus.resume()==0&&cold.state==8&&bus.accessible());
+     // Sleep/wake while deferred startup is still pending after BAR mapping must resume via continueBind().
+     bus.suspend();assert(!bus.accessible());
+     cold.state=0xb;cold.memory=false;
+     assert(bus.continueBind()==0&&cold.state==8&&cold.memory&&bus.accessible());
      bus.shutdown();assert(!bus.accessible());}
     assert(cold.refs==1&&!cold.opened&&!cold.memory);
     // Delayed grants keep ownership without accessing the BAR.

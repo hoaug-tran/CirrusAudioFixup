@@ -127,8 +127,6 @@ namespace {
 }
 #endif
 
-class CirrusAudioFixup;
-
 class ServiceRegisterIO : public cirrus::core::RegisterIO {
   private:
     CirrusAudioFixup* mService;

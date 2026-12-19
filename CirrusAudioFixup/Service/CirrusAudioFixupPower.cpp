@@ -139,6 +139,7 @@ void CirrusAudioFixup::handlePowerChange(bool powered) {
     } else {
         if (mStartupPending) {
             mPowerAvailable = true;
+            setProperty("Cirrus_PM_Powered", uint64_t(uint32_t(1)), 32);
             if (mProbeTimer) {
                 mProbeTimer->setTimeoutMS(10);
             }

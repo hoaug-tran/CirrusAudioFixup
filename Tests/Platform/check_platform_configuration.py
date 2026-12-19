@@ -260,6 +260,23 @@ void profileChecks(){
  {Properties p;p.values["cirrus,gpio2-func"]={3,2};assert(!resolve(p));}
  {Properties p;p.values["cirrus,boost-type"]={1,1};assert(!resolve(p,{0x1234,0x5678,"CSC3551"}));}
  {Properties p;p.values["cirrus,boost-type"]={1,1};auto* corrected=resolve(p);assert(corrected);delete corrected;}
+ // When facts overrides mismatched native boost, gpio1 is reconciled too; ExternalWithoutSwitch (2) is preserved.
+ {Properties p;p.values["cirrus,boost-type"]={1,1};p.values["cirrus,gpio1-func"]={1,1};
+  auto* reconciled=resolve(p);assert(reconciled);
+  DeviceConfiguration c;
+  assert(decodeDeviceConfiguration(reconciled->configuration.amplifiers[0].driverConfiguration,
+                                   reconciled->configuration.amplifiers[0].driverConfigurationSize,
+                                   reconciled->configuration.amplifiers[0].driverConfigurationKind,c));
+  assert(c.power.topology==BoostTopology::Internal && c.gpio1Function==0);
+  delete reconciled;}
+ {Properties p;p.values["cirrus,boost-type"]={2,2};p.values["cirrus,gpio1-func"]={1,1};
+  auto* extNoSwitch=resolve(p,{0x17aa,0x3877,"CSC3551"});assert(extNoSwitch);
+  DeviceConfiguration c;
+  assert(decodeDeviceConfiguration(extNoSwitch->configuration.amplifiers[0].driverConfiguration,
+                                   extNoSwitch->configuration.amplifiers[0].driverConfigurationSize,
+                                   extNoSwitch->configuration.amplifiers[0].driverConfigurationKind,c));
+  assert(c.power.topology==BoostTopology::ExternalWithoutSwitch && !c.power.switched());
+  delete extNoSwitch;}
 
  // Valid native external metadata works without an OEM table entry.
  {Properties p;p.values["cirrus,boost-type"]={1,1};p.values["cirrus,gpio1-func"]={1,1};

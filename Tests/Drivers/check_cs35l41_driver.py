@@ -16,6 +16,7 @@ from driver_kernel_fixture import install
 ROOT = Path(__file__).resolve().parents[2]
 CPP = r"""
 #include "Devices/Amplifiers/CS35L41/CS35L41DriverFactory.hpp"
+#include "Devices/Amplifiers/CS35L41/CS35L41Device.hpp"
 #include "Devices/Amplifiers/CS35L41/CS35L41Driver.hpp"
 #include "Devices/Amplifiers/CS35L41/DeviceConfiguration.hpp"
 #include "Devices/Amplifiers/CS35L41/Resources/FirmwareResolver.hpp"
@@ -329,6 +330,23 @@ int main(){
         assert(!state.dspAlive);
         assert((port.values[registers::kRegDsp1CcmCoreControl] & registers::kValHaloCoreEnable) == 0);
         assert((port.values[registers::kRegDsp1CoreSoftReset] & 1U) == 1U);
+    }
+
+    // OTP unpacking with MSB >= 0x80 must use unsigned shifts (no signed-int shift UB).
+    {
+        struct OtpPort : Port {
+            bool bulkRead(uint32_t reg, uint8_t* out, size_t n) override {
+                if (reg == registers::kRegOtpMemory) {
+                    assert(n == 80 * 4);
+                    for (size_t i = 0; i < n; ++i) out[i] = uint8_t(0x80U | (i & 0x7FU));
+                    return true;
+                }
+                return Port::bulkRead(reg, out, n);
+            }
+        } otpPort;
+        otpPort.values[registers::kRegOtpId] = 3;
+        CS35L41Device dev("otp-msb", uint8_t(0x40));
+        assert(dev.unpackOTP(otpPort));
     }
 
     // Core lifecycle invariant: a faulted hook cannot masquerade as a healthy playback cancellation,

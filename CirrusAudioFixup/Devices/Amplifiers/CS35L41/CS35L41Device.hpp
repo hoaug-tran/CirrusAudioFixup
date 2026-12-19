@@ -46,9 +46,6 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         uint32_t deviceId() const { return mDeviceId; }
         uint32_t revisionId() const { return mRevisionId; }
 
-        const char* getName() const { return name(); }
-        uint8_t getAddress() const { return address(); }
-
         bool isPresent() const { return mPresent; }
         bool isInitialized() const { return mInitialized; }
         bool isDspAlive() const { return mDspAlive; }
@@ -200,8 +197,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             }
 
             for (size_t memIdx = 0; memIdx < 80; memIdx++) {
-                otpMem[memIdx] = (otpRawBuf[memIdx * 4] << 24) | (otpRawBuf[memIdx * 4 + 1] << 16) | (otpRawBuf[memIdx * 4 + 2] << 8) |
-                                 (otpRawBuf[memIdx * 4 + 3]);
+                otpMem[memIdx] = (uint32_t(otpRawBuf[memIdx * 4]) << 24) | (uint32_t(otpRawBuf[memIdx * 4 + 1]) << 16) |
+                                 (uint32_t(otpRawBuf[memIdx * 4 + 2]) << 8) | uint32_t(otpRawBuf[memIdx * 4 + 3]);
             }
 
             otpMap = otpMapMatch->map;

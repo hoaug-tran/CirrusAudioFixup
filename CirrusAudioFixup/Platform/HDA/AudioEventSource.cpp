@@ -850,7 +850,7 @@ void CirrusAudioEventSource::observe(IOService* sender, bool route, uint32_t val
     }
     auto next = mState;
     next.driver = driver;
-    if (!seed) {
+    if (!seed && (hooksReady() || (mDedicatedEngine && __atomic_load_n(&engineHook, __ATOMIC_ACQUIRE)))) {
         mLiveHookObserved = true;
         next.requiresRegistryPoll = false;
     }

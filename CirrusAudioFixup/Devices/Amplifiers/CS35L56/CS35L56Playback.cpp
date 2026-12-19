@@ -101,7 +101,8 @@ namespace cirrus::devices::amplifiers::cs35l56 {
         }
         uint32_t state = 0;
         bool ready = false;
-        for (uint32_t elapsed = 0; elapsed <= kPS0TimeoutUs; elapsed += kPS0PollUs) {
+        const uint64_t ps0Started = mach_absolute_time();
+        for (uint32_t elapsed = 0;; elapsed += kPS0PollUs) {
             if (!mContext.io.read(kRegTransducerState, &state)) {
                 return transferFailure(diagnostics::DIAG_DSP_BOOT, kRegTransducerState);
             }
@@ -109,9 +110,12 @@ namespace cirrus::devices::amplifiers::cs35l56 {
                 ready = true;
                 break;
             }
-            if (elapsed < kPS0TimeoutUs) {
-                delayUs(kPS0PollUs);
+            uint64_t elapsedNs = 0;
+            absolutetime_to_nanoseconds(mach_absolute_time() - ps0Started, &elapsedNs);
+            if (elapsedNs / 1000 >= kPS0TimeoutUs || elapsed >= kPS0TimeoutUs) {
+                break;
             }
+            delayUs(kPS0PollUs);
         }
         if (!ready) {
             return fail(kIOReturnTimeout, diagnostics::DIAG_DSP_BOOT, kRegTransducerState);

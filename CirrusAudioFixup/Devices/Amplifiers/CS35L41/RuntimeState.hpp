@@ -36,7 +36,6 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         uint32_t lastTimestamp{0};
         bool playbackActive{false};
         bool playbackStartCancelled{false};
-        uint32_t playbackStableCount{0};
 
         struct InterestingControl {
             char name[64]{};

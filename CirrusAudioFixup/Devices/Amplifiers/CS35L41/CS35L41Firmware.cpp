@@ -404,15 +404,16 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             return true;
         }
 
-        bool ok = writeRegister(amp, addrAmbient, (uint32_t)ambientVal, TRACE_FIRMWARE) &&
-                  writeRegister(amp, addrR, r0Val, TRACE_FIRMWARE) && writeRegister(amp, addrStatus, statusVal, TRACE_FIRMWARE) &&
+        const uint32_t ambientWord = uint32_t(ambientVal) & 0x00FFFFFFU;
+        bool ok = writeRegister(amp, addrAmbient, ambientWord, TRACE_FIRMWARE) && writeRegister(amp, addrR, r0Val, TRACE_FIRMWARE) &&
+                  writeRegister(amp, addrStatus, statusVal, TRACE_FIRMWARE) &&
                   writeRegister(amp, addrChecksum, checksumVal, TRACE_FIRMWARE);
 
         uint32_t rbAmbient = 0, rbR = 0, rbStatus = 0, rbChecksum = 0;
         bool verified = ok && readRegister(amp, addrAmbient, &rbAmbient, TRACE_FIRMWARE) &&
                         readRegister(amp, addrR, &rbR, TRACE_FIRMWARE) && readRegister(amp, addrStatus, &rbStatus, TRACE_FIRMWARE) &&
-                        readRegister(amp, addrChecksum, &rbChecksum, TRACE_FIRMWARE) && rbAmbient == (uint32_t)ambientVal && rbR == r0Val &&
-                        rbStatus == statusVal && rbChecksum == checksumVal;
+                        readRegister(amp, addrChecksum, &rbChecksum, TRACE_FIRMWARE) && (rbAmbient & 0x00FFFFFFU) == ambientWord &&
+                        rbR == r0Val && rbStatus == statusVal && rbChecksum == checksumVal;
 
         char calProp[80];
         snprintf(calProp, sizeof(calProp), "Cirrus_Calibration_Status_%s", amp.name);
@@ -554,17 +555,26 @@ namespace cirrus::devices::amplifiers::cs35l41 {
 
         auto readDataU32 = [](OSData* data) -> uint32_t {
             uint32_t value = 0;
-            memcpy(&value, data->getBytesNoCopy(), sizeof(value));
+            const void* bytes = (data && data->getLength() >= sizeof(value)) ? data->getBytesNoCopy() : nullptr;
+            if (bytes) {
+                memcpy(&value, bytes, sizeof(value));
+            }
             return value;
         };
         auto readDataU16 = [](OSData* data) -> uint16_t {
             uint16_t value = 0;
-            memcpy(&value, data->getBytesNoCopy(), sizeof(value));
+            const void* bytes = (data && data->getLength() >= sizeof(value)) ? data->getBytesNoCopy() : nullptr;
+            if (bytes) {
+                memcpy(&value, bytes, sizeof(value));
+            }
             return value;
         };
         auto readDataU8 = [](OSData* data) -> uint8_t {
             uint8_t value = 0;
-            memcpy(&value, data->getBytesNoCopy(), sizeof(value));
+            const void* bytes = (data && data->getLength() >= sizeof(value)) ? data->getBytesNoCopy() : nullptr;
+            if (bytes) {
+                memcpy(&value, bytes, sizeof(value));
+            }
             return value;
         };
 
@@ -583,6 +593,21 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 subVendor = pciDev->configRead16(kIOPCIConfigSubSystemVendorID);
                 subDevice = pciDev->configRead16(kIOPCIConfigSubSystemID);
                 revisionId = pciDev->configRead8(kIOPCIConfigRevisionID);
+                if (vendorId == 0xFFFF) {
+                    vendorId = 0;
+                }
+                if (deviceId == 0xFFFF) {
+                    deviceId = 0;
+                }
+                if (subVendor == 0xFFFF) {
+                    subVendor = 0;
+                }
+                if (subDevice == 0xFFFF) {
+                    subDevice = 0;
+                }
+                if (revisionId == 0xFF) {
+                    revisionId = 0;
+                }
             }
 
             if (subVendor == 0 || subDevice == 0) {
@@ -591,6 +616,9 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                     subVendor = readDataU32(subVenData) & 0xFFFF;
                 } else if (subVenData && subVenData->getLength() >= 2) {
                     subVendor = readDataU16(subVenData);
+                }
+                if (subVendor == 0xFFFF) {
+                    subVendor = 0;
                 }
 
                 OSData* subDevData = OSDynamicCast(OSData, audioController->getProperty("subsystem-id"));
@@ -612,6 +640,12 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 } else if (subDevData && subDevData->getLength() >= 2) {
                     subDevice = readDataU16(subDevData);
                 }
+                if (subVendor == 0xFFFF) {
+                    subVendor = 0;
+                }
+                if (subDevice == 0xFFFF) {
+                    subDevice = 0;
+                }
             }
 
             if (vendorId == 0 || deviceId == 0) {
@@ -621,12 +655,18 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 } else if (venData && venData->getLength() >= 2) {
                     vendorId = readDataU16(venData);
                 }
+                if (vendorId == 0xFFFF) {
+                    vendorId = 0;
+                }
 
                 OSData* devData = OSDynamicCast(OSData, audioController->getProperty("device-id"));
                 if (devData && devData->getLength() >= 4) {
                     deviceId = readDataU32(devData) & 0xFFFF;
                 } else if (devData && devData->getLength() >= 2) {
                     deviceId = readDataU16(devData);
+                }
+                if (deviceId == 0xFFFF) {
+                    deviceId = 0;
                 }
             }
 
@@ -740,8 +780,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             ssid = codecSSID;
             subVendor = ssid >> 16;
             subDevice = ssid & 0xFFFF;
-        } else {
-            ssid = (subVendor << 16) | subDevice;
+        } else if (subVendor != 0 && subDevice != 0 && subVendor != 0xFFFF && subDevice != 0xFFFF) {
+            ssid = (uint32_t(subVendor) << 16) | subDevice;
         }
 
         // A verified binding supplies speaker-board identity even when the host
@@ -960,7 +1000,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                    foundRes->fwName, static_cast<unsigned long>(amp.wmfwSize), fwVersion, fwCrc, foundRes->binName,
                    static_cast<unsigned long>(amp.binSize), binVersion, binCrc);
 
-        CIRRUS_LOG("tuning selection on %s: channel=%s spkid=%d bin=%s crc=0x%08X size=%lu (l0_crc=0x%08X r0_crc=0x%08X r0_present=%d)",
+        CIRRUS_LOG("tuning selection on %s: channel=%s spkid=%u bin=%s crc=0x%08X size=%lu (l0_crc=0x%08X r0_crc=0x%08X r0_present=%d)",
                    amp.name, isRight ? "RIGHT(r0)" : "LEFT(l0)", spkid, (isRight && foundRes->binRight) ? "r0" : "l0", binCrc,
                    static_cast<unsigned long>(chanBinSize), calculateCrc32(foundRes->bin, foundRes->binSize),
                    foundRes->binRight ? calculateCrc32(foundRes->binRight, foundRes->binRightSize) : 0, foundRes->binRight ? 1 : 0);

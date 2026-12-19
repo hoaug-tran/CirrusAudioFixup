@@ -67,7 +67,6 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         amp.clockWaitAfterCleanup = false;
         ++amp.cleanupAttempts;
         setDiagnosticStage(amp, STAGE_PLAYBACK_CLEANUP);
-        amp.playbackStableCount = 0;
         bool ok = writeRegister(amp, kRegAmplifierGainControl, 0, TRACE_PLAYBACK);
         ok = writeRegister(amp, kRegAmplifierDigitalVolumeControl, kValMutedDigitalVolume, TRACE_PLAYBACK) && ok;
         uint32_t before = 0;
@@ -161,7 +160,6 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             state = {};
             amp.playbackTransition = {};
             ++amp.cleanupAttempts;
-            amp.playbackStableCount = 0;
             setDiagnosticStage(amp, STAGE_PLAYBACK_CLEANUP);
         }
         uint64_t now = 0;
@@ -332,7 +330,6 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         }
 
         if (amp.initialized && !amp.playbackActive && mHdaState.observed && !hdaStreamActive) {
-            amp.playbackStableCount = 0;
             amp.pllRetryCooldown = 0;
             return;
         }
@@ -481,14 +478,6 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 amp.clockWaitAfterCleanup = clockWait;
                 stopRuntimePlayback(amp);
             }
-        } else if (!hasAudio && amp.playbackActive) {
-            amp.playbackStableCount++;
-            if (amp.playbackStableCount >= 2) {
-                stopRuntimePlayback(amp);
-                amp.pllRetryCooldown = 0;
-            }
-        } else {
-            amp.playbackStableCount = 0;
         }
     }
 }

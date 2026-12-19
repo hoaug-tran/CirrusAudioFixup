@@ -48,11 +48,12 @@ struct IOMemoryMap {
  size_t getLength(){return shortMap?8:sizeof(bytes);}void release(){++releases;}
 };
 struct IOACPIPlatformDevice {
- OSString hid;IOMemoryMap map;unsigned refs=1,opens=0,closes=0;IOService* owner=nullptr;
+ OSString hid;IOMemoryMap map;unsigned refs=1,opens=0,closes=0,pscCalls=0;IOService* owner=nullptr;
  bool opened=false,failOpen=false,failMap=false,hasPSC=true,failPSC=false;UInt32 power=0;
+ void (*onPSC)(void*){nullptr};void* onPSCContext{nullptr};
  IOReturn evaluateObject(const char*,OSObject** out){++hid.refs;*out=&hid;return 0;}
  IOReturn validateObject(const char*){return hasPSC?0:-1;}
- IOReturn evaluateInteger(const char*,UInt32* out){assert(!storage.held);*out=power;return failPSC?-1:0;}
+ IOReturn evaluateInteger(const char*,UInt32* out){assert(!storage.held);++pscCalls;if(onPSC){auto* fn=onPSC;onPSC=nullptr;fn(onPSCContext);}*out=power;return failPSC?-1:0;}
  void retain(){++refs;}void release(){--refs;}bool isOpen(){return opened;}
  bool open(IOService* o){++opens;if(failOpen)return false;owner=o;opened=true;return true;}
  void close(IOService* o){assert(!storage.held);assert(opened&&o==owner);++closes;opened=false;}
@@ -76,7 +77,15 @@ int main(){
   assert(bus.bind(&acpi,&owner)==kIOReturnBusy);bus.suspend();
   assert(bus.command(ep,tx,6,rx,4)==kIOReturnNotReady);
   acpi.power=3;assert(bus.resume()==kIOReturnNotReady);
+  struct Probe { AMDSPIController* bus; SPIEndpoint ep; uint8_t tx[6]{}; uint8_t rx[4]{}; IOReturn result{0}; } probe{&bus, ep};
+  acpi.onPSC = [](void* ctx) {
+   auto* pr = static_cast<Probe*>(ctx);
+   pr->result = pr->bus->command(pr->ep, pr->tx, 6, pr->rx, 4);
+  };
+  acpi.onPSCContext = &probe;
+  const unsigned pscBefore = acpi.pscCalls;
   acpi.power=0;assert(bus.resume()==0);
+  assert(probe.result==kIOReturnNotReady && acpi.pscCalls==pscBefore+1);
   // Native MMIO model has no command sequencer; only test no-access guards.
   bus.suspend();acpi.power=3;bus.shutdown();assert(acpi.refs==1&&!acpi.opened&&acpi.map.releases==1);
   acpi.power=0;assert(bus.bind(&acpi,&owner)==0);bus.shutdown();

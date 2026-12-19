@@ -1352,6 +1352,10 @@ bool CirrusAudioFixup::updateRegisterBits(AmplifierState& amp, UInt32 reg, UInt3
 
 bool CirrusAudioFixup::pollRegisterBit(AmplifierState& amp, UInt32 reg, UInt32 mask, UInt32 targetVal, UInt32 timeoutMs,
                                        TraceSource source) {
+    if (!timeoutMs) {
+        mLastTransferReturn = kIOReturnBadArgument;
+        return false;
+    }
     UInt32 val = 0;
     for (UInt32 i = 0; i < timeoutMs; i++) {
         if (!readRegister(amp, reg, &val, source)) {
@@ -1362,10 +1366,13 @@ bool CirrusAudioFixup::pollRegisterBit(AmplifierState& amp, UInt32 reg, UInt32 m
                        i + 1);
             return true;
         }
-        IOSleep(1);
+        if (i + 1 < timeoutMs) {
+            IOSleep(1);
+        }
     }
 
     CIRRUS_ERR("Amp %s: pollRegisterBit timeout! reg=0x%05X, mask=0x%X, val=0x%08X", amp.name, reg, mask, val);
+    mLastTransferReturn = kIOReturnTimeout;
 
     return false;
 }

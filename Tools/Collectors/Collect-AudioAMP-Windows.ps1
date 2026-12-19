@@ -28,7 +28,9 @@ function Mark([string]$Task,[string]$State,[string]$Details='') {
     Write-Host "[$State] $Task $Details"
 }
 function Write-Evidence([string]$Relative, $Data, [int]$FileCap = 524288) {
-    $target = Join-Path $script:Root $Relative
+    $rootPrefix = [IO.Path]::GetFullPath($script:Root).TrimEnd('\') + '\'
+    $target = [IO.Path]::GetFullPath((Join-Path $script:Root $Relative))
+    if (-not $target.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) { Mark $Relative 'SKIPPED' 'Unsafe output path'; return $false }
     $parent = Split-Path -Parent $target
     if (-not (Test-Path -LiteralPath $parent)) { $null = New-Item -ItemType Directory -Force -Path $parent }
     if ($Data -is [byte[]]) { $bytes=$Data }
@@ -42,9 +44,32 @@ function Write-Evidence([string]$Relative, $Data, [int]$FileCap = 524288) {
         [Array]::Copy($bytes,$bounded,$FileCap)
         $bytes=$bounded
     }
-    if ($script:Used + $bytes.Length -gt $script:Budget) { Mark $Relative 'SKIPPED' 'Total size limit'; return $false }
-    [IO.File]::WriteAllBytes($target,$bytes); $script:Used += $bytes.Length
+    $prior = [long]0
+    if (Test-Path -LiteralPath $target) {
+        $existing = Get-Item -LiteralPath $target
+        if ($existing.Attributes -band [IO.FileAttributes]::ReparsePoint) { Mark $Relative 'SKIPPED' 'Refusing symlink target'; return $false }
+        $prior = $existing.Length
+    }
+    if ($script:Used - $prior + $bytes.Length -gt $script:Budget) { Mark $Relative 'SKIPPED' 'Total size limit'; return $false }
+    [IO.File]::WriteAllBytes($target,$bytes); $script:Used = $script:Used - $prior + $bytes.Length
     return $true
+}
+function Write-Sha256Sums {
+    $rootPrefix = [IO.Path]::GetFullPath($script:Root).TrimEnd('\') + '\'
+    $checks = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($f in @(Get-ChildItem -LiteralPath $script:Root -File -Recurse | Sort-Object FullName)) {
+        if ($f.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+        $full = [IO.Path]::GetFullPath($f.FullName)
+        if (-not $full.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $rel = $full.Substring($rootPrefix.Length).Replace('\','/')
+        if ($rel -eq 'SHA256SUMS') { continue }
+        $stream = [IO.File]::OpenRead($full)
+        $alg = [Security.Cryptography.SHA256]::Create()
+        try { $hex = ([BitConverter]::ToString($alg.ComputeHash($stream))).Replace('-','').ToLowerInvariant() }
+        finally { $stream.Dispose(); $alg.Dispose() }
+        $checks.Add($hex + '  ' + $rel)
+    }
+    $checks | Set-Content -LiteralPath (Join-Path $script:Root 'SHA256SUMS') -Encoding UTF8
 }
 function Attempt([string]$Name,[scriptblock]$Action) {
     try { & $Action } catch { Mark $Name 'UNAVAILABLE' $_.Exception.Message }
@@ -100,7 +125,9 @@ function Copy-Small([string]$Source,[string]$Relative,[long]$Cap=262144) {
         if ($f.PSIsContainer -or ($f.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return }
         if ($f.Length -gt $Cap) { Mark $Relative 'SKIPPED' "Source exceeds $Cap bytes"; return }
         if ($script:Used + $f.Length -gt $script:Budget) { Mark $Relative 'SKIPPED' 'Total size limit'; return }
-        $dest=Join-Path $script:Root $Relative
+        $rootPrefix=[IO.Path]::GetFullPath($script:Root).TrimEnd('\')+'\'
+        $dest=[IO.Path]::GetFullPath((Join-Path $script:Root $Relative))
+        if (-not $dest.StartsWith($rootPrefix,[StringComparison]::OrdinalIgnoreCase)) { Mark $Relative 'SKIPPED' 'Unsafe output path'; return }
         $null=New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dest)
         Copy-Item -LiteralPath $Source -Destination $dest -ErrorAction Stop
         $script:Used += $f.Length
@@ -288,8 +315,9 @@ try {
     $extCandidates=New-Object 'System.Collections.Generic.List[object]'
     Attempt 'INF extension matching' {
         foreach ($inf in @(Get-ChildItem -LiteralPath (Join-Path $env:windir 'INF') -Filter 'oem*.inf' -File)) {
-            if ($inf.Length -gt 512KB) { continue }
-            $content=[IO.File]::ReadAllText($inf.FullName,[Text.Encoding]::Default)
+            if (($inf.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $inf.Length -gt 512KB) { continue }
+            $reader=New-Object System.IO.StreamReader($inf.FullName,[Text.Encoding]::Default,$true)
+            try { $content=$reader.ReadToEnd() } finally { $reader.Dispose() }
             if ($content -notmatch '(?im)^\s*Class\s*=\s*Extension\b') { continue }
             foreach ($hw in @($installedIds | Select-Object -Unique)) {
                 if ($content.IndexOf($hw,[StringComparison]::OrdinalIgnoreCase) -ge 0) {
@@ -316,12 +344,21 @@ try {
                 if ($originals.Count -ne 1) { Mark "DriverStore $inf" 'UNAVAILABLE' 'Exact mapping not found';continue }
                 $orig=[IO.Path]::GetFullPath([string]$originals[0]);$dir=Split-Path -Parent $orig
                 if (-not ($orig.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase))) { continue }
-                foreach ($f in @(Get-ChildItem -LiteralPath $dir -File -Recurse -ErrorAction SilentlyContinue)) {
-                    if ($f.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
-                    if ($f.Extension -notin @('.sys','.dll','.bin','.wmfw','.bfb','.cfg','.dat')) { continue }
-                    if (-not $seen.Add($f.FullName)) { continue }
-                    $rel=$f.FullName.Substring($dir.Length+1).Replace('\','/')
-                    Copy-Small $f.FullName ('drivers/binaries/'+$inf+'/'+$rel) (2MB)
+                $dirPrefix=$dir.TrimEnd('\')+'\'
+                $pending=New-Object 'System.Collections.Generic.Stack[string]'
+                $pending.Push($dir)
+                while ($pending.Count -gt 0) {
+                    $cur=$pending.Pop()
+                    foreach ($entry in @(Get-ChildItem -LiteralPath $cur -ErrorAction SilentlyContinue)) {
+                        if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+                        $full=[IO.Path]::GetFullPath($entry.FullName)
+                        if (-not $full.StartsWith($dirPrefix,[StringComparison]::OrdinalIgnoreCase)) { continue }
+                        if ($entry.PSIsContainer) { $pending.Push($full); continue }
+                        if ($entry.Extension -notin @('.sys','.dll','.bin','.wmfw','.bfb','.cfg','.dat')) { continue }
+                        if (-not $seen.Add($full)) { continue }
+                        $rel=$full.Substring($dirPrefix.Length).Replace('\','/')
+                        Copy-Small $full ('drivers/binaries/'+$inf+'/'+$rel) (2MB)
+                    }
                 }
             }
         }
@@ -376,15 +413,7 @@ Review serials, device IDs, driver packages and logs before sharing.
 } catch { Mark 'Collector' 'FAILED' $_.Exception.ToString() }
 finally {
     $null=Write-Evidence 'status.json' @($script:Status.ToArray()) 131072
-    $checks=New-Object 'System.Collections.Generic.List[string]'
-    foreach ($f in @(Get-ChildItem -LiteralPath $script:Root -File -Recurse | Sort-Object FullName)) {
-        $stream=[IO.File]::OpenRead($f.FullName)
-        $alg=[Security.Cryptography.SHA256]::Create()
-        try { $hex=([BitConverter]::ToString($alg.ComputeHash($stream))).Replace('-','').ToLowerInvariant() }
-        finally { $stream.Dispose();$alg.Dispose() }
-        $checks.Add($hex+'  '+$f.FullName.Substring($script:Root.Length+1).Replace('\','/'))
-    }
-    $checks | Set-Content -LiteralPath (Join-Path $script:Root 'SHA256SUMS') -Encoding UTF8
+    Write-Sha256Sums
     Write-Host "OUTPUT: $script:Root ($script:Used bytes)"
     if (-not $NoZip) {
         try {
@@ -395,6 +424,7 @@ finally {
         } catch {
             Mark 'ZIP' 'UNAVAILABLE' $_.Exception.Message
             $null=Write-Evidence 'status.json' @($script:Status.ToArray()) 131072
+            Write-Sha256Sums
             Write-Warning "ZIP creation failed: $($_.Exception.Message)"
         }
     }

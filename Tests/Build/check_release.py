@@ -87,6 +87,7 @@ with tempfile.TemporaryDirectory(prefix="cirrus-release-gate-") as directory:
           v1.0.0) printf 'HTTP/2.0 200 OK\\n\\n{"draft":false}\\n';;
           v1.1.1) printf 'HTTP/2.0 200 OK\\n\\n{"draft":true}\\n';;
           v2.0.0) printf 'HTTP/2.0 404 Not Found\\n'; return 1;;
+          v2.0.1) printf 'HTTP/2 404\\n'; return 1;;
           v3.0.0) printf 'HTTP/2.0 403 Forbidden\\n'; return 1;;
           v4.0.0) printf 'HTTP/2.0 500 Server Error\\n'; return 1;;
           *) return 1;;
@@ -97,6 +98,7 @@ with tempfile.TemporaryDirectory(prefix="cirrus-release-gate-") as directory:
         ("v1.0.0", True),
         ("v1.1.1", True),
         ("v2.0.0", False),
+        ("v2.0.1", False),
         ("v3.0.0", None),
         ("v4.0.0", None),
         ("v5.0.0", None),

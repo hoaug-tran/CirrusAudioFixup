@@ -11,13 +11,13 @@ I2C and SPI - Intel and AMD - x86_64
 [![macOS](https://img.shields.io/badge/macOS-Ventura_13_%E2%80%94_Tahoe_26-2f6f91?style=flat-square)](#macos-compatibility)
 [![License](https://img.shields.io/badge/license-non--commercial-555555?style=flat-square)](LICENSE)
 
-[Download](https://github.com/hoaug-tran/CirrusAudioFixup/releases) · [Installation](#installation) · [Supported hardware](#supported-hardware) · [Troubleshooting](#troubleshooting) · [Build from source](#build-from-source)
+[Download](https://github.com/hoaug-tran/CirrusAudioFixup/releases) | [Installation](#installation) | [Supported hardware](#supported-hardware) | [Troubleshooting](#troubleshooting) | [Build from source](#build-from-source)
 
 </div>
 
 > [!NOTE]
-> **Supported laptops** work out of the box with no extra boot arguments.
-> If you are bringing up an unverified machine or diagnosing a problem, add `-cirrusro -cirrusdbg` to inspect hardware safely in read-only mode.
+> [Supported laptops](#supported-laptops) need no extra boot argument with AppleHDA or SimpleHDA. `NMXAudio`, `VoodooHDA` and `HDAUniversal` need `-cirrushda`.
+> If something does not work, add `-cirrusdbg` and follow [Troubleshooting](#troubleshooting).
 
 > [!WARNING]
 > **Disclaimer:** Use at your own risk. The software is provided without warranty; the authors and copyright holders accept no liability for damage or data loss arising from its use. See [LICENSE](LICENSE).
@@ -26,7 +26,7 @@ CirrusAudioFixup enables internal speakers driven by Cirrus Logic smart amplifie
 
 **CS35L41 and CS35L56 are currently supported over I2C and SPI.** See [amplifier families](#amplifier-families) for other models.
 
-AppleHDA and AppleALC provide the default codec route (including `SimpleHDA` on macOS 26+); standalone HDA audio kexts (`NMXAudio`, `VoodooHDA`, `HDAUniversal`, etc.) are also supported via `-cirrushda` — see [supported host HDA audio drivers](#host-hda-audio-drivers). CirrusAudioFixup manages the amplifiers on that route. Firmware and tuning are embedded in the kext, with no separate firmware installation or userspace service.
+AppleHDA and AppleALC provide the default codec route (including `SimpleHDA` on macOS 26+); standalone HDA audio kexts (`NMXAudio`, `VoodooHDA`, `HDAUniversal`, etc.) are also supported via `-cirrushda`; see [supported host HDA audio drivers](#host-hda-audio-drivers). CirrusAudioFixup manages the amplifiers on that route. Firmware and tuning are embedded in the kext, with no separate firmware installation or userspace service.
 
 ---
 
@@ -53,69 +53,69 @@ AppleHDA and AppleALC provide the default codec route (including `SimpleHDA` on 
 
 ### Amplifier families
 
-| Amplifier               | Status      | Details                                                                                 |
-| ----------------------- | ----------- | --------------------------------------------------------------------------------------- |
-| **CS35L41**             | **Working** | Revision B2; I2C and SPI; verified board profiles, DSP firmware, tuning and calibration |
-| CS35L45                 | Unsupported | Requires a dedicated amplifier driver                                                   |
-| CS35L51                 | Unsupported | Requires a dedicated amplifier driver                                                   |
-| **CS35L56**             | **Working** | Revision B0; I2C and SPI; verified board profiles, DSP firmware, tuning and calibration |
-| Other Cirrus amplifiers | Unsupported | Additional families can use the shared framework                                        |
+| Amplifier | Status | Details |
+| --- | --- | --- |
+| **CS35L41** | **Working** | Revision B2; I2C and SPI; verified board profiles, DSP firmware, tuning and calibration |
+| CS35L45 | Unsupported | Requires a dedicated amplifier driver |
+| CS35L51 | Unsupported | Requires a dedicated amplifier driver |
+| **CS35L56** | **Working** | Revision B0; I2C and SPI; verified board profiles, DSP firmware, tuning and calibration |
+| Other Cirrus amplifiers | Unsupported | Additional families can use the shared framework |
 
 ### Supported laptops
 
-| Laptop                             | Subsystem ID | Amplifier | Bus | Codec  | Status  |
-| ---------------------------------- | ------------ | --------- | --- | ------ | ------- |
-| Alienware x17 R2                   | `1028:0B28`  | CS35L41   | SPI | ALC289 | Working |
-| ASUS ROG Flow X13 GV302 (2023)     | `1043:1533`  | CS35L41   | I2C | ALC294 | Working |
-| ASUS ROG Strix G16 G614JI          | `1043:1C9F`  | CS35L41   | SPI | ALC285 | Working |
-| ASUS ROG Strix G17 G713P (2023)    | `1043:1D1F`  | CS35L41   | I2C | ALC294 | Working |
-| ASUS Zenbook 14 UM3402Y            | `1043:1683`  | CS35L41   | I2C | ALC294 | Working |
-| HP ENVY x360 15-ey0xxx             | `103C:8A31`  | CS35L41   | I2C | ALC245 | Working |
-| HP ZBook Fury 16 G9                | `103C:89C6`  | CS35L41   | SPI | ALC245 | Working |
-| Lenovo Legion 5 Pro 16ACH6H (2021) | `17AA:382B`  | CS35L41   | I2C | ALC287 | Working |
-| Lenovo Legion 7 16ACHg6 (2021)     | `17AA:3847`  | CS35L41   | I2C | ALC287 | Working |
-| Lenovo Legion 7 16IAX7 (2022)      | `17AA:386F`  | CS35L41   | I2C | ALC287 | Working |
-| Lenovo Legion Slim 7 Gen 7 (2022)  | `17AA:3877`  | CS35L41   | I2C | ALC287 | Working |
-| Lenovo ThinkBook 16P G5 IRX        | `17AA:38F9`  | CS35L41   | I2C | ALC287 | Working |
-| ASUS ROG Zephyrus G14 GA403UV      | `1043:1B13`  | CS35L56   | I2C | ALC285 | Working |
-| ASUS ROG Zephyrus G16 GU605MV      | `1043:1C63`  | CS35L56   | SPI | ALC285 | Working |
-| Lenovo ThinkBook 16p G6 IAX        | `17AA:391E`  | CS35L56   | I2C | ALC287 | Working |
+| Laptop | Subsystem ID | Amplifier | Bus | Codec | Status |
+| --- | --- | --- | --- | --- | --- |
+| Alienware x17 R2 | `1028:0B28` | CS35L41 | SPI | ALC289 | Working |
+| ASUS ROG Flow X13 GV302 (2023) | `1043:1533` | CS35L41 | I2C | ALC294 | Working |
+| ASUS ROG Strix G16 G614JI | `1043:1C9F` | CS35L41 | SPI | ALC285 | Working |
+| ASUS ROG Strix G17 G713P (2023) | `1043:1D1F` | CS35L41 | I2C | ALC294 | Working |
+| ASUS Zenbook 14 UM3402Y | `1043:1683` | CS35L41 | I2C | ALC294 | Working |
+| HP ENVY x360 15-ey0xxx | `103C:8A31` | CS35L41 | I2C | ALC245 | Working |
+| HP ZBook Fury 16 G9 | `103C:89C6` | CS35L41 | SPI | ALC245 | Working |
+| Lenovo Legion 5 Pro 16ACH6H (2021) | `17AA:382B` | CS35L41 | I2C | ALC287 | Working |
+| Lenovo Legion 7 16ACHg6 (2021) | `17AA:3847` | CS35L41 | I2C | ALC287 | Working |
+| Lenovo Legion 7 16IAX7 (2022) | `17AA:386F` | CS35L41 | I2C | ALC287 | Working |
+| Lenovo Legion Slim 7 Gen 7 (2022) | `17AA:3877` | CS35L41 | I2C | ALC287 | Working |
+| Lenovo ThinkBook 16P G5 IRX | `17AA:38F9` | CS35L41 | I2C | ALC287 | Working |
+| ASUS ROG Zephyrus G14 GA403UV | `1043:1B13` | CS35L56 | I2C | ALC285 | Working |
+| ASUS ROG Zephyrus G16 GU605MV | `1043:1C63` | CS35L56 | SPI | ALC285 | Working |
+| Lenovo ThinkBook 16p G6 IAX | `17AA:391E` | CS35L56 | I2C | ALC287 | Working |
 
 ### Other boards and controller support
 
-| Configuration                                   | Status                                                                                                                          |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Other `CSC3551` / `CSC3556` boards              | ACPI discovery available for supported properties; matching embedded firmware and board validation required                     |
-| `CLSA0101` or an unknown legacy Lenovo identity | Automatic initialization disabled                                                                                               |
-| Intel LPSS SPI                                  | Supported SPT, BXT, CNL, TGL and MTL (Meteor Lake) PCI profiles; controller identity selects the register family and root clock |
-| AMD SPI                                         | `AMDI0061` and `AMDI0062`, V1/V2 command controllers; mode 0                                                                    |
-| SPI chip select                                 | Native or supported GPIO-backed chip select, selected from firmware resources                                                   |
-| SoundWire                                       | Not supported                                                                                                                   |
-| Apple silicon                                   | Not supported                                                                                                                   |
+| Configuration | Status |
+| --- | --- |
+| Other `CSC3551` / `CSC3556` boards | ACPI discovery available for supported properties; matching embedded firmware and board validation required |
+| `CLSA0101` or an unknown legacy Lenovo identity | Automatic initialization disabled |
+| Intel LPSS SPI | Supported SPT, BXT, CNL, TGL and MTL (Meteor Lake) PCI profiles; controller identity selects the register family and root clock |
+| AMD SPI | `AMDI0061` and `AMDI0062`, V1/V2 command controllers; mode 0 |
+| SPI chip select | Native or supported GPIO-backed chip select, selected from firmware resources |
+| SoundWire | Not supported |
+| Apple silicon | Not supported |
 
 Native SPI uses the built-in controller drivers and does **not** require VoodooI2C. I2C requires the addressed-transfer interface in the custom provider. Controller support alone does not establish that a laptop's speaker wiring and tuning are supported.
 
 ### Audio endpoints and responsibilities
 
-| Endpoint                 | Responsible driver                            | Configuration notes                                                                                      |
-| ------------------------ | --------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Internal speakers        | CirrusAudioFixup + host codec route           | Requires a supported board profile and codec route; this kext loads DSP firmware and tuning              |
-| 3.5 mm headphones        | Host HDA driver (AppleHDA + AppleALC default) | Jack routing and detection belong to the codec driver; CirrusAudioFixup follows the speaker-output state |
-| Internal microphone      | Host HDA driver (AppleHDA + AppleALC default) | Input routing and gain are configured by the codec driver                                                |
-| HDMI / DisplayPort audio | Host audio stack and GPU configuration        | Independent of the internal speaker amplifier driver                                                     |
+| Endpoint | Responsible driver | Configuration notes |
+| --- | --- | --- |
+| Internal speakers | CirrusAudioFixup + host codec route | Requires a supported board profile and codec route; this kext loads DSP firmware and tuning |
+| 3.5 mm headphones | Host HDA driver (AppleHDA + AppleALC default) | Jack routing and detection belong to the codec driver; CirrusAudioFixup follows the speaker-output state |
+| Internal microphone | Host HDA driver (AppleHDA + AppleALC default) | Input routing and gain are configured by the codec driver |
+| HDMI / DisplayPort audio | Host audio stack and GPU configuration | Independent of the internal speaker amplifier driver |
 
 The host HDA driver must configure the actual speaker output path for the machine. A matching codec name or a visible audio device alone is not enough: the route must reach the codec output feeding the Cirrus amplifiers.
 
 ## macOS compatibility
 
-| macOS          | Status                      |
-| -------------- | --------------------------- |
-| Big Sur 11     | Supported deployment target |
-| Monterey 12    | Supported deployment target |
-| **Ventura 13** | **Confirmed working**       |
-| **Sonoma 14**  | **Confirmed working**       |
-| **Sequoia 15** | **Confirmed working**       |
-| **Tahoe 26**   | **Confirmed working**       |
+| macOS | Status |
+| --- | --- |
+| Big Sur 11 | Supported deployment target |
+| Monterey 12 | Supported deployment target |
+| **Ventura 13** | **Confirmed working** |
+| **Sonoma 14** | **Confirmed working** |
+| **Sequoia 15** | **Confirmed working** |
+| **Tahoe 26** | **Confirmed working** |
 
 Builds target x86_64. Confirmed OS support applies to the working hardware configurations, not every laptop containing a Cirrus amplifier.
 
@@ -123,14 +123,14 @@ Builds target x86_64. Confirmed OS support applies to the working hardware confi
 
 CirrusAudioFixup needs an operational HDA controller and codec route; it does not replace or install AppleHDA. In macOS 26 Tahoe, stock AppleHDA is absent, so choose one of the supported host HDA audio paths below:
 
-| Host HDA driver                                             | Boot argument  | Status                       | Notes                                                                                                           |
-| ----------------------------------------------------------- | -------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| **AppleHDA + AppleALC**                                     | None (default) | **Confirmed working**        | Native codec path on macOS 13–15, or restored `AppleHDA` via OpenCore injection on macOS 26 Tahoe               |
-| **SimpleHDA** (+ AppleALC)                                  | None (default) | **Supported (default path)** | Restored `AppleHDA` stack on macOS 26 Tahoe (with or without its HAL plugin)                                    |
-| **NMXAudio**                                                | `-cirrushda`   | **Confirmed working**        | Confirmed on macOS 26 Tahoe (`17AA:386F`); select internal analog output at 48,000 Hz                           |
-| **VoodooHDA** (3.7.0x LE / BL, `WTLAudio`, `VoodooHDA-SOF`) | `-cirrushda`   | Opt-in (experimental)        | Supports system `IOAudioFamily` hooks (LE) and embedded `IOAudioFamily` registry sync (BL)                      |
-| **HDAUniversal** (stock / aliased `IOAudioFamily`)          | `-cirrushda`   | Opt-in (experimental)        | Supports system `IOAudioFamily` hooks and SIP-injected/aliased `IOAudioFamily` registry sync                    |
-| Other `IOAudioFamily`-based HDA kexts                       | `-cirrushda`   | Opt-in (experimental)        | Fail-closed; requires standard `IOAudioSelectorControl` (`ispk`/`hdpn`) and an unambiguous speaker audio engine |
+| Host HDA driver | Boot argument | Status | Notes |
+| --- | --- | --- | --- |
+| **AppleHDA + AppleALC** | None (default) | **Confirmed working** | Native codec path on macOS 13 to 15, or restored `AppleHDA` via OpenCore injection on macOS 26 Tahoe |
+| **SimpleHDA** (+ AppleALC) | None (default) | **Supported (default path)** | Restored `AppleHDA` stack on macOS 26 Tahoe (with or without its HAL plugin) |
+| **NMXAudio** | `-cirrushda` | **Confirmed working** | Confirmed on macOS 26 Tahoe (`17AA:386F`); select internal analog output at 48,000 Hz |
+| **VoodooHDA** (3.7.0x LE / BL, `WTLAudio`, `VoodooHDA-SOF`) | `-cirrushda` | Opt-in (experimental) | Supports system `IOAudioFamily` hooks (LE) and embedded `IOAudioFamily` registry sync (BL) |
+| **HDAUniversal** (stock / aliased `IOAudioFamily`) | `-cirrushda` | Opt-in (experimental) | Supports system `IOAudioFamily` hooks and SIP-injected/aliased `IOAudioFamily` registry sync |
+| Other `IOAudioFamily`-based HDA kexts | `-cirrushda` | Opt-in (experimental) | Fail-closed; requires standard `IOAudioSelectorControl` (`ispk`/`hdpn`) and an unambiguous speaker audio engine |
 
 Without `-cirrushda`, non-AppleHDA host drivers stay safely muted (`Cirrus_Playback_Route_Policy = ALT_AUDIO_DRIVER_OPT_IN_REQUIRED`).
 
@@ -174,14 +174,14 @@ The first field identifies the bus of each bound Cirrus device. If nothing appea
 
 ## Requirements
 
-| Component                                                                                                       | I2C                                   | SPI                                   |
-| --------------------------------------------------------------------------------------------------------------- | ------------------------------------- | ------------------------------------- |
-| OpenCore with a working macOS installation                                                                      | Required                              | Required                              |
-| Lilu 1.7.2 or newer                                                                                             | Required                              | Required                              |
+| Component | I2C | SPI |
+| --- | --- | --- |
+| OpenCore with a working macOS installation | Required | Required |
+| Lilu 1.7.2 or newer | Required | Required |
 | Working host HDA audio driver with the correct speaker route (`AppleHDA` + `AppleALC` default, or `-cirrushda`) | Required for the supported audio path | Required for the supported audio path |
-| Custom VoodooI2C addressed-transfer provider                                                                    | Required                              | Not required                          |
-| Supported serial-bus controller and ACPI resources                                                              | Required                              | Required                              |
-| Matching board configuration, firmware and speaker tuning                                                       | Required                              | Required                              |
+| Custom VoodooI2C addressed-transfer provider | Required | Not required |
+| Supported serial-bus controller and ACPI resources | Required | Required |
+| Matching board configuration, firmware and speaker tuning | Required | Required |
 
 The I2C provider requires a `VoodooI2C.kext` build that exposes `VoodooI2CTransfer` on `VoodooI2CDeviceNub` (see [`docs/hardware/i2c_provider.md`](docs/hardware/i2c_provider.md)). Support has been submitted upstream in [VoodooI2C/VoodooI2C#601](https://github.com/VoodooI2C/VoodooI2C/pull/601); until an official VoodooI2C release includes it, use a build from [hoaug-tran/VoodooI2C](https://github.com/hoaug-tran/VoodooI2C). Use the compatible provider and controller components for your platform; the VoodooI2C version number alone does not establish compatibility.
 
@@ -198,22 +198,22 @@ Firmware is already compiled into `CirrusAudioFixup.kext`. Do not copy `.wmfw`, 
 
 ### 2. Configure OpenCore
 
-Copy `CirrusAudioFixup.kext` to `EFI/OC/Kexts` and add this entry under `Kernel → Add`:
+Copy `CirrusAudioFixup.kext` to `EFI/OC/Kexts` and add this entry under `Kernel -> Add`:
 
-| Key              | Value                             |
-| ---------------- | --------------------------------- |
-| `BundlePath`     | `CirrusAudioFixup.kext`           |
+| Key | Value |
+| --- | --- |
+| `BundlePath` | `CirrusAudioFixup.kext` |
 | `ExecutablePath` | `Contents/MacOS/CirrusAudioFixup` |
-| `PlistPath`      | `Contents/Info.plist`             |
-| `Enabled`        | `True`                            |
-| `Arch`           | `x86_64`                          |
+| `PlistPath` | `Contents/Info.plist` |
+| `Enabled` | `True` |
+| `Arch` | `x86_64` |
 
 Load `Lilu.kext` before `AppleALC.kext` and `CirrusAudioFixup.kext`.
 
-| Your amplifier bus | What to load                                                                                           |
-| ------------------ | ------------------------------------------------------------------------------------------------------ |
-| **I2C**            | Lilu → AppleALC (or standalone HDA kext) → custom VoodooI2C → CirrusAudioFixup                         |
-| **SPI**            | Lilu → AppleALC (or standalone HDA kext) → CirrusAudioFixup; VoodooI2C is not needed for the amplifier |
+| Your amplifier bus | What to load |
+| --- | --- |
+| **I2C** | Lilu -> AppleALC (or standalone HDA kext) -> custom VoodooI2C -> CirrusAudioFixup |
+| **SPI** | Lilu -> AppleALC (or standalone HDA kext) -> CirrusAudioFixup; VoodooI2C is not needed for the amplifier |
 
 For I2C, install the complete [VoodooI2C package with `VoodooI2CTransfer` support](https://github.com/hoaug-tran/VoodooI2C) and load CirrusAudioFixup after VoodooI2C. See [how to identify the bus](#identify-i2c-or-spi) if you are unsure.
 
@@ -241,47 +241,39 @@ Use the **[codec dump and AppleALC route guide](docs/hardware/codec_route.md)** 
 
 Choose the route from the machine's connections; do not copy an audio configuration based only on the codec name.
 
-### 4. Verification and playback
+### 4. Restart and check
 
-If your machine is in [supported laptops](#supported-laptops), no extra boot arguments are needed: restart and test audio directly.
+Restart, select **Internal Speakers** and play something at low volume. Then check both channels, headphones and sleep/wake.
 
-Cirrus smart amplifiers strictly require **48 kHz** hardware audio clocking. If there is no sound or audio is distorted, open **Audio MIDI Setup** (`/Applications/Utilities/Audio MIDI Setup.app`), select **Internal Speakers**, and set the format to **48,000 Hz** (2 ch 16-bit or 24-bit).
+The amplifiers run at **48 kHz**. If there is no sound or it is distorted, open **Audio MIDI Setup** and set **Internal Speakers** to **48,000 Hz**.
 
-For untested machines or troubleshooting, add these arguments to inspect hardware in read-only mode first:
-
-```text
--cirrusro -cirrusdbg
-```
-
-In read-only mode, no speaker output is produced yet. Run:
+If it still does not work, add `-cirrusdbg` to `boot-args`, restart and run:
 
 ```bash
 ioreg -lw0 -p IOService -r -c CirrusAudioFixup
-sudo dmesg > ~/Desktop/cirrus-dmesg.txt
 ```
 
-Inspect the `ioreg` output. For supported two-amplifier configurations, check:
+On a supported laptop the output should show:
 
-| Field                                                                                                  | Expected result                                                             |
-| ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
-| Laptop and board identity                                                                              | Match a row in [supported laptops](#supported-laptops)                      |
-| `Cirrus_Driver_Verdict`                                                                                | `READY_DSP` (normal) or `READ_ONLY` (with `-cirrusro`)                      |
-| `Cirrus_Bus`                                                                                           | `I2C` or `SPI` (matching the [supported laptops](#supported-laptops) table) |
-| `Cirrus_Detected_Amplifiers`                                                                           | `2`                                                                         |
-| `Cirrus_I2C_0_DeviceID` / `Cirrus_I2C_1_DeviceID`, or the corresponding `Cirrus_SPI_*_DeviceID` fields | Both `0x35A40` (CS35L41) or `0x35A56` (CS35L56)                             |
-| The corresponding `_0_Probe_Return` and `_1_Probe_Return` fields                                       | Both `0` (successful reads)                                                 |
-| `Cirrus_Attach_First_Reason`                                                                           | Absent or `NONE`                                                            |
-| `Cirrus_Diag_FirstFailure_*`                                                                           | Absent or `OK`; any named failure needs investigation                       |
+| Field | Expected value |
+| --- | --- |
+| `Cirrus_Driver_Verdict` | `READY_DSP` |
+| `Cirrus_Bus` | `I2C` or `SPI`, as listed in [supported laptops](#supported-laptops) |
+| `Cirrus_Detected_Amplifiers` | `2` |
+| `Cirrus_I2C_0_DeviceID` and `Cirrus_I2C_1_DeviceID`, or the `Cirrus_SPI_*` equivalents | `0x35A40` (CS35L41) or `0x35A56` (CS35L56); `ioreg` prints them in decimal as `219712` or `219734` |
+| `Cirrus_I2C_0_Probe_Return` and `Cirrus_I2C_1_Probe_Return`, or the `Cirrus_SPI_*` equivalents | `0` |
+| `Cirrus_Attach_First_Reason` | Absent or `NONE` |
+| `Cirrus_Diag_FirstFailure_*` | Absent or `OK` |
 
-**Stop if a device is missing, an ID differs or a read fails.**
+If a value differs, look it up in the [diagnostics guide](docs/diagnostics/diagnostics.md) or [report it](https://github.com/hoaug-tran/CirrusAudioFixup/issues/new/choose) with the collector archive. Remove `-cirrusdbg` once everything works.
 
-Once verified, remove `-cirrusro` and restart to allow normal playback. Test left/right speaker output at low volume, then verify headphones and sleep/wake. Remove `-cirrusdbg` when Release logging is no longer needed.
+**Laptop not listed?** The driver does not reset, configure or unmute amplifiers on a board it does not support. `Cirrus_Driver_Verdict` reads `UNSUPPORTED_PLATFORM`, and the `Cirrus_Candidate_*` fields say what is missing. See [adding hardware support](#adding-hardware-support). Do not use another laptop's subsystem ID to get past this check.
 
 ## Update or remove
 
-**Update:** save the working kext and OpenCore configuration, replace the complete `CirrusAudioFixup.kext` bundle, then repeat the first-boot checks. Verify the loaded version after restarting; replacing a file does not change the driver already running.
+**Update:** save the working kext and OpenCore configuration, replace the complete `CirrusAudioFixup.kext` bundle, then repeat [the checks above](#4-restart-and-check). Verify the loaded version after restarting; replacing a file does not change the driver already running.
 
-**Disable:** add `-cirrusoff` and restart, or set the CirrusAudioFixup `Kernel → Add` entry to `Enabled = False`. To remove it, disable the entry before deleting its bundle. Internal speakers that depend on this driver will stop working.
+**Disable:** add `-cirrusoff` and restart, or set the CirrusAudioFixup `Kernel -> Add` entry to `Enabled = False`. To remove it, disable the entry before deleting its bundle. Internal speakers that depend on this driver will stop working.
 
 Use a restart to change drivers; the Lilu hooks do not support live unloading. If startup fails, boot the backup EFI and restore the previous bundle and configuration.
 
@@ -308,16 +300,16 @@ I2C and SPI transfer register commands and firmware; they do not carry the speak
 
 ### Initialization and playback sequence
 
-| Stage            | Driver behavior                                                                                             |
-| ---------------- | ----------------------------------------------------------------------------------------------------------- |
-| Discover         | Match the provider, serial-bus resources and approved board identity; require the configured endpoints      |
-| Initialize       | Release authorized reset, verify silicon identity and revision, unpack trims and apply errata               |
-| Configure        | Set clocks, ASP, GPIO functions and the board's supported boost topology                                    |
-| Load DSP         | Select matching firmware and channel coefficients, parse their memory layout, upload and verify DSP state   |
-| Prepare playback | Observe the supported HDA output; prepare the amplifier group while muted                                   |
-| Commit playback  | Verify power and signal-path registers before unmuting; roll back the group on failure                      |
-| Stop             | Mute, pause the DSP as required, power down and verify idle                                                 |
-| Sleep / wake     | Quiesce amplifiers and release controller resources; re-establish initialization and firmware state on wake |
+| Stage | Driver behavior |
+| --- | --- |
+| Discover | Match the provider, serial-bus resources and approved board identity; require the configured endpoints |
+| Initialize | Release authorized reset, verify silicon identity and revision, unpack trims and apply errata |
+| Configure | Set clocks, ASP, GPIO functions and the board's supported boost topology |
+| Load DSP | Select matching firmware and channel coefficients, parse their memory layout, upload and verify DSP state |
+| Prepare playback | Observe the supported HDA output; prepare the amplifier group while muted |
+| Commit playback | Verify power and signal-path registers before unmuting; roll back the group on failure |
+| Stop | Mute, pause the DSP as required, power down and verify idle |
+| Sleep / wake | Quiesce amplifiers and release controller resources; re-establish initialization and firmware state on wake |
 
 Runtime power, PLL and mailbox waits progress through timed phases. Protection and I/O failures disable output and remain recorded. Recovery is limited to supported transient PLL loss; it does not discard unrelated failures.
 
@@ -329,19 +321,17 @@ Current board discovery supports up to two endpoints with distinct left/right ch
 
 ## Boot arguments
 
-**Supported laptops need no CirrusAudioFixup boot arguments for normal playback** (AppleALC still needs the correct codec route). When bringing up an unverified machine or troubleshooting, start with `-cirrusro -cirrusdbg`.
+Supported laptops need none of these with AppleHDA or SimpleHDA.
 
-| Argument       | When to use it                                                                                                                                                                                                    |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-cirrusoff`   | Disable attachment while isolating a boot or driver problem                                                                                                                                                       |
-| `-cirrusdbg`   | Enable routine driver logs in a Release build; Debug already enables them                                                                                                                                         |
-| `-cirrusro`    | Inspect hardware without amplifier register writes, platform reset or normal initialization; playback stays disabled                                                                                              |
-| `-cirrusnodsp` | Test the direct DAC path during controlled bring-up (CS35L41 only); skips DSP firmware and removes DSP acoustic protection                                                                                        |
-| `-cirrushda`   | Opt in to non-AppleHDA host audio kexts on macOS 26+ (`NMXAudio`, `VoodooHDA` LE/BL, `WTLAudio`, `VoodooHDA-SOF`, `HDAUniversal`, generic `IOAudioFamily`); not needed for `AppleHDA` + `AppleALC` or `SimpleHDA` |
+| Argument | When to use it |
+| --- | --- |
+| `-cirrushda` | Use `NMXAudio`, `VoodooHDA`, `HDAUniversal` or another third-party HDA driver; see [host HDA audio drivers](#host-hda-audio-drivers) |
+| `-cirrusdbg` | Turn on detailed logs in a Release build before collecting a report |
+| `-cirrusoff` | Keep the driver from attaching, to rule it out as the cause of a boot problem |
+| `-cirrusro` | Identify the amplifiers and read their registers without starting them; the speakers stay silent |
+| `-cirrusnodsp` | CS35L41 only: bypass the DSP while testing the direct DAC path; this also removes the DSP speaker protection |
 
-For a diagnostic capture, start with `-cirrusdbg`. Use `-cirrusdbg -cirrusro` when the board has not been validated. Remove diagnostic arguments after testing.
-
-Stage stops, register-dump options, speaker identity and measured-calibration overrides are documented in the **[complete boot argument reference](docs/diagnostics/boot_arguments.md)**. They are not a recommended preset for normal use.
+Stage stops, register-dump options, speaker identity and measured-calibration overrides are documented in the **[complete boot argument reference](docs/diagnostics/boot_arguments.md)**. They are for debugging, not for everyday use.
 
 ## Status and diagnostics
 
@@ -355,18 +345,18 @@ system_profiler SPAudioDataType
 
 Query the `CirrusAudioFixup` service in **IOService**. A matching ACPI node alone does not establish successful attachment. If the service is absent, inspect loaded kexts, provider attachment and kernel logs first.
 
-| Property                                                             | What to inspect                                                       |
-| -------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `Cirrus_Driver_Verdict`                                              | Overall initialization and power state                                |
-| `Cirrus_Detected_Amplifiers`                                         | Discovered count; compare with the configured topology                |
-| `Cirrus_Communication_Status` / `Cirrus_Amplifier_Status`            | Transport readiness versus amplifier readiness                        |
-| `Cirrus_Audio_Driver` / `Cirrus_Playback_Route_Policy`               | Detected host HDA driver and speaker-route gate status                |
-| `Cirrus_Playback_Verdict_<channel>`                                  | Per-amplifier playback state                                          |
-| `Cirrus_Diag_FirstFailure_<channel>`                                 | Original failure, preserved through later cleanup                     |
-| `Cirrus_Attach_First_*` / `Cirrus_Attach_Latest_*`                   | Attachment stage, reason and original return value                    |
-| `Cirrus_Speaker_ID_<channel>` / `Cirrus_Speaker_ID_Source_<channel>` | Speaker identity and its source                                       |
-| `Cirrus_Calibration_Status_<channel>`                                | Whether measured calibration was applied or unavailable               |
-| `Cirrus_Build_Configuration`                                         | Debug or Release; compare the loaded build with the intended artifact |
+| Property | What to inspect |
+| --- | --- |
+| `Cirrus_Driver_Verdict` | Overall initialization and power state |
+| `Cirrus_Detected_Amplifiers` | Discovered count; compare with the configured topology |
+| `Cirrus_Communication_Status` / `Cirrus_Amplifier_Status` | Transport readiness versus amplifier readiness |
+| `Cirrus_Audio_Driver` / `Cirrus_Playback_Route_Policy` | Detected host HDA driver and speaker-route gate status |
+| `Cirrus_Playback_Verdict_<channel>` | Per-amplifier playback state |
+| `Cirrus_Diag_FirstFailure_<channel>` | Original failure, preserved through later cleanup |
+| `Cirrus_Attach_First_*` / `Cirrus_Attach_Latest_*` | Attachment stage, reason and original return value |
+| `Cirrus_Speaker_ID_<channel>` / `Cirrus_Speaker_ID_Source_<channel>` | Speaker identity and its source |
+| `Cirrus_Calibration_Status_<channel>` | Whether measured calibration was applied or unavailable |
+| `Cirrus_Build_Configuration` | Debug or Release; compare the loaded build with the intended artifact |
 
 Use the channel suffixes actually published by the service: legacy CS35L41 profiles use `left` and `right`, discovered CS35L41 endpoints use `i2c0`/`i2c1` or `spi0`/`spi1`, and CS35L56 publishes per-amplifier state under `Cirrus_CS35L56_<index>_State` and `Cirrus_CS35L56_<index>_Calibration`.
 
@@ -374,7 +364,7 @@ See the [verdict reference](docs/diagnostics/diagnostics.md#4-driver-and-playbac
 
 ### Capture logs and diagnostics
 
-The simplest way to save driver logs:
+Save the driver logs:
 
 ```bash
 sudo dmesg > ~/Desktop/cirrus-dmesg.txt
@@ -383,30 +373,30 @@ sudo dmesg > ~/Desktop/cirrus-dmesg.txt
 > [!TIP]
 > If `dmesg` does not show any `CirrusAudioFixup:` logs (Apple suppresses routine kernel logs on modern macOS), install **[DebugEnhancer](https://github.com/acidanthera/DebugEnhancer)** and add the boot argument `-dbgenhdbg`.
 
-To collect a full evidence archive with IORegistry trees, system details and logs:
+To report a problem, collect the logs, IORegistry and system details in one archive:
 
 ```bash
 sudo bash Tools/Collectors/collect_macos.sh
 ```
 
-The collector creates a ZIP archive on your Desktop.
+The ZIP is saved to your Desktop. It contains the full IORegistry, which includes the serial number and hardware UUID, so review it before posting it publicly.
 
 ## Troubleshooting
 
-| Problem                                       | Checks                                                                                                                                                                                                                                               |
-| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No sound or distorted audio                   | In **Audio MIDI Setup** (`/Applications/Utilities/Audio MIDI Setup.app`), set **Internal Speakers** format to **48,000 Hz**.                                                                                                                         |
-| No driver logs appear in `dmesg`              | Install **[DebugEnhancer](https://github.com/acidanthera/DebugEnhancer)** and add boot-arg `-dbgenhdbg`.                                                                                                                                             |
-| No internal speaker output                    | Confirm the host HDA driver provides the speaker route (add `-cirrushda` if using a non-AppleHDA kext and `Cirrus_Playback_Route_Policy` is `ALT_AUDIO_DRIVER_OPT_IN_REQUIRED`), then check dependencies, driver service and both amplifier verdicts |
-| I2C provider missing or transfers fail        | Use the custom provider's `main` branch; check controller components, ACPI resources and native I/O errors                                                                                                                                           |
-| SPI initialization fails                      | Check controller identity, PCI association, ACPI endpoint/chip-select/reset resources and transfer failures                                                                                                                                          |
-| Only one speaker works                        | Verify endpoint count, channel positions and separate left/right coefficients                                                                                                                                                                        |
-| Firmware is missing                           | Check board and speaker identity against embedded resources; an unrelated SSID override does not supply compatible firmware                                                                                                                          |
-| Playback is rejected                          | Check the actual HDA stream is supported 48 kHz (stereo or 4-channel `0x0033`) and the speaker output is selected                                                                                                                                    |
-| No sound after wake                           | Capture power, communication, HDA and amplifier state immediately after wake; verify firmware initialization repeated                                                                                                                                |
-| Click or pop during output/microphone changes | Capture before/after state and timestamps; check codec routing and playback transitions together; stop repeated testing if the pop is loud                                                                                                           |
-| DSP bypass changes loudness or tone           | Verify matching program and speaker tuning; bypass is not a sound-quality mode                                                                                                                                                                       |
-| Microphone clips                              | Check codec input gain and routing in AppleALC; amplifier gain does not control the microphone                                                                                                                                                       |
+| Problem | Checks |
+| --- | --- |
+| No sound or distorted audio | In **Audio MIDI Setup** (`/Applications/Utilities/Audio MIDI Setup.app`), set **Internal Speakers** format to **48,000 Hz**. |
+| No driver logs appear in `dmesg` | Install **[DebugEnhancer](https://github.com/acidanthera/DebugEnhancer)** and add boot-arg `-dbgenhdbg`. |
+| No internal speaker output | Confirm the host HDA driver provides the speaker route (add `-cirrushda` if using a non-AppleHDA kext and `Cirrus_Playback_Route_Policy` is `ALT_AUDIO_DRIVER_OPT_IN_REQUIRED`), then check dependencies, driver service and both amplifier verdicts |
+| I2C provider missing or transfers fail | Use a VoodooI2C build with `VoodooI2CTransfer`; check controller components, ACPI resources and native I/O errors |
+| SPI initialization fails | Check controller identity, PCI association, ACPI endpoint/chip-select/reset resources and transfer failures |
+| Only one speaker works | Verify endpoint count, channel positions and separate left/right coefficients |
+| Firmware is missing | Check board and speaker identity against embedded resources; an unrelated SSID override does not supply compatible firmware |
+| Playback is rejected | Check the actual HDA stream is supported 48 kHz (stereo or 4-channel `0x0033`) and the speaker output is selected |
+| No sound after wake | Capture power, communication, HDA and amplifier state immediately after wake; verify firmware initialization repeated |
+| Click or pop during output/microphone changes | Capture before/after state and timestamps; check codec routing and playback transitions together; stop repeated testing if the pop is loud |
+| DSP bypass changes loudness or tone | Verify matching program and speaker tuning; bypass is not a sound-quality mode |
+| Microphone clips | Check codec input gain and routing in AppleALC; amplifier gain does not control the microphone |
 
 For a named failure, use the [failure-code reference](docs/diagnostics/diagnostics.md#5-failure-codes) and keep the first native I/O error.
 
@@ -414,10 +404,10 @@ For a named failure, use the [failure-code reference](docs/diagnostics/diagnosti
 
 Use these tools when checking a new machine, comparing OEM settings or reporting a problem. They collect evidence; they do not install drivers or convert Windows effects into macOS presets.
 
-| System  | Tool                                                                          | Default output                                                 |
-| ------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| Windows | [Collect-AudioAMP-Windows.ps1](Tools/Collectors/Collect-AudioAMP-Windows.ps1) | New folder and ZIP in Documents                                |
-| Linux   | [collect_audio_amp_linux.sh](Tools/Collectors/collect_audio_amp_linux.sh)     | New folder and `.tar.gz` in the invoking user's home directory |
+| System | Tool | Default output |
+| --- | --- | --- |
+| Windows | [Collect-AudioAMP-Windows.ps1](Tools/Collectors/Collect-AudioAMP-Windows.ps1) | New folder and ZIP in Documents |
+| Linux | [collect_audio_amp_linux.sh](Tools/Collectors/collect_audio_amp_linux.sh) | New folder and `.tar.gz` in the invoking user's home directory |
 
 **Windows:** open Windows PowerShell as Administrator in the repository folder:
 
@@ -464,10 +454,12 @@ bash Tools/Build/build_macos.sh
 
 Check out the intended CirrusAudioFixup branch or tag before building. The script runs host regressions, builds Debug and Release, verifies bundle metadata, x86_64 architecture, kernel class metadata and matching dSYM UUIDs. It does not install or load the result.
 
-| Configuration | Optimization | Routine logging           | Output                                      |
-| ------------- | ------------ | ------------------------- | ------------------------------------------- |
-| Release       | `-Os`        | Enabled with `-cirrusdbg` | `build/Local-Release/CirrusAudioFixup.kext` |
-| Debug         | `-O0`        | Enabled by default        | `build/Local-Debug/CirrusAudioFixup.kext`   |
+| Configuration | Optimization | Routine logging | Output |
+| --- | --- | --- | --- |
+| Release | `-Os` | Enabled with `-cirrusdbg` | `build/Local-Release/CirrusAudioFixup.kext` |
+| Debug | `-O0` | Enabled by default | `build/Local-Debug/CirrusAudioFixup.kext` |
+
+With routine logging off, the driver also skips the transfer trace and the register reads that only feed the log. `-cirrusdumptrace` turns on the trace alone. Errors, verdicts and failure codes are reported in both builds.
 
 Both builds retain diagnostic symbols and matching dSYMs. Essential identity, firmware, protection and playback checks remain enabled in both configurations.
 
@@ -477,9 +469,9 @@ Both builds retain diagnostic symbols and matching dSYMs. Essential identity, fi
 python3 Tests/run.py
 ```
 
-Fixtures cover register access, firmware parsing, OTP/errata, controller ownership, ACPI discovery, calibration, playback transitions, PM, failure rollback and full stereo DSP end-to-end replay across all 15 supported laptops. Some tests deliberately inject errors; judge the result by assertions and exit status. C++ compilers and shell tools are required. Sanitizer variants run where supported; Windows explicitly skips unavailable ASan/UBSan runtimes.
+Fixtures cover register access, firmware parsing, OTP/errata, controller ownership, ACPI discovery, calibration, playback transitions, power management, failure handling and a full stereo DSP replay for all 15 supported laptops. Some tests deliberately inject errors; judge the result by assertions and exit status. C++ compilers and shell tools are required. Sanitizer variants run where supported; Windows explicitly skips unavailable ASan/UBSan runtimes.
 
-Host tests establish tested source behavior. Load compatibility, physical stereo output and sleep/wake must also be checked with the resulting macOS bundle.
+Host tests do not replace a test on the laptop. Loading, stereo output and sleep/wake still have to be checked with the built kext.
 
 ## Sources and acknowledgments
 
@@ -487,16 +479,16 @@ Thanks to **Cirrus Logic**, the **Linux ALSA/ASoC contributors**, **Acidanthera*
 
 ### Driver and platform references
 
-| Source                                                                                                                                                                                                                                             | Used for                                                         |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| [Linux CS35L41 HDA driver](https://github.com/torvalds/linux/blob/v6.12/sound/pci/hda/cs35l41_hda.c)                                                                                                                                               | Firmware selection and HDA amplifier lifecycle                   |
-| [Linux CS35L41 board properties](https://github.com/torvalds/linux/blob/v6.12/sound/pci/hda/cs35l41_hda_property.c)                                                                                                                                | Board identities, speaker configuration and property corrections |
-| [Linux CS35L41 library](https://github.com/torvalds/linux/blob/v6.12/sound/soc/codecs/cs35l41-lib.c) and [register definitions](https://github.com/torvalds/linux/blob/v6.12/include/sound/cs35l41.h)                                              | OTP trims, B2 errata, boost and register definitions             |
-| [Linux CS35L56 HDA driver](https://github.com/torvalds/linux/blob/v6.12/sound/pci/hda/cs35l56_hda.c)                                                                                                                                               | CS35L56 firmware selection and HDA amplifier lifecycle           |
-| [Linux CS35L56 library and registers](https://github.com/torvalds/linux/blob/v6.12/sound/soc/codecs/cs35l56.c) and [header](https://github.com/torvalds/linux/blob/v6.12/include/sound/cs35l56.h)                                                  | CS35L56 registers, mailbox controls and power sequences          |
-| [Linux Cirrus DSP support](https://github.com/torvalds/linux/tree/v6.12/drivers/firmware/cirrus)                                                                                                                                                   | WMFW formats and DSP control/memory handling                     |
-| [Intel LPSS](https://github.com/torvalds/linux/blob/v6.12/drivers/mfd/intel-lpss-pci.c), [SPI drivers](https://github.com/torvalds/linux/tree/v6.12/drivers/spi) and [AMD SPI](https://github.com/torvalds/linux/blob/v6.12/drivers/spi/spi-amd.c) | Native controller profiles and transfer behavior                 |
-| [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/cirrus) and matching OEM packages                                                                                                                | Program firmware and board/speaker coefficients                  |
+| Source | Used for |
+| --- | --- |
+| [Linux CS35L41 HDA driver](https://github.com/torvalds/linux/blob/v6.12/sound/pci/hda/cs35l41_hda.c) | Firmware selection and HDA amplifier lifecycle |
+| [Linux CS35L41 board properties](https://github.com/torvalds/linux/blob/v6.12/sound/pci/hda/cs35l41_hda_property.c) | Board identities, speaker configuration and property corrections |
+| [Linux CS35L41 library](https://github.com/torvalds/linux/blob/v6.12/sound/soc/codecs/cs35l41-lib.c) and [register definitions](https://github.com/torvalds/linux/blob/v6.12/include/sound/cs35l41.h) | OTP trims, B2 errata, boost and register definitions |
+| [Linux CS35L56 HDA driver](https://github.com/torvalds/linux/blob/v6.12/sound/pci/hda/cs35l56_hda.c) | CS35L56 firmware selection and HDA amplifier lifecycle |
+| [Linux CS35L56 library and registers](https://github.com/torvalds/linux/blob/v6.12/sound/soc/codecs/cs35l56.c) and [header](https://github.com/torvalds/linux/blob/v6.12/include/sound/cs35l56.h) | CS35L56 registers, mailbox controls and power sequences |
+| [Linux Cirrus DSP support](https://github.com/torvalds/linux/tree/v6.12/drivers/firmware/cirrus) | WMFW formats and DSP control/memory handling |
+| [Intel LPSS](https://github.com/torvalds/linux/blob/v6.12/drivers/mfd/intel-lpss-pci.c), [SPI drivers](https://github.com/torvalds/linux/tree/v6.12/drivers/spi) and [AMD SPI](https://github.com/torvalds/linux/blob/v6.12/drivers/spi/spi-amd.c) | Native controller profiles and transfer behavior |
+| [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/cirrus) and matching OEM packages | Program firmware and board/speaker coefficients |
 
 ### macOS projects
 

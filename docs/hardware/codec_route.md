@@ -32,7 +32,7 @@ nvram 7C436110-AB2A-4BBB-A880-FE41995C9F82:boot-args | grep -o 'alcid=[0-9]*'
 
 Your AppleALC `layout-id` is **correct** for Cirrus smart amplifiers when:
 
-1. **Internal Speakers** appears in **System Settings → Sound → Output**.
+1. **Internal Speakers** appears in **System Settings -> Sound -> Output**.
 2. Audio plays through the laptop speakers (not just headphones).
 3. `ioreg -lw0 -p IOService -r -c CirrusAudioFixup` shows:
     - `Cirrus_Driver_Verdict` = `READY_DSP`
@@ -40,7 +40,7 @@ Your AppleALC `layout-id` is **correct** for Cirrus smart amplifiers when:
 
 > [!WARNING]
 > **Headphones work but Internal Speakers is silent?**
-> This is a classic symptom of an incorrect `layout-id`. The current layout routes audio to the 3.5 mm headphone jack, but connects the speaker path to an unused pin.
+> This usually means the `layout-id` is wrong. The current layout routes audio to the 3.5 mm headphone jack, but connects the speaker path to an unused pin.
 >
 > **Solution**: Test alternative layout IDs supported by your codec model by adding `alcid=<id>` to OpenCore boot-args (e.g., `alcid=11`, `alcid=13`, `alcid=21`). See the [AppleALC Supported Codecs list](https://github.com/acidanthera/AppleALC/wiki/Supported-codecs).
 
@@ -81,10 +81,10 @@ In the [AppleALC repository](https://github.com/acidanthera/AppleALC/tree/master
 
 Examine the following files:
 
-| File             | What to Inspect                                                      |
-| :--------------- | :------------------------------------------------------------------- |
-| `Info.plist`     | Layout IDs mapped to your codec subsystem ID.                        |
-| `layout*.xml`    | Output channel definitions and `PathMapRef` IDs.                     |
+| File | What to Inspect |
+| --- | --- |
+| `Info.plist` | Layout IDs mapped to your codec subsystem ID. |
+| `layout*.xml` | Output channel definitions and `PathMapRef` IDs. |
 | `Platforms*.xml` | Ordered signal path nodes (`NodeID`), connections, and amp settings. |
 
 ---
@@ -102,12 +102,12 @@ flowchart LR
 
 Compare the nodes found in your Linux dump against AppleALC:
 
-| Component                 | Linux Codec Dump Marker                        | AppleALC XML Field                    |
-| :------------------------ | :--------------------------------------------- | :------------------------------------ |
-| **Output Pin**            | `Node 0x.. [Pin Complex]`                      | Pin node connected to amplifier input |
-| **Intermediate Controls** | `Node 0x.. [Audio Selector]` / `[Audio Mixer]` | Intermediate `NodeID` in path map     |
-| **DAC Converter**         | `Node 0x.. [Audio Output]`                     | Primary converter `NodeID`            |
-| **Connection Selection**  | `Connection: 2` with `*` marker                | Active path selection                 |
+| Component | Linux Codec Dump Marker | AppleALC XML Field |
+| --- | --- | --- |
+| **Output Pin** | `Node 0x.. [Pin Complex]` | Pin node connected to amplifier input |
+| **Intermediate Controls** | `Node 0x.. [Audio Selector]` / `[Audio Mixer]` | Intermediate `NodeID` in path map |
+| **DAC Converter** | `Node 0x.. [Audio Output]` | Primary converter `NodeID` |
+| **Connection Selection** | `Connection: 2` with `*` marker | Active path selection |
 
 > [!NOTE]
 > Linux codec dumps report node IDs in **hexadecimal** (e.g., `0x17`), while AppleALC XML files use **decimal** integers (e.g., `23`). Make sure to convert between hex and decimal when verifying nodes.
@@ -166,13 +166,13 @@ To resolve missing bass or silent amplifiers on any laptop:
 4. **Construct the universal HDA activation sequence**:
    To test and activate an unrouted speaker pin at runtime using `alc-verb`, construct the standard 4-to-5 verb sequence:
 
-    | Step                      | HDA verb | Parameter     | Purpose                                                          |
-    | :------------------------ | :------- | :------------ | :--------------------------------------------------------------- |
-    | **1. Connection select**  | `0x701`  | `<DAC Index>` | Connect the pin complex to the active DAC output stream          |
-    | **2. Power state**        | `0x705`  | `0x00`        | Wake the pin complex to power state D0 (full power)              |
-    | **3. Amplifier unmute**   | `0x3B0`  | `0x00`        | Unmute both left and right output amp channels at 0 dB gain      |
-    | **4. EAPD enable**        | `0x70C`  | `0x02`        | Assert external amplifier power gate (_only if pincap has EAPD_) |
-    | **5. Pin widget control** | `0x707`  | `0x40`        | Assert OUT enable to start audio output                          |
+    | Step | HDA verb | Parameter | Purpose |
+    | --- | --- | --- | --- |
+    | **1. Connection select** | `0x701` | `<DAC Index>` | Connect the pin complex to the active DAC output stream |
+    | **2. Power state** | `0x705` | `0x00` | Wake the pin complex to power state D0 (full power) |
+    | **3. Amplifier unmute** | `0x3B0` | `0x00` | Unmute both left and right output amp channels at 0 dB gain |
+    | **4. EAPD enable** | `0x70C` | `0x02` | Assert external amplifier power gate (_only if pincap has EAPD_) |
+    | **5. Pin widget control** | `0x707` | `0x40` | Assert OUT enable to start audio output |
 
 ### Making the route persistent
 
@@ -185,20 +185,20 @@ Because `alc-verb` commands are runtime-only and reset across reboots or sleep/w
 
 ## 8. Verified hardware case studies and verb values
 
-The following table summarizes real-world hardware where this diagnostic methodology successfully verified speaker and woofer playback:
+These laptops were confirmed with the route shown:
 
-| Laptop model                                         | Codec  | Amplifier        | Tweeter pin        | Woofer pin  | Active DAC                               | Verified verb sequence                                                                                                                              | Status         |
-| :--------------------------------------------------- | :----- | :--------------- | :----------------- | :---------- | :--------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------- | :------------- |
-| **Alienware x17 R2 / Dell Horizon 17** (`1028:0B28`) | ALC289 | 2x CS35L41 (SPI) | Node `0x14`        | Node `0x17` | Node `0x02`                              | `alcid=93` (or Layout 87 + `01770100 01770500 0173b000 01770c02 01770740`)                                                                          | Verified (#12) |
-| **ASUS ROG Zephyrus G16 GU605MV** (`1043:1C63`)      | ALC285 | 2x CS35L56 (SPI) | Node `0x14`        | Node `0x17` | Node `0x02`                              | `01770100 01770500 0173b000 01770c02 01770740`                                                                                                      | Verified (#8)  |
-| **Lenovo ThinkBook 16p G6 IAX** (`17AA:391E`)        | ALC287 | 2x CS35L56 (I2C) | Node `0x14`        | Node `0x17` | Node `0x02`                              | `01770100 01770500 0173b000 01770740`                                                                                                               | Verified (#16) |
-| **ASUS ROG Zephyrus G14 GA403UV** (`1043:1B13`)      | ALC285 | 2x CS35L56 (I2C) | Node `0x14`        | Node `0x17` | Node `0x03`                              | `alcid=33` (or `01770c02 01770740`)                                                                                                                 | Verified (#18) |
-| **HP ENVY x360 15-ey0xxx** (`103C:8A31`)             | ALC245 | 2x CS35L41 (I2C) | N/A (dual)         | Node `0x17` | Node `0x03`                              | Routed via Layout 13 (`01770740`, no EAPD)                                                                                                          | Verified (#14) |
-| **Lenovo Legion 7 16IAX7** (`17AA:386F`)             | ALC287 | 2x CS35L41 (I2C) | N/A (dual)         | Node `0x17` | Node `0x03` (L11) / Node `0x02` (L13/21) | AppleALC Layout 11 (`alcid=11`), Layout 13/21 + Node `0x17` verbs (`01770100 01770500 0173b000 01770740`), or `NMXAudio` + `-cirrushda` (macOS 26+) | Verified (#28) |
-| **Lenovo Legion Slim 7 Gen 7** (`17AA:3877`)         | ALC287 | 2x CS35L41 (I2C) | N/A (dual)         | Node `0x17` | Node `0x02`                              | AppleALC Layout 21 (`alcid=21`) + Node `0x17` verbs (`01770100 01770500 0173b000 01770740`)                                                         | Verified (#21) |
-| **Lenovo ThinkBook 16P G5 IRX** (`17AA:38F9`)        | ALC287 | 2x CS35L41 (I2C) | N/A (dual)         | Node `0x17` | Node `0x03` (L11) / Node `0x02` (L13/21) | AppleALC Layout 11 (`alcid=11`, recommended zero-config) or Layout 13/21 + Node `0x17` verbs (`01770100 01770500 0173b000 01770740`)                | Verified (#24) |
-| **ASUS ROG Strix G17 G713P** (`1043:1D1F`)           | ALC294 | 2x CS35L41 (I2C) | Node `0x17` (dual) | N/A         | Node `0x03`                              | AppleALC Layout 13 (`alcid=13`), no extra verbs; 48 kHz required                                                                                    | Verified (#22) |
-| **ASUS ROG Flow X13 GV302** (`1043:1533`)            | ALC294 | 2x CS35L41 (I2C) | Node `0x17` (dual) | N/A         | Node `0x03`                              | AppleALC Layout 13 (`alcid=13`), no extra verbs; 48 kHz required                                                                                    | Verified (#26) |
+| Laptop model | Codec | Amplifier | Tweeter pin | Woofer pin | Active DAC | Verified verb sequence | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **Alienware x17 R2 / Dell Horizon 17** (`1028:0B28`) | ALC289 | 2x CS35L41 (SPI) | Node `0x14` | Node `0x17` | Node `0x02` | `alcid=93` (or Layout 87 + `01770100 01770500 0173b000 01770c02 01770740`) | Verified ([#12](https://github.com/hoaug-tran/CirrusAudioFixup/issues/12)) |
+| **ASUS ROG Zephyrus G16 GU605MV** (`1043:1C63`) | ALC285 | 2x CS35L56 (SPI) | Node `0x14` | Node `0x17` | Node `0x02` | `01770100 01770500 0173b000 01770c02 01770740` | Verified ([#8](https://github.com/hoaug-tran/CirrusAudioFixup/issues/8)) |
+| **Lenovo ThinkBook 16p G6 IAX** (`17AA:391E`) | ALC287 | 2x CS35L56 (I2C) | Node `0x14` | Node `0x17` | Node `0x02` | `01770100 01770500 0173b000 01770740` | Verified ([#16](https://github.com/hoaug-tran/CirrusAudioFixup/issues/16)) |
+| **ASUS ROG Zephyrus G14 GA403UV** (`1043:1B13`) | ALC285 | 2x CS35L56 (I2C) | Node `0x14` | Node `0x17` | Node `0x03` | `alcid=33` (or `01770c02 01770740`) | Verified ([#18](https://github.com/hoaug-tran/CirrusAudioFixup/issues/18)) |
+| **HP ENVY x360 15-ey0xxx** (`103C:8A31`) | ALC245 | 2x CS35L41 (I2C) | N/A (dual) | Node `0x17` | Node `0x03` | Routed via Layout 13 (`01770740`, no EAPD) | Verified ([#14](https://github.com/hoaug-tran/CirrusAudioFixup/issues/14)) |
+| **Lenovo Legion 7 16IAX7** (`17AA:386F`) | ALC287 | 2x CS35L41 (I2C) | N/A (dual) | Node `0x17` | Node `0x03` (L11) / Node `0x02` (L13/21) | AppleALC Layout 11 (`alcid=11`), Layout 13/21 + Node `0x17` verbs (`01770100 01770500 0173b000 01770740`), or `NMXAudio` + `-cirrushda` (macOS 26+) | Verified ([#28](https://github.com/hoaug-tran/CirrusAudioFixup/issues/28)) |
+| **Lenovo Legion Slim 7 Gen 7** (`17AA:3877`) | ALC287 | 2x CS35L41 (I2C) | N/A (dual) | Node `0x17` | Node `0x02` | AppleALC Layout 21 (`alcid=21`) + Node `0x17` verbs (`01770100 01770500 0173b000 01770740`) | Verified ([#21](https://github.com/hoaug-tran/CirrusAudioFixup/issues/21)) |
+| **Lenovo ThinkBook 16P G5 IRX** (`17AA:38F9`) | ALC287 | 2x CS35L41 (I2C) | N/A (dual) | Node `0x17` | Node `0x03` (L11) / Node `0x02` (L13/21) | AppleALC Layout 11 (`alcid=11`, recommended zero-config) or Layout 13/21 + Node `0x17` verbs (`01770100 01770500 0173b000 01770740`) | Verified ([#24](https://github.com/hoaug-tran/CirrusAudioFixup/issues/24)) |
+| **ASUS ROG Strix G17 G713P** (`1043:1D1F`) | ALC294 | 2x CS35L41 (I2C) | Node `0x17` (dual) | N/A | Node `0x03` | AppleALC Layout 13 (`alcid=13`), no extra verbs; 48 kHz required | Verified ([#22](https://github.com/hoaug-tran/CirrusAudioFixup/issues/22)) |
+| **ASUS ROG Flow X13 GV302** (`1043:1533`) | ALC294 | 2x CS35L41 (I2C) | Node `0x17` (dual) | N/A | Node `0x03` | AppleALC Layout 13 (`alcid=13`), no extra verbs; 48 kHz required | Verified ([#26](https://github.com/hoaug-tran/CirrusAudioFixup/issues/26)) |
 
 ### Machine notes
 

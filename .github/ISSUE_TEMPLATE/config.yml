@@ -1,11 +1,11 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Installation and supported hardware
+  - name: Installation and supported laptops
     url: https://github.com/hoaug-tran/CirrusAudioFixup#readme
-    about: Check first-boot values, bus detection and the AppleALC speaker route.
-  - name: Collect a useful report
+    about: Setup, supported laptops, boot arguments and troubleshooting.
+  - name: No sound, but headphones work
+    url: https://github.com/hoaug-tran/CirrusAudioFixup/blob/main/docs/hardware/codec_route.md
+    about: The AppleALC layout must send audio to the codec pin that feeds the amplifiers. Check this first.
+  - name: Verdicts and failure codes
     url: https://github.com/hoaug-tran/CirrusAudioFixup/blob/main/docs/diagnostics/diagnostics.md
-    about: macOS logs and IORegistry, with links to Windows and Linux collection.
-  - name: Contribution requirements
-    url: https://github.com/hoaug-tran/CirrusAudioFixup/blob/main/CONTRIBUTING.md
-    about: Read the source, testing and hardware evidence requirements before opening a PR.
+    about: What the Cirrus_* values in IORegistry mean and how to collect logs.

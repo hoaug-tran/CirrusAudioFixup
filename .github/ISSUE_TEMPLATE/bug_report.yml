@@ -1,113 +1,141 @@
 name: Bug report
-description: A reproducible boot, I2C/SPI, audio, power, build or collector problem
+description: Something fails on a supported laptop, or in the build, tools or documentation
 title: "[Bug]: "
-labels: ["type: bug", "status: needs-logs"]
+labels: ["bug", "status: needs-logs"]
 body:
   - type: markdown
     attributes:
       value: |
-        Report one reproducible problem per issue. For a new board or unsupported laptop model, use **Hardware support** instead.
-        Before reporting a bug:
-        1. Check the [Troubleshooting section](https://github.com/hoaug-tran/CirrusAudioFixup#troubleshooting) and [Diagnostics guide](https://github.com/hoaug-tran/CirrusAudioFixup/blob/develop/docs/diagnostics/diagnostics.md).
-        2. If internal speakers are silent but headphones work, or if bass is missing in a multi-speaker laptop, check the [Codec Route guide](https://github.com/hoaug-tran/CirrusAudioFixup/blob/develop/docs/hardware/codec_route.md) — AppleALC pin routing issues belong to the codec layout, not amplifier driver faults.
-        3. First-boot checks use `-cirrusro -cirrusdbg`; do not enable DSP bypass, force an unrelated board SSID, or raise digital gain.
-        4. Run `sudo bash Tools/Collectors/collect_macos.sh` while audio is actively playing (or attempting to play), and attach the resulting Desktop ZIP.
+        Report one problem per issue. If your laptop is not in the [supported list](https://github.com/hoaug-tran/CirrusAudioFixup#supported-laptops), use **Hardware support** instead.
+
+        For a driver problem:
+        1. Work through [Troubleshooting](https://github.com/hoaug-tran/CirrusAudioFixup#troubleshooting).
+        2. Add `-cirrusdbg` to `boot-args` and restart. Leave out `-cirrusro`, `-cirrusnodsp` and any `-cirrusssid` override.
+        3. Reproduce the problem. While it is happening, run this from a copy of the repository that matches your version:
+           ```bash
+           sudo bash Tools/Collectors/collect_macos.sh
+           ```
+        4. Attach the ZIP from your Desktop. It contains the full IORegistry, including the serial number and hardware UUID, so review it first.
   - type: checkboxes
     id: checks
     attributes:
       label: Before submitting
       options:
-        - label: I searched existing open and closed issues and pull requests to confirm this problem is not already resolved or documented.
+        - label: I searched open and closed issues for the same problem.
           required: true
-        - label: I checked the README Troubleshooting section, Diagnostics guide, and confirmed Audio MIDI Setup format is set to 48,000 Hz.
+        - label: I tested the latest release, or I say below why I could not.
           required: true
-        - label: If experiencing silent speakers or missing bass, I verified the AppleALC pin routing against the Codec Route guide (docs/hardware/codec_route.md).
-          required: true
-        - label: I collected fresh diagnostics using sudo bash Tools/Collectors/collect_macos.sh while audio is playing (or attempted) and attached the ZIP.
-          required: true
-        - label: I describe what I actually tested on real hardware, and did not include personal data or an entire EFI folder.
+        - label: For missing or thin sound, I set the output to 48,000 Hz and checked the speaker route with the codec route guide.
+        - label: I removed personal data from the attachments and did not attach a whole EFI folder.
           required: true
   - type: dropdown
     id: problem_type
     attributes:
-      label: Problem type
+      label: Problem
       options:
         - Boot failure or kernel panic
         - Driver does not attach or an amplifier is missing
-        - No sound or only one speaker works
-        - Headphone, output or microphone transition
+        - No sound
+        - Only one speaker works, or bass is missing
+        - Click, pop or distortion
+        - Switching between speakers and headphones
         - Sleep or wake
-        - Sound quality or loudness
-        - Build, packaging or release artifact
-        - Collector or diagnostics
-        - Documentation error
-        - Other reproducible problem
+        - Build, tools or documentation
+        - Other
     validations:
       required: true
   - type: input
-    id: system
+    id: machine
     attributes:
-      label: Machine and operating system
-      description: Exact model, CPU and macOS version/build. For a build or collector problem, give the actual host OS instead.
-      placeholder: "Manufacturer/model; CPU; OS version and build"
+      label: Laptop
+      description: Full model name, CPU and subsystem ID.
+      placeholder: "Lenovo Legion 7 16ACHg6, Ryzen 7 5800H, 17AA:3847"
     validations:
       required: true
-  - type: textarea
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description: Output of `sw_vers`. For a build or tool problem, give the system you ran it on.
+      placeholder: "macOS 15.6 (24G84)"
+    validations:
+      required: true
+  - type: input
     id: build
     attributes:
-      label: CirrusAudioFixup build
-      description: Version, Debug or Release, download/build source, and commit or CI artifact link. State any local changes and confirm which bundle was loaded. Do not write only latest.
-      placeholder: "Version/configuration; tag or commit; release/CI link or local build; local changes"
+      label: CirrusAudioFixup version
+      description: Version, Release or Debug, and where it came from. "Latest" is not enough.
+      placeholder: "1.2.2 Release from GitHub Releases, or commit abc1234 built locally"
+    validations:
+      required: true
+  - type: dropdown
+    id: hda_driver
+    attributes:
+      label: HDA audio driver
+      options:
+        - AppleHDA with AppleALC
+        - SimpleHDA
+        - NMXAudio
+        - VoodooHDA, WTLAudio or VoodooHDA-SOF
+        - HDAUniversal
+        - Other
+        - Not applicable
     validations:
       required: true
   - type: dropdown
     id: bus
     attributes:
-      label: Amplifier control bus
-      description: Use Cirrus_Bus, Linux driver binding or ACPI evidence. CSC3551 and CPU vendor alone do not identify the bus.
+      label: Amplifier bus
+      description: The value of `Cirrus_Bus` in IORegistry.
       options:
         - I2C
         - SPI
-        - Not detected yet
-        - Not applicable to this build, tool or documentation problem
+        - Not detected
+        - Not applicable
     validations:
       required: true
   - type: textarea
-    id: audio_hardware
-    attributes:
-      label: Audio hardware
-      description: For driver/audio failures, give known codec ID, HDA subsystem ID, amplifier model/revision and ACPI HID/_SUB. Include I2C addresses or SPI controller/chip selects if known. Attach the report rather than inventing missing IDs.
-      placeholder: "Codec and HDA SSID; amplifier and revision; ACPI identity; endpoints; unknown fields"
-  - type: textarea
     id: configuration
     attributes:
-      label: Loaded configuration
-      description: Give relevant boot arguments, OpenCore version, and Lilu/AppleALC/CirrusAudioFixup versions/load order. For I2C include the custom VoodooI2C source/build; SPI does not require it. State any HDA restoration patch and whether AppleALC exposes the intended speaker route. For non-runtime issues, write not applicable and explain.
-      placeholder: "Boot arguments; relevant kexts and order; provider if I2C; speaker route working/missing/unknown; other audio patches"
+      label: Configuration
+      description: For a problem with the build or tools, write "not applicable".
+      value: |
+        boot-args:
+        AppleALC layout-id:
+        OpenCore, Lilu and AppleALC versions:
+        VoodooI2C build (I2C only):
+        Other audio kexts or patches:
     validations:
       required: true
   - type: textarea
     id: reproduce
     attributes:
-      label: Steps, expected result and actual result
-      description: Describe the trigger, frequency and what changed. Give the last working build if this is a regression. For sound comparisons, identify the output, volume/effects settings and comparison method; a slider percentage alone is not a matched level.
-      placeholder: |
+      label: What happens
+      value: |
         Steps:
         Expected:
-        Actual and frequency:
-        Last working build, if any:
+        Actual:
+        How often:
+        Last version that worked, if any:
     validations:
       required: true
   - type: textarea
+    id: driver_state
+    attributes:
+      label: Driver state
+      description: |
+        Paste the output of this command, taken while the problem is happening:
+        `ioreg -lw0 -p IOService -r -c CirrusAudioFixup | grep -E 'Verdict|Failure|Attach_|Route_Policy|Audio_Driver|Build_Configuration'`
+      render: text
+  - type: textarea
     id: evidence
     attributes:
-      label: Evidence from the affected build
-      description: Attach the macOS collector ZIP, or a build/collector error log for host-side failures. For a panic or failed boot, attach the panic report/photo and the tested build identity. If collection is impossible, paste the exact command/error and explain why. Do not substitute logs from another build or only say no logs.
-      placeholder: "Drop the files here. Point to the failure time, first failure and relevant channel/endpoint. If unavailable, explain the blocker and include the command error."
+      label: Collector archive or logs
+      description: Attach the collector ZIP and give the time the problem occurred. For a panic, attach the panic report or a photo. For a build or tool problem, attach the full output. If you cannot collect anything, paste the error.
     validations:
       required: true
   - type: textarea
     id: comparisons
     attributes:
-      label: Other results, if available
-      description: Existing Linux/Windows reports or tests without this kext can help isolate the problem. State not tested where appropriate; extra bypass or fault-injection tests are not required.
+      label: Anything else
+      description: For example, whether the speakers work in Windows or Linux on the same laptop.

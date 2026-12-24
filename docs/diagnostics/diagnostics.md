@@ -38,14 +38,14 @@ system_profiler SPAudioDataType
 
 If your laptop is not yet supported (`Cirrus_Driver_Verdict` shows `UNSUPPORTED_PLATFORM`), CirrusAudioFixup still checks its built-in hardware catalog and publishes `Cirrus_Candidate_*` fields in IORegistry. These fields are **informational only** (they never enable an unverified laptop) and help you and the maintainers see what is missing to add support:
 
-| Property                        | What it tells you                                                                                                                                                                                                                                                                                                                    |
-| :------------------------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Cirrus_Candidate_Subsystem`    | Your laptop's detected subsystem ID (hex/uint32, e.g. `0x103C8A28`).                                                                                                                                                                                                                                                                 |
-| `Cirrus_Candidate_Status`       | Current support level: `PRODUCTION_SUPPORTED` (supported now), `TECHNICALLY_SUPPORTABLE_NO_EMBEDDED_FW` (recognized 2-amp I2C model with upstream firmware available; needs firmware import and hardware testing), `RECOGNIZED_CANDIDATE` (known model, see `Cirrus_Candidate_Missing`), or `UNKNOWN_HARDWARE` (not in catalog yet). |
-| `Cirrus_Candidate_Family`       | Expected Cirrus amplifier chip (`CS35L41`, `CS35L56`, or `UNKNOWN`).                                                                                                                                                                                                                                                                 |
-| `Cirrus_Candidate_Amp_Count`    | Expected number of physical amplifiers (`2`, `4`, or `0` if unknown).                                                                                                                                                                                                                                                                |
-| `Cirrus_Candidate_Missing`      | Why the laptop is not enabled yet (for example, `MISSING_EMBEDDED_FW_AND_HW_VALIDATION`, `SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW`, or `UNSUPPORTED_QUAD_AMP`). Shows `NONE` on supported laptops.                                                                                                                                       |
-| `Cirrus_Candidate_Match_Source` | Where the subsystem ID came from (`PRIMARY`, `PCI_FALLBACK`, `ACPI_FALLBACK`, or `NONE`).                                                                                                                                                                                                                                            |
+| Property | What it tells you |
+| --- | --- |
+| `Cirrus_Candidate_Subsystem` | Your laptop's detected subsystem ID (for example `0x103C8A28`; add `-x` to `ioreg` to print numbers in hexadecimal). |
+| `Cirrus_Candidate_Status` | Current support level: `PRODUCTION_SUPPORTED` (supported now), `TECHNICALLY_SUPPORTABLE_NO_EMBEDDED_FW` (recognized 2-amp I2C model with upstream firmware available; needs firmware import and hardware testing), `RECOGNIZED_CANDIDATE` (known model, see `Cirrus_Candidate_Missing`), or `UNKNOWN_HARDWARE` (not in catalog yet). |
+| `Cirrus_Candidate_Family` | Expected Cirrus amplifier chip (`CS35L41`, `CS35L56`, or `UNKNOWN`). |
+| `Cirrus_Candidate_Amp_Count` | Expected number of physical amplifiers (`2`, `4`, or `0` if unknown). |
+| `Cirrus_Candidate_Missing` | Why the laptop is not enabled yet (for example, `MISSING_EMBEDDED_FW_AND_HW_VALIDATION`, `SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW`, or `UNSUPPORTED_QUAD_AMP`). Shows `NONE` on supported laptops. |
+| `Cirrus_Candidate_Match_Source` | Where the subsystem ID came from (`PRIMARY`, `PCI_FALLBACK`, `ACPI_FALLBACK`, or `NONE`). |
 
 ---
 
@@ -55,7 +55,7 @@ All messages from this driver are prefixed with `CirrusAudioFixup:`.
 
 ### Save Driver Logs (dmesg)
 
-The simplest and most reliable way to capture driver logs:
+Save the kernel log to the Desktop:
 
 ```bash
 sudo dmesg > ~/Desktop/cirrus-dmesg.txt
@@ -86,7 +86,7 @@ sudo log show --last 1h --style syslog --info --debug \
 
 ## 3. Automated Report Collection
 
-Use the automated collection script to gather all system evidence, IORegistry trees, unified logs, and crash reports into a single ZIP archive on your Desktop:
+The collector gathers system details, IORegistry, unified logs and crash reports into one ZIP on your Desktop. Run it while the problem is happening:
 
 ```bash
 sudo bash Tools/Collectors/collect_macos.sh
@@ -98,7 +98,7 @@ When diagnosing a local build, pass the path to the `.kext` bundle to verify its
 sudo bash Tools/Collectors/collect_macos.sh build/Local-Release/CirrusAudioFixup.kext
 ```
 
-The output archive will be placed at `~/Desktop/cirrus-evidence.XXXXXX.zip`.
+The archive is saved as `~/Desktop/cirrus-evidence.XXXXXX.zip`. It contains the full IORegistry, which includes the serial number and hardware UUID, so review it before posting it publicly.
 
 ---
 
@@ -106,35 +106,35 @@ The output archive will be placed at `~/Desktop/cirrus-evidence.XXXXXX.zip`.
 
 ### Driver Verdicts
 
-| Verdict                                 | Status         | Description                                                                                  |
-| :-------------------------------------- | :------------- | :------------------------------------------------------------------------------------------- |
-| `READY_DSP`                             | **Working**    | Amplifiers initialized successfully with validated firmware and active DSP protection.       |
-| `READY_DRIVERS`                         | **Working**    | Registered amplifier drivers initialized and are ready for playback coordination.            |
-| `READ_ONLY`                             | **Inspection** | Probing mode active (`-cirrusro`). Register writes and playback are disabled.                |
-| `READY_BYPASS_EXPLICIT`                 | **Warning**    | Running in direct DAC bypass mode (`-cirrusnodsp`, CS35L41 only). Speaker protection is off. |
-| `READY_DSP_OUTPUT_DISABLED_CALIBRATION` | **Warning**    | CS35L56 DSP initialized, but EFI calibration is unavailable so output remains disabled.      |
-| `OUTPUT_DISABLED_DSP_UNVERIFIED`        | **Error**      | DSP firmware was not validated; speaker output remains disabled.                             |
-| `WAITING_BOARD_IDENTITY`                | **Pending**    | Waiting for HDA/PCI board subsystem identity to become available.                            |
-| `WAITING_CONTROLLER_RESOURCES`          | **Pending**    | Waiting for I2C or SPI controller resources before bring-up.                                 |
-| `WAITING_FOR_RESOURCES`                 | **Pending**    | Waiting for deferred communication or board resources before retry.                          |
-| `WAITING_FOR_CODEC_IDENTITY`            | **Pending**    | Waiting for AppleALC / AppleHDA to publish the codec subsystem ID.                           |
-| `COMMUNICATION_FAILED`                  | **Error**      | Bus controller communication or wake reinitialization failed.                                |
-| `INCOMPLETE_TOPOLOGY`                   | **Error**      | One or more expected amplifier endpoints could not be discovered on the bus.                 |
-| `UNSUPPORTED_PLATFORM`                  | **Error**      | The board subsystem ID does not match any authorized hardware profile.                       |
-| `DEBUG_PHASE_HALTED`                    | **Debug**      | Initialization stopped early due to the `-cirrusphase` argument.                             |
-| `STARTUP_FAILED`                        | **Error**      | Service or amplifier-manager startup failed before driver bring-up completed.                |
-| `FAILED_INIT`                           | **Error**      | General initialization failure during amplifier setup.                                       |
-| `FAULT_LATCHED`                         | **Error**      | A protection fault or bus communication failure occurred; driver halted to protect hardware. |
-| `SUSPENDED`                             | **Power**      | Amplifiers are powered down in low-power sleep state.                                        |
+| Verdict | Status | Description |
+| --- | --- | --- |
+| `READY_DSP` | **Working** | Amplifiers initialized successfully with validated firmware and active DSP protection. |
+| `READY_DRIVERS` | **Working** | Registered amplifier drivers initialized and are ready for playback coordination. |
+| `READ_ONLY` | **Inspection** | `-cirrusro` is set. Remove it to use the speakers. |
+| `READY_BYPASS_EXPLICIT` | **Warning** | Running in direct DAC bypass mode (`-cirrusnodsp`, CS35L41 only). Speaker protection is off. |
+| `READY_DSP_OUTPUT_DISABLED_CALIBRATION` | **Warning** | CS35L56 DSP initialized, but EFI calibration is unavailable so output remains disabled. |
+| `OUTPUT_DISABLED_DSP_UNVERIFIED` | **Error** | DSP firmware was not validated; speaker output remains disabled. |
+| `WAITING_BOARD_IDENTITY` | **Pending** | Waiting for HDA/PCI board subsystem identity to become available. |
+| `WAITING_CONTROLLER_RESOURCES` | **Pending** | Waiting for I2C or SPI controller resources before bring-up. |
+| `WAITING_FOR_RESOURCES` | **Pending** | Waiting for deferred communication or board resources before retry. |
+| `WAITING_FOR_CODEC_IDENTITY` | **Pending** | Waiting for AppleALC / AppleHDA to publish the codec subsystem ID. |
+| `COMMUNICATION_FAILED` | **Error** | Bus controller communication or wake reinitialization failed. |
+| `INCOMPLETE_TOPOLOGY` | **Error** | One or more expected amplifier endpoints could not be discovered on the bus. |
+| `UNSUPPORTED_PLATFORM` | **Error** | The board subsystem ID does not match any authorized hardware profile. |
+| `DEBUG_PHASE_HALTED` | **Debug** | Initialization stopped early due to the `-cirrusphase` argument. |
+| `STARTUP_FAILED` | **Error** | Service or amplifier-manager startup failed before driver bring-up completed. |
+| `FAILED_INIT` | **Error** | General initialization failure during amplifier setup. |
+| `FAULT_LATCHED` | **Error** | A protection fault or bus communication failure occurred; driver halted to protect hardware. |
+| `SUSPENDED` | **Power** | Amplifiers are powered down in low-power sleep state. |
 
 ### Playback Verdicts
 
-| Verdict                                       | Status      | Description                                                                    |
-| :-------------------------------------------- | :---------- | :----------------------------------------------------------------------------- |
-| `SAFE_IDLE_VERIFIED`                          | **Idle**    | Speakers are quiet; idle registers confirmed.                                  |
-| `ACTIVE_REGISTERS_VERIFIED_ROUTE_UNCONFIRMED` | **Active**  | Amplifiers unmuted and streaming; verify audible output with a listening test. |
-| `CLEANUP_UNVERIFIED`                          | **Warning** | Post-playback shutdown did not reach the expected idle state.                  |
-| `FAULT_LATCHED_OUTPUT_DISABLED`               | **Error**   | Playback disabled due to a recorded amplifier or power fault.                  |
+| Verdict | Status | Description |
+| --- | --- | --- |
+| `SAFE_IDLE_VERIFIED` | **Idle** | Speakers are quiet; idle registers confirmed. |
+| `ACTIVE_REGISTERS_VERIFIED_ROUTE_UNCONFIRMED` | **Active** | Amplifiers unmuted and streaming; verify audible output with a listening test. |
+| `CLEANUP_UNVERIFIED` | **Warning** | Post-playback shutdown did not reach the expected idle state. |
+| `FAULT_LATCHED_OUTPUT_DISABLED` | **Error** | Playback disabled due to a recorded amplifier or power fault. |
 
 ---
 
@@ -142,19 +142,19 @@ The output archive will be placed at `~/Desktop/cirrus-evidence.XXXXXX.zip`.
 
 When an attachment or runtime failure occurs, `Cirrus_Attach_First_Reason` (service attachment) or `Cirrus_Diag_FirstFailure_<channel>` (per-amplifier diagnostics; CS35L56 also reports per-channel state under `Cirrus_CS35L56_<index>_State` and `Cirrus_CS35L56_<index>_Calibration`) records the primary cause. Common diagnostic codes are listed below (see `CirrusAudioFixup/Diagnostics/FailureNames.hpp` for the complete list):
 
-| Code                                   | Meaning                                                                    | Recommended Action                                                                             |
-| :------------------------------------- | :------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------- |
-| `PROVIDER_MISSING`                     | Required SPI or I2C communication provider was not found.                  | Check ACPI tables, controller drivers, and VoodooI2C installation.                             |
-| `I2C_TRANSFER` / `SPI_TRANSFER`        | Low-level bus read/write failed.                                           | Check bus wiring, ACPI resources, clock rates, and pull-up configuration.                      |
-| `RESET_GPIO` / `RESET_WRITE`           | Amplifier hardware reset pulse failed.                                     | Check GPIO controller pin ownership and reset pin index in ACPI.                               |
-| `DEVICE_ID`                            | Readout ID did not match a supported Cirrus chip (`0x35A40` or `0x35A56`). | Verify chip model; unsupported revisions (e.g., CS35L41 A0) are rejected.                      |
-| `OTP_BOOT_ERROR` / `OTP_TIMEOUT`       | OTP memory trim readout failed.                                            | Inspect hardware supply voltages and power sequencing.                                         |
-| `FIRMWARE_MISSING`                     | No matching WMFW or BIN tuning files found in kext.                        | Check subsystem ID and speaker ID; verify resources in `FirmwareData.inc` / `FirmwareCatalog.inc`. |
-| `FIRMWARE_PARSE` / `COEFFICIENT_PARSE` | WMFW header, memory map, or BIN data corrupted.                            | File issue with original Linux/Windows firmware dump.                                          |
-| `DSP_BOOT` / `DSP_MAILBOX`             | DSP core did not boot or mailbox command timed out.                        | Check clock delivery (ASP bit clock) and boost power supply.                                   |
-| `PLL_UNLOCKED`                         | Audio PLL lost lock on the incoming stream clock.                          | Verify the host HDA output format is set to **48 kHz** (stereo or supported 4-channel format). |
-| `AMP_PROTECTION`                       | Silicon protection triggered (overcurrent, overtemperature).               | Stop playback immediately; check speaker impedance and tuning coefficients.                    |
-| `PLAYBACK_INVARIANT`                   | Register readback did not match active playback state.                     | Review unified logs for transfer errors during unmute.                                         |
+| Code | Meaning | Recommended Action |
+| --- | --- | --- |
+| `PROVIDER_MISSING` | Required SPI or I2C communication provider was not found. | Check ACPI tables, controller drivers, and VoodooI2C installation. |
+| `I2C_TRANSFER` / `SPI_TRANSFER` | Low-level bus read/write failed. | Check bus wiring, ACPI resources, clock rates, and pull-up configuration. |
+| `RESET_GPIO` / `RESET_WRITE` | Amplifier hardware reset pulse failed. | Check GPIO controller pin ownership and reset pin index in ACPI. |
+| `DEVICE_ID` | Readout ID did not match a supported Cirrus chip (`0x35A40` or `0x35A56`). | Verify chip model; unsupported revisions (e.g., CS35L41 A0) are rejected. |
+| `OTP_BOOT_ERROR` / `OTP_TIMEOUT` | OTP memory trim readout failed. | Inspect hardware supply voltages and power sequencing. |
+| `FIRMWARE_MISSING` | No matching WMFW or BIN tuning files found in kext. | Check subsystem ID and speaker ID; verify resources in `FirmwareData.inc` / `FirmwareCatalog.inc`. |
+| `FIRMWARE_PARSE` / `COEFFICIENT_PARSE` | WMFW header, memory map, or BIN data corrupted. | File issue with original Linux/Windows firmware dump. |
+| `DSP_BOOT` / `DSP_MAILBOX` | DSP core did not boot or mailbox command timed out. | Check clock delivery (ASP bit clock) and boost power supply. |
+| `PLL_UNLOCKED` | Audio PLL lost lock on the incoming stream clock. | Verify the host HDA output format is set to **48 kHz** (stereo or supported 4-channel format). |
+| `AMP_PROTECTION` | Silicon protection triggered (overcurrent, overtemperature). | Stop playback immediately; check speaker impedance and tuning coefficients. |
+| `PLAYBACK_INVARIANT` | Register readback did not match active playback state. | Review unified logs for transfer errors during unmute. |
 
 ---
 

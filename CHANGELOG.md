@@ -1,34 +1,64 @@
 # Changelog
 
-## [1.2.2] - 2026-12-05
+## [1.2.2] - 2026-12-24
 
-### CS35L41
+This release adds the Lenovo Legion 7 16IAX7, support for third-party HDA drivers on macOS 26 and a built-in catalog of Cirrus firmware. It also fixes SPI amplifiers that stayed silent after sleep and shortens boot, wake and playback start.
 
-- Added Lenovo Legion 7 16IAX7 (2022) support (`CSC3551`, subsystem `17AA:386F`) over Intel I2C2 (`8086:7ACE`) with switched external boost topology, shared active-low reset on `INTC1056` GPIO pin 39, and embedded Rev B2 speaker protection tuning ([#28](https://github.com/hoaug-tran/CirrusAudioFixup/issues/28)).
-- Fixed swapped-channel calibration and diagnostic attribution on boards whose logical Left/Right channels differ from physical bus order or I2C address (such as `17AA:38F9` and `103C:89C6`) by keying on logical channel identity instead of address `0x41` or endpoint name strings.
-- Fixed `Playback::advance` `Prepared` deadline checks to use the monotonic clock callback consistently, eliminated strict-aliasing UB and unchecked null/length accesses on `OSData` reads, and reduced `inspectDevice` kernel stack usage below 1 KB.
-- Fixed CS35L41 OTP unpacking unsigned-shift UB when MSB `>= 0x80`, masked 24-bit Halo XM `CAL_AMBIENT` writes/readbacks so negative ambient calibration temperatures verify cleanly, normalized PCI D3 `0xFFFF`/`0xFF` reads before building subsystem IDs, and preserved native `ExternalWithoutSwitch` boost topology while reconciling `gpio1` only when board facts override mismatched native boost settings.
+**I2C users must update VoodooI2C.** This version needs a `VoodooI2C.kext` with `VoodooI2CTransfer`; the older `VoodooI2CTransferToAddress` is no longer used. See [the I2C provider guide](docs/hardware/i2c_provider.md).
 
-### CS35L56
+### Added
 
-- Fixed mid-`startPlayback()` route cancellation so cancelling cleanly keeps the amplifier `Ready` without latching `Faulted` or invoking duplicate `stopPlayback()`, cleared `mResource` on shutdown, tightened mailbox/boot/PS0 transducer poll timeout bounds with monotonic wall-clock deadlines (`elapsed >= timeoutUs`), and streamed live DSP algorithm table reads in 240-byte stack batches instead of a 1,552-byte stack buffer.
-- Propagated OTP silicon UID bus read failures in `applyCalibration()` as transfer faults instead of silently treating SPI/I2C read errors as missing EFI calibration.
+- Lenovo Legion 7 16IAX7 (2022), `17AA:386F`, CS35L41 over I2C ([#28](https://github.com/hoaug-tran/CirrusAudioFixup/issues/28)).
+- `-cirrushda` for HDA drivers other than AppleHDA: `NMXAudio`, `VoodooHDA` 3.7.0x LE/BL, `WTLAudio`, `VoodooHDA-SOF`, `HDAUniversal` and other `IOAudioFamily` drivers. `NMXAudio` is confirmed working; the others are experimental. Without the argument their speakers stay muted. AppleHDA with AppleALC and SimpleHDA work as before.
+- `Cirrus_Audio_Driver`, `Cirrus_Audio_Event_Mode` and `Cirrus_Playback_Route_Policy` in IORegistry, which show the detected HDA driver and why playback is allowed or blocked.
+- Firmware catalog with the CS35L41 and CS35L56 files of `linux-firmware`, embedded in the kext. A file in the catalog does not enable an unlisted laptop, and the tuning of supported laptops is unchanged ([details](docs/firmware/README.md)).
 
-### Platform & Infrastructure
+### Performance
 
-- Added the pinned `linux-firmware` (`7d1d3d659ed51dc821c846aefa2fff66e988dca2`) CS35L41 (1,025 resolved names / 313 unique blobs) and CS35L56 (429 resolved names / 261 unique blobs) embedded firmware catalog with reproducible generation (`Tools/Firmware/import_linux_firmware.py`), SHA-256 blob deduplication, and packaged `LICENSE.cirrus` / `docs/firmware/WHENCE.cirrus` notices; verified production tables retain precedence and catalog availability never authorizes unverified hardware ([docs/firmware/README.md](docs/firmware/README.md)).
-- Added opt-in support (`-cirrushda`) for standalone macOS 26+ HDA audio drivers (`NMXAudio`, `VoodooHDA` 3.7.0x LE/BL, `WTLAudio`, `VoodooHDA-SOF`, `HDAUniversal`, and generic `IOAudioFamily`-based HDA kexts), while keeping native `AppleHDA` + `AppleALC` and `SimpleHDA` default behavior unchanged.
-- Added host HDA driver detection, fail-closed speaker-route policy (registry-sync observation for embedded/aliased `IOAudioFamily` retained until all required live hooks are active, dedicated-engine matching for `NMXAudio`, `'espk'` speaker selector mapping for `VoodooHDA`, and ambiguity rejection), and `Cirrus_Audio_Driver` / `Cirrus_Audio_Event_Mode` / `Cirrus_Playback_Route_Policy` IORegistry diagnostics.
-- Fixed SPI sleep/wake handling by deferring amplifier suspend cleanup when the native SPI controller is already powered down, resuming suspended Intel LPSS SPI controllers across deferred-startup wake cycles with `Cirrus_PM_Powered` updates, re-asserting authorized platform GPIO hardware reset on SPI wake, and clearing stale playback faults on clean reinitialization ([#25](https://github.com/hoaug-tran/CirrusAudioFixup/issues/25)).
-- Updated the `VoodooI2C` transport (`VoodooI2CProvider`, `VoodooI2CController`) from `VoodooI2CTransferToAddress` (40-byte `VoodooI2CAddressedTransfer`) to the 24-byte `VoodooI2CTransfer` (`VoodooI2CTransferRequest`) interface, adding 10-bit addressing flag support, `const` TX buffers without the per-transfer 252-byte stack copy, cached `OSSymbol` lookup, and non-blocking `callPlatformFunction(..., false, ...)` dispatch so `VoodooI2C.kext` builds without `VoodooI2CTransfer` fail closed with `I2C_ADDRESSED_FUNCTION_UNSUPPORTED` instead of stalling IOKit matching ([VoodooI2C/VoodooI2C#601](https://github.com/VoodooI2C/VoodooI2C/pull/601)).
-- Fixed `AmplifierGroup::startPlayback()` to roll back and mute already-started peers on clean route-change cancellation, and scoped `WMFWUploader` partial-write rollback strictly to already-written memory regions.
-- Hardened kernel runtime safety: cleared AMD GPIO W1C status bits with `OSSynchronizeIO()` during platform hardware reset, enforced 4-byte MMIO alignment and `_PSC`/transaction lock discipline on HDA/Intel/AMD SPI windows (including `IODelay` for sub-ms Intel SPI sequence delays), guarded `ACPIGPIOAccess::parseObject` buffer bounds and null C-strings, added `RegisterMap::pollBit` locking and `pollRegisterBit` timeout error reporting, switched `audioController()` PCI vendor reads to byte-wise little-endian extraction, removed dead `playbackStableCount`/`applyRegisterSequence` paths, and published masked `deviceId` values alongside `Cirrus_I2C_*_RawDeviceID`.
-- Hardened Windows/Linux/macOS evidence collectors (`SHA256SUMS` recomputation on Windows ZIP failure, UTF-16LE INF BOM detection, symlink/reparse-point/path-containment guards, strict macOS manifest UUID/SHA validation and actual decompressed ZIP read budgets, Linux `SUDO_UID` euid gating, canonical firmware deduplication, and `O_NOFOLLOW`), rejected XML DTD/entity declarations across UTF-8/UTF-16 via Expat with file-size/symlink bounds in `Tools/Audit/audit_windows_payloads.py`, and added macro cycle/shift bounds with UTF-8 I/O in `Tools/Audit/audit_linux_reference.py`.
-- Restricted CI workflow default permissions to `contents: read`, added pinned-dependency verification, enforced tag-only `main`-ancestry release publishing with hardened 404 detection and `VERSION` env passing, and added full 15-machine stereo DSP end-to-end replay coverage (`Tests/Platform/check_all_machines_e2e.py`).
+- Boot and wake: DSP memory is no longer copied before each firmware upload. XM and YM writes are still read back and compared, and a failed upload keeps the speakers disabled.
+- Playback: a start through the CS35L41 DSP takes at least 3 monitor passes instead of 6, and a stop takes 2 instead of 4. The register order and the wait after each DSP command are unchanged.
+- Reset and DSP boot sleep instead of blocking a CPU core for waits of 1 ms and more.
+- The playback monitor no longer publishes unchanged properties or parses boot arguments on every pass, and a GPIO controller shared by several SPI chip selects is checked once per transfer.
+- Release builds print the module start messages and allocate the transfer trace only with `-cirrusdbg` or `-cirrusdumptrace`.
 
-### Acknowledgments
+### Fixed
 
-- Thanks to [@vorobevv910-cpu](https://github.com/vorobevv910-cpu) for hardware dumps and on-device testing of Lenovo Legion 7 16IAX7 (`17AA:386F`) and `-cirrushda` (`NMXAudio`) on macOS 26 Tahoe ([#28](https://github.com/hoaug-tran/CirrusAudioFixup/issues/28)).
+#### CS35L41
+
+- Left and right calibration were swapped on boards whose first amplifier is the right speaker, such as `17AA:38F9` and `103C:89C6`.
+- Five of the six fault names in `Cirrus_Protection_Fault_<channel>` were wrong. Fault detection and the shutdown that follows were not affected.
+- Negative calibration temperatures failed verification.
+- Boards whose ACPI data describes external boost without a VSPK switch were configured as if they had one.
+- OTP values with a high bit position were unpacked with an undefined shift.
+
+#### CS35L56
+
+- Changing the output while playback was starting could mark a working amplifier as faulted.
+- A failed read of the silicon ID was reported as missing calibration instead of a bus error.
+- Mailbox, boot and power-state waits now follow the clock, so a slow bus cannot extend them.
+
+#### Sleep, wake and playback
+
+- SPI amplifiers stayed silent after wake because the controller was already powered down when the amplifiers were suspended ([#25](https://github.com/hoaug-tran/CirrusAudioFixup/issues/25)).
+- If the output changed while a pair of amplifiers was starting, the one already started is now muted again.
+
+#### Buses and ACPI
+
+- I2C uses the `VoodooI2CTransfer` interface submitted in [VoodooI2C/VoodooI2C#601](https://github.com/VoodooI2C/VoodooI2C/pull/601). A VoodooI2C build without it is reported as `I2C_ADDRESSED_FUNCTION_UNSUPPORTED` and no longer stalls startup.
+- Access to the HDA, Intel SPI, AMD SPI and AMD GPIO registers uses aligned 32-bit operations, and AMD GPIO status bits are cleared correctly during reset.
+- Malformed ACPI GPIO data and PCI IDs read from a sleeping device are rejected.
+- Register polls hold their lock correctly and report timeouts, and delays below 1 ms are no longer rounded up.
+
+### Tools and CI
+
+- The collectors reject symlinks and unsafe paths. The Windows collector reads UTF-16 INF files, and the macOS collector checks the build manifest of the supplied kext.
+- `sync_hardware_catalog.py --fetch` replaced all of `BoardProperties.hpp` when Linux added a board. It now updates only the board rows.
+- Releases are published only from tags on `main`, and CI checks the pinned dependencies.
+- A new test replays a complete stereo session for all 15 supported laptops.
+
+### Thanks
+
+- [@vorobevv910-cpu](https://github.com/vorobevv910-cpu) for the hardware dumps and for testing the Legion 7 16IAX7 with `NMXAudio` on macOS 26 ([#28](https://github.com/hoaug-tran/CirrusAudioFixup/issues/28)).
 
 ## [1.2.1] - 2026-11-24
 

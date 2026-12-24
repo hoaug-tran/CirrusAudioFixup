@@ -27,25 +27,25 @@ board, amplifier writes or playback.
 size, SHA-256, exclusion, production conflict and retained resource hash. Git
 objects and WHENCE determine membership; no minimum file-size filter is used.
 
-| Metric                                                     |   CS35L41 |   CS35L56 |
-| ---------------------------------------------------------- | --------: | --------: |
-| System identifiers                                         |       231 |        75 |
-| Hexadecimal SSIDs                                          |       230 |        75 |
-| Physical WMFW names                                        |        11 |        17 |
-| Physical BIN names                                         |       368 |       244 |
-| Physical BINCFG names                                      |         4 |         0 |
-| Aliases                                                    |       642 |       168 |
-| Embedded resolved names                                    |     1,025 |       429 |
-| Unique SHA-256 blobs                                       |       313 |       261 |
-| Physical file bytes                                        | 2,176,796 | 3,113,944 |
-| Deduplicated applicable bytes                              | 1,830,232 | 3,106,204 |
-| Reused existing blobs                                      |        33 |         8 |
-| Added payload bytes                                        | 1,586,528 | 2,993,636 |
-| Names whose bytes already existed                          |       206 |        38 |
-| Names with newly embedded bytes                            |       819 |       391 |
-| Representable two-channel bundles                          |       375 |        49 |
-| Bundles within current program/revision contract           |       375 |        24 |
-| Numeric fallback bundles outside retained board identities |       356 |        18 |
+| Metric | CS35L41 | CS35L56 |
+| --- | ---: | ---: |
+| System identifiers | 231 | 75 |
+| Hexadecimal SSIDs | 230 | 75 |
+| Physical WMFW names | 11 | 17 |
+| Physical BIN names | 368 | 244 |
+| Physical BINCFG names | 4 | 0 |
+| Aliases | 642 | 168 |
+| Embedded resolved names | 1,025 | 429 |
+| Unique SHA-256 blobs | 313 | 261 |
+| Physical file bytes | 2,176,796 | 3,113,944 |
+| Deduplicated applicable bytes | 1,830,232 | 3,106,204 |
+| Reused existing blobs | 33 | 8 |
+| Added payload bytes | 1,586,528 | 2,993,636 |
+| Names whose bytes already existed | 206 | 38 |
+| Names with newly embedded bytes | 819 | 391 |
+| Representable two-channel bundles | 375 | 49 |
+| Bundles within current program/revision contract | 375 | 24 |
+| Numeric fallback bundles outside retained board identities | 356 | 18 |
 
 CS35L41 includes `vlv1776` and four 32-byte BINCFG files. The existing numeric
 `BoardIdentity` ABI cannot bind `vlv1776`; its exact names and system bundle
@@ -189,12 +189,12 @@ compatibility, loaded-kext behavior or physical speaker safety.
 1. Build Debug and Release with pinned dependencies using
    `bash Tools/Build/build_macos.sh`; inspect bundle metadata, x86_64, kernel
    class metadata, linked sizes and matching binary/dSYM UUIDs.
-2. Keep a known-good EFI. Start with `-cirrusro -cirrusdbg`; capture exact SSID,
+2. Keep a known-good EFI. Boot with `-cirrusdbg`; capture exact SSID,
    silicon/revision/security state, endpoints and speaker IDs. Imported-only
    identities must remain output-disabled.
 3. Compare resource names/hashes on each available existing supported profile,
    including both `1043:1D1F` speaker variants, SSID aliases and CS35L56 versions.
-4. Validate cold boot, bounded failure/rollback, low-volume playback start/stop,
+4. Validate cold boot, failure handling, low-volume playback start/stop,
    headphone switching, microphone activation after idle/wake, sleep/wake and
    shutdown. Collect both-channel calibration and first/latest errors with
    `Tools/Collectors/collect_macos.sh`.

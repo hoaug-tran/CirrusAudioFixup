@@ -1,37 +1,82 @@
 # Contributing to CirrusAudioFixup
 
-Changes to this driver can affect amplifier power rails and speaker output. Keep a recoverable EFI and distinguish source checks from physical playback validation.
+This driver controls amplifier power and speaker output. A wrong register value or tuning file can damage speakers, so changes need a source and a test on real hardware.
+
+- [Report a problem or ask for a laptop](#report-a-problem-or-ask-for-a-laptop)
+- [Set up and send a change](#set-up-and-send-a-change)
+- [Add a laptop](#add-a-laptop)
+- [Code conventions](#code-conventions)
+- [Tests and builds](#tests-and-builds)
+- [Hardware tests](#hardware-tests)
+- [Releases](#releases)
+- [License and attribution](#license-and-attribution)
 
 ---
 
-## Before changing the driver
+## Report a problem or ask for a laptop
 
-> [!IMPORTANT]
-> **Hardware checks:**
-> - Never submit unverified firmware, aggressive gain boosts, or experimental voltage changes without real hardware validation.
-> - Do not broaden `Info.plist` matches or add placeholder entries without verified IORegistry dumps and an emergency rollback plan.
-> - Keep pull requests focused on a single feature, bugfix, or hardware target.
+Use the [issue forms](https://github.com/hoaug-tran/CirrusAudioFixup/issues/new/choose).
 
----
+- **Bug report**: something fails on a supported laptop. Add `-cirrusdbg`, reproduce the problem and attach the archive from `collect_macos.sh`.
+- **Hardware support**: the laptop or amplifier is not listed. Attach archives from both the Windows and the Linux collector. See [collector options](docs/guides/audio_collectors.md).
+- **Improvement**: a change to the driver, tools or documentation.
 
-## Issues and pull requests
+If headphones work and the speakers do not, check the [codec route](docs/hardware/codec_route.md) first. The AppleALC layout is a common cause.
 
-Use the issue forms for reproducible bugs, new hardware or concrete improvements. Include the exact build and evidence from the affected machine. Do not report only latest, assume a bus from an OEM name, or present an untested result as passed.
+Archives can contain serial numbers, paths and event logs. Review them before posting, and never attach a whole EFI folder.
 
-Normal change PRs target `develop`; identify release PRs separately. Use the PR template to explain the problem, result, source references and checks. Documentation-only changes do not need a new hardware run. Driver and board changes must separate host/build evidence from actual loaded-bundle and speaker tests.
+## Set up and send a change
 
-## Adding support for new hardware
+1. Fork the repository and create a branch from `develop`, for example `fix/spi-wake` or `feature/cs35l41-<laptop>`.
+2. Make one change per pull request. Leave out unrelated formatting.
+3. Run the [tests](#tests-and-builds) and format the changed C++ files with `clang-format`.
+4. Update README, `docs/` and the newest section of CHANGELOG if behavior changed.
+5. Open the pull request against `develop` and fill in the template. Write "not run" for checks you did not run.
 
-Use the Hardware support form and include:
+Commit subjects follow the existing history: `type(scope): summary`, such as `fix(hda): recheck speaker ambiguity after registry-polled binding`. Common types are `feat`, `fix`, `refactor`, `docs`, `test`, `ci` and `style`.
 
-- Exact machine, CPU and OS versions actually tested.
-- Codec/HDA subsystem identity and amplifier model/revision, if known.
-- I2C or SPI evidence, ACPI HID/_SUB, controller and endpoints. Do not assume every amplifier is a VoodooI2C device.
-- A Linux or Windows report from the collectors, plus macOS IORegistry if available. Include collection errors and partial output where necessary.
-- AppleALC speaker-route evidence from the codec dump and matching resources; mark an unverified route explicitly.
-- Matching firmware/tuning source and hashes, known speaker/channel/reset/boost data, and whether measured calibration is available. Missing values must stay unknown.
+CI builds Debug and Release for every pull request, so you can work on the host tests without a Mac. Changes to the documentation need no hardware test.
 
-Read [collector options](docs/guides/audio_collectors.md) and [codec route checks](docs/hardware/codec_route.md). Do not force another board's SSID, substitute channel tuning or disable DSP protection merely to complete a report.
+A pull request is not accepted if it:
+
+- adds firmware, gain or boost values without a source;
+- uses another laptop's subsystem ID or tuning because it is similar;
+- weakens a protection, identity or calibration check;
+- broadens the matching in `Info.plist` without IORegistry data from the affected laptop.
+
+## Add a laptop
+
+Start with the Windows and Linux archives from that laptop. You need its subsystem ID, bus, endpoints, channel order, reset GPIO, boost type, speaker ID, firmware and one tuning file per channel. Leave unknown values out instead of guessing them.
+
+1. Check what the catalog knows:
+
+    ```bash
+    python3 Tools/Hardware/onboard_board.py --inspect 17AA:386F
+    ```
+
+2. Validate and import the firmware. Add `--spkid <id>` if the tuning belongs to one speaker ID, or `--generic-speaker` if it does not:
+
+    ```bash
+    python3 Tools/Firmware/import_firmware.py --codec cs35l41 --ssid 17AA386F --wmfw <file.wmfw> \
+        --bin-l <left.bin> --bin-r <right.bin> --generic-speaker --validate-only
+    ```
+
+    Run it again without `--validate-only` to write the files.
+
+3. Check the board data in `Devices/Amplifiers/CS35L41/Board/` or `Devices/Amplifiers/CS35L56/Board/`. Add it if it is missing and name its source.
+4. Add the laptop to [supported laptops](README.md#supported-laptops). The tests compare this table with the embedded firmware.
+5. Update the hardware catalog and check it:
+
+    ```bash
+    python3 Tools/Hardware/sync_hardware_catalog.py --fetch
+    python3 Tools/Hardware/sync_hardware_catalog.py --verify
+    ```
+
+6. Add the laptop to `Tests/Platform/check_machine_matrix.py` and `Tests/Platform/check_all_machines_e2e.py`, then run all tests.
+7. Describe the codec route in [codec_route.md](docs/hardware/codec_route.md) and add a line to CHANGELOG.
+8. Test the built kext on the laptop. It is listed as working only after that.
+
+The [firmware catalog](docs/firmware/README.md) already contains the files published in `linux-firmware`, but a file in the catalog does not enable a laptop.
 
 ---
 
@@ -41,22 +86,16 @@ Read [collector options](docs/guides/audio_collectors.md) and [codec route check
 
 - **Standard**: C++17.
 - **Constraints**:
-  - No C++ exceptions (`-fno-exceptions`).
-  - No RTTI (`-fno-rtti`).
-  - No STL containers in kernel code (`std::vector`, `std::map`, etc. are forbidden in kernel space; use IOKit collections or fixed-size structures).
-  - Use `#pragma once` for all internal header files.
-  - Use IOKit allocation and ownership rules: pair `IOMalloc` with `IOFree`, and release reference-counted objects with `release()`.
+    - No C++ exceptions (`-fno-exceptions`).
+    - No RTTI (`-fno-rtti`).
+    - No STL containers in kernel code (`std::vector`, `std::map`, etc. are forbidden in kernel space; use IOKit collections or fixed-size structures).
+    - Use `#pragma once` for all internal header files.
+    - Use IOKit allocation and ownership rules: pair `IOMalloc` with `IOFree`, and release reference-counted objects with `release()`.
 
 ### Style and naming
 
-Place comments above the statement or declaration they describe. Explain
-ownership, thread context, hardware ordering and failure handling where those
-details are not evident from the code. Avoid comments that merely repeat a name.
-File headers should describe the file's responsibility; do not invent creation
-dates or replace upstream attribution with project ownership.
-
 | Element | Convention | Example |
-| :--- | :--- | :--- |
+| --- | --- | --- |
 | **Classes / Structs** | `PascalCase` | `AmplifierState`, `CS35L41Device` |
 | **Methods / Functions** | `lowerCamelCase` | `synchronizeHdaStream()`, `stopPlayback()` |
 | **Member Variables** | `m` + `PascalCase` | `mPowerAvailable`, `mProbeTimer` |
@@ -72,9 +111,8 @@ scoped responsibility. Keep acronym spelling consistent: `I2C`, `SPI`, `ACPI`,
 `HDA`, `WMFW`, `CS35L41`. Public record fields and local variables use
 lowerCamelCase; private class state uses `mPascalCase`. Name functions for their
 operation: `bringUpAmplifiers`, `synchronizeHdaStream`, `stopPlayback`.
-Avoid vague implementation labels such as `Real`, `FixupAdapter`, or an empty
-controller source. Related helper types may share one header; one file per tiny
-struct is not required.
+Avoid vague names such as `Real` or `FixupAdapter`. Small related types may share
+one header.
 
 | Directory | Responsibility | Examples |
 | --- | --- | --- |
@@ -86,14 +124,16 @@ struct is not required.
 | `Service/` | IOService lifecycle, attachment, power and runtime observation | `CirrusAudioFixup` |
 | `Devices/Amplifiers/<Model>/` | Silicon registers, framing, errata, lifecycle and resources | `CS35L41DriverFactory`, `CS35L41SPIRegisterIO` |
 | `Firmware/` | Shared firmware catalog selection, calibration parsing and format-specific uploaders (`WMFW/`) | `FirmwareCatalog`, `EFICalibration`, `WMFWParser`, `WMFWMemoryMapper`, `WMFWUploader` |
-| `Diagnostics/`, `Support/` | Transfer evidence and small kernel utilities | `DiagnosticTypes`, `Logging` |
+| `Diagnostics/`, `Support/` | Transfer evidence, property publishing and small kernel utilities | `DiagnosticTypes`, `PropertyPublishing`, `Logging`, `Delay` |
 
-Generic extension points must not acquire one AMP's model name or register
-layout. A protocol-specific firmware parser should retain its protocol name.
-Adding another AMP does not mean treating WMFW, CS35L41 framing or Intel LPSS
-registers as universal. `AmplifierModel` describes speaker AMP silicon, distinct
-from the Realtek HDA codec. `AmplifierDevice` retains register-level helpers;
-shipping lifecycle ownership lives in `AmplifierManager` and driver hooks.
+Shared code must not depend on the name or register layout of one amplifier. A
+firmware parser keeps the name of its format, such as WMFW. `AmplifierModel` names
+the speaker amplifier, not the Realtek codec. `AmplifierManager` and the amplifier
+drivers own the lifecycle; `AmplifierDevice` only has register helpers.
+
+Outside the kext sources, `Tests/` holds the host tests and fixtures, `Tools/` the build, collection, import and release tools, and `docs/` the guides.
+
+In an amplifier namespace, `RuntimeState` holds silicon, firmware and playback state, and `InstanceState` adds the endpoint and resource bindings. Board data belongs in that amplifier's `Board/` directory. Python and shell files use snake_case, PowerShell scripts use Verb-Noun. Add new `.cpp` files to the Xcode project.
 
 ### Driver boundaries
 
@@ -105,86 +145,74 @@ Keep published boot arguments, IORegistry properties and provider ABI stable unl
 
 ### Documentation and comments
 
-- Put comments on their own lines above the relevant code. Explain ownership, hardware ordering, units, errata or failure behavior when the code alone is unclear. Keep source and revision references next to hardware constants.
+- Document declarations in headers in the style used by VoodooI2C: one summary sentence, the parameters whose meaning or unit is not obvious, any constraints, and the return values.
+
+    ```cpp
+    /* Waits for a register bit to be set
+     * @timeoutUs Longest wait in microseconds
+     *
+     * Sleeps between reads, so no simple lock may be held.
+     *
+     * @return *kIOReturnSuccess* once the bit is set, *kIOReturnTimeout* otherwise
+     */
+    ```
+
+- In `.cpp` files comment only on what needs attention: ownership, thread context, hardware ordering, errata or failure behavior. Use `TODO` only for unfinished work.
+- Put comments on their own lines above the relevant code. Keep source and revision references next to hardware constants, and keep upstream attribution intact.
 - Do not leave commented-out code, fix history, progress notes or comments that repeat the statement. Use the same plain wording in documentation; keep changelog entries in CHANGELOG.md.
 
 ---
 
-## Validation
+## Tests and builds
 
-Run from the repository root. Host tests need Python 3, Bash and a C++17 compiler (`clang++` on macOS/Linux, or `g++` on Windows/Linux). Validate both Debug and Release; their logging defaults differ, but hardware checks must remain the same.
-
-### 1. Run the maintained host suite
+The host tests need Python 3, Bash and a C++17 compiler: `clang++`, or `g++` on Windows and Linux.
 
 ```bash
 python3 Tests/run.py
 ```
 
-Use `python3 Tests/run.py --audit` when the optional Windows package-audit checks are relevant. The runner lists the maintained suites; do not replace it with an old hand-picked subset.
+Some tests inject errors on purpose, so `ERROR` lines in the output are normal. The run passed if it exits with `0`. Add `--audit` when you change the Windows package audit tool. Register new suites in `Tests/run.py`.
 
-> [!NOTE]
-> Tests include intentional fault-injection sweeps. Intermittent `ERROR` log messages in the test output are expected; the suite must finish with exit code `0` and print `PASS`.
-
-### 2. Build on macOS
-
-Prepare the pinned MacKernelSDK and Lilu checkouts using the [build instructions](README.md#build-from-source). Do not replace modified dependency checkouts without review.
+Format changed C++ files with the repository's `.clang-format`:
 
 ```bash
-xcodebuild -project CirrusAudioFixup.xcodeproj \
-           -target CirrusAudioFixup \
-           -configuration Release \
-           -sdk macosx \
-           CODE_SIGNING_REQUIRED=NO \
-           CODE_SIGN_IDENTITY="" \
-           CODE_SIGNING_ALLOWED=NO \
-           CONFIGURATION_BUILD_DIR="$PWD/build/Release" build
+clang-format -i <files>
 ```
 
-Repeat with `Debug` and `build/Debug`. Keep matching dSYMs for each binary; verify the binary and dSYM UUIDs before distributing them. A successful link still needs load, transport and hardware checks.
+To build on macOS, prepare MacKernelSDK and Lilu as described in [Build from source](README.md#build-from-source), then run:
 
----
+```bash
+bash Tools/Build/build_macos.sh
+```
 
-## Release validation
+The script runs the tests, builds Debug and Release and checks the bundles. Release only turns off detailed logs; both builds must make the same hardware checks.
 
-Publish only a new `vX.Y.Z` tag after Debug/Release builds and target-machine validation.
-The tag, latest versioned changelog entry and both bundle version fields must agree.
-Normal branch pushes produce CI artifacts, not public releases. Existing release assets
-must not be overwritten. CI packages include commit/configuration metadata and release
-checksums; successful host tests do not prove hardware playback or speaker safety.
+## Hardware tests
 
-Before tagging, test cold boot, playback start/stop, headphone switching and sleep/wake
-on the supported machine. Collect IORegistry and unified logs with `Tools/Collectors/collect_macos.sh`
-and inspect both amplifier verdicts and first/latest failures. Keep a known-good fallback
-EFI and begin hardware validation at low volume.
+Keep a backup EFI that boots, and start at low volume. Test the build you are submitting:
 
-Include first microphone activation after idle/wake in transition tests. Use the [diagnostic guide](docs/diagnostics/diagnostics.md) to record timestamps and pre/post state. Do not label a pop as a layout defect without isolating its source. Report acoustic differences separately from register readiness and compare loudness at matched levels.
+1. Cold boot: both amplifiers are found and `Cirrus_Driver_Verdict` is `READY_DSP`.
+2. Left and right channels, one at a time.
+3. Start, pause and stop playback several times.
+4. Switch between headphones and speakers.
+5. First use of the microphone after idle and after wake.
+6. Sleep, wake and play again.
+
+Collect the result with `Tools/Collectors/collect_macos.sh`. If you hear a pop, note the time and what triggered it. When you compare sound, compare at the same loudness. Never provoke a protection fault on purpose.
+
+## Releases
+
+For maintainers:
+
+1. Set the version in `CirrusAudioFixup/Info.plist` and `MODULE_VERSION` in the Xcode project. The newest CHANGELOG section must have the same version and the release date.
+2. Test the Release build on hardware, on I2C and on SPI if shared code changed.
+3. Merge `develop` into `main` and wait for CI to pass.
+4. Tag the commit on `main` as `vX.Y.Z` and push the tag.
+
+CI then builds the kext again, compares the tag, CHANGELOG and bundle versions, and publishes both ZIPs with the CHANGELOG section and checksums. It does not replace an existing release.
 
 ## License and attribution
 
-- This project is licensed under the **CirrusAudioFixup Non-Commercial License** ([LICENSE](LICENSE)).
-- When adapting register sequences or driver logic from upstream Linux drivers (such as `cs35l41-hda`, `cs35l41-lib`, or `wm_adsp`), preserve upstream copyright notices and attribution.
-
-## Project layout
-
-| Path | Contents |
-| --- | --- |
-| `CirrusAudioFixup/Core` | Shared register, endpoint and lifecycle contracts |
-| `CirrusAudioFixup/Devices/Amplifiers` | Per-family amplifier drivers and resources |
-| `CirrusAudioFixup/Firmware` | Shared catalog selection, EFI calibration and WMFW parsing/upload |
-| `CirrusAudioFixup/Service` | IOService lifecycle, attachment, power and diagnostic publication |
-| `CirrusAudioFixup/Runtime` | Registered amplifier drivers and group coordination |
-| `CirrusAudioFixup/Platform` | ACPI resources, board discovery and HDA integration |
-| `CirrusAudioFixup/Transport` | I2C and SPI controller ownership and transactions |
-| `Tests` | Maintained host regressions and fixtures |
-| `Tools` | Build, collection, import and release tools |
-| `docs` | Hardware guides and technical references |
-
-Keep file names aligned with their main type or responsibility. Within an
-amplifier namespace, `RuntimeState` holds silicon, firmware and playback state;
-`InstanceState` adds endpoint and resource bindings. Board metadata fallbacks
-and property corrections belong under that amplifier's `Board/` directory.
-
-Python and shell helpers use snake_case; PowerShell entry points use Verb-Noun.
-The root `Tests/` and `Tools/` paths are retained. Add suites explicitly to
-`Tests/run.py`, and update Xcode source membership whenever a translation unit
-is added.
+- The project uses the [CirrusAudioFixup Non-Commercial License](LICENSE). Contributions are published under it.
+- Cirrus Logic firmware stays unmodified under [LICENSE.cirrus](LICENSE.cirrus).
+- When you adapt logic or register sequences from Linux, name the file and version and keep the copyright notices.

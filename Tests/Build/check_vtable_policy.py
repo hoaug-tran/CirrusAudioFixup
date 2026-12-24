@@ -1,12 +1,10 @@
 """Check real C++ mangling for global and namespaced IOKit-style classes."""
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Fixtures"))
 import importlib.util
 import subprocess
+import sys
 import tempfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location(

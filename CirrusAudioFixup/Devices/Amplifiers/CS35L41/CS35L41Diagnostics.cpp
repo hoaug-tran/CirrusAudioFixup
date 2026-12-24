@@ -2,7 +2,7 @@
 
 namespace cirrus::devices::amplifiers::cs35l41 {
     void CS35L41Driver::probeAmplifier(AmplifierState& amp) {
-        if (amp.model != cirrus::core::AmplifierModel::CS35L41) {
+        if (amp.model != core::AmplifierModel::CS35L41) {
             CIRRUS_LOG("endpoint %s model=%u cached ID=0x%08X; diagnostic registers belong to its driver", amp.name, unsigned(amp.model),
                        amp.deviceId);
             return;
@@ -10,25 +10,25 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         UInt32 deviceId = 0;
         UInt32 revisionId = 0;
 
-        if (amp.registerIO && amp.endpoint.transport == cirrus::core::BusTransportType::SPI) {
+        if (amp.registerIO && amp.endpoint.transport == core::BusTransportType::SPI) {
             CIRRUS_LOG("amp %s probe SPI controller=%s CS=%u", amp.name, amp.endpoint.controllerPath, amp.endpoint.spiChipSelect);
         } else {
             CIRRUS_LOG("amp %s probe address=0x%02X", amp.name, amp.address);
         }
 
-        if (!readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegDeviceId, &deviceId, TRACE_PROBE)) {
+        if (!readRegister(amp, registers::kRegDeviceId, &deviceId, TRACE_PROBE)) {
             CIRRUS_ERR("amp %s device-id read failed", amp.name);
             return;
         }
 
-        if (!readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRevisionIdRegister, &revisionId, TRACE_PROBE)) {
+        if (!readRegister(amp, registers::kRegRevisionId, &revisionId, TRACE_PROBE)) {
             CIRRUS_ERR("amp %s revision read failed", amp.name);
             return;
         }
 
         amp.deviceId = deviceId;
         amp.revisionId = revisionId;
-        amp.present = (deviceId == cirrus::devices::amplifiers::cs35l41::registers::kValDeviceId);
+        amp.present = (deviceId == registers::kValDeviceId);
         if (!amp.present) {
             CIRRUS_ERR("Amplifier device-id 0x%08X on %s is not handled by this driver; add -cirrusdbg and report hardware profile",
                        deviceId, amp.name);
@@ -51,11 +51,11 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         uint32_t irq1 = 0, irq2 = 0, irq3 = 0, irq4 = 0, pll = 0;
         uint32_t spEn = 0, spRate = 0, spFmt = 0, spHiz = 0, rxSlot = 0, dac = 0;
         uint32_t core = 0, halo = 0, mbox1 = 0, mbox2 = 0, scratch1 = 0;
-        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegDeviceId, &devid, TRACE_DUMP);
-        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRevisionIdRegister, &revid, TRACE_DUMP);
-        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kPowerControl1, &pwr1, TRACE_DUMP);
-        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kPowerControl2, &pwr2, TRACE_DUMP);
-        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kPowerControl3, &pwr3, TRACE_DUMP);
+        readRegister(amp, registers::kRegDeviceId, &devid, TRACE_DUMP);
+        readRegister(amp, registers::kRegRevisionId, &revid, TRACE_DUMP);
+        readRegister(amp, registers::kRegPowerControl1, &pwr1, TRACE_DUMP);
+        readRegister(amp, registers::kRegPowerControl2, &pwr2, TRACE_DUMP);
+        readRegister(amp, registers::kRegPowerControl3, &pwr3, TRACE_DUMP);
         readRegister(amp, registers::kRegPowerManagementStatus, &pwrSts, TRACE_DUMP);
         readRegister(amp, registers::kRegIrq1Status1, &irq1, TRACE_DUMP);
         readRegister(amp, registers::kRegIrq1Status2, &irq2, TRACE_DUMP);
@@ -83,37 +83,30 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                    pwr2, pwr3, pwrSts);
         CIRRUS_ERR("DIAG_SNAPSHOT amp=%s irq=[0x%08X 0x%08X 0x%08X 0x%08X] pll_lock=%d asp=[en=0x%08X rate=0x%08X fmt=0x%08X hiz=0x%08X "
                    "slot=0x%08X dac=0x%08X]",
-                   amp.name, irq1, irq2, irq3, irq4, (pll & 0x2) != 0, spEn, spRate, spFmt, spHiz, rxSlot, dac);
+                   amp.name, irq1, irq2, irq3, irq4, (pll & registers::kMaskPllLock) != 0, spEn, spRate, spFmt, spHiz, rxSlot, dac);
         CIRRUS_ERR("DIAG_SNAPSHOT amp=%s dsp=[core=0x%08X halo=0x%08X mbox1=0x%08X mbox2=0x%08X scratch1=0x%08X]", amp.name, core, halo,
                    mbox1, mbox2, scratch1);
     }
 
     uint32_t CS35L41Driver::calculateRegistersCRC32(AmplifierState& amp) {
         uint32_t crc = 0;
-        size_t numRegs = sizeof(cs35l41_reg_desc) / sizeof(cs35l41_reg_desc[0]);
-        for (size_t i = 0; i < numRegs; i++) {
-            if (!cs35l41_reg_desc[i].readable) {
-                continue;
-            }
+        for (const auto& descriptor : kRegisterDescriptors) {
             uint32_t val = 0;
-            if (readRegister(amp, cs35l41_reg_desc[i].addr, &val, TRACE_DUMP)) {
-                crc = crc32Le(crc, (const uint8_t*)&cs35l41_reg_desc[i].addr, 4);
-                crc = crc32Le(crc, (const uint8_t*)&val, 4);
+            if (descriptor.readable && readRegister(amp, descriptor.addr, &val, TRACE_DUMP)) {
+                crc = addRegisterToChecksum(crc, descriptor.addr, val);
             }
         }
         return crc;
     }
 
     void CS35L41Driver::dumpAllRegisters(AmplifierState& amp) {
-        // Read-only and probe modes publish snapshots without routine verbosity.
-        // Normal Release discovery must not perform an unsolicited register sweep.
+        // Reading all registers is slow. Do it only for debug builds, read-only mode and the probe stage.
         if (!gCirrusDebug && !bootArgEnabled("-cirrusro") && !bootArgStrEquals("-cirrusphase", "probe")) {
             return;
         }
         bool compact = bootArgEnabled("-cirruscompact");
         CIRRUS_LOG("starting full register dump for %s", amp.name);
 
-        size_t numRegs = sizeof(cs35l41_reg_desc) / sizeof(cs35l41_reg_desc[0]);
         uint32_t successCount = 0;
         uint32_t crc = 0;
         uint32_t failedCount = 0, consecutiveFailures = 0, firstFailedRegister = 0;
@@ -121,51 +114,51 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         const uint64_t started = playbackTimeMilliseconds();
         const char* status = "COMPLETE";
 
-        size_t bufferSize = 16 * 1024;
-        char* dumpBuffer = (char*)IOMallocData(bufferSize);
+        constexpr size_t kBufferSize = 16 * 1024;
+        char* dumpBuffer = static_cast<char*>(IOMallocData(kBufferSize));
         if (!dumpBuffer) {
             return;
         }
+        constexpr uint64_t kTimeBudgetMs = 250;
+        constexpr uint32_t kMaximumConsecutiveFailures = 3;
         dumpBuffer[0] = '\0';
         size_t currentLen = 0;
 
         char lineBuffer[128];
 
-        for (size_t i = 0; i < numRegs; i++) {
-            if (!cs35l41_reg_desc[i].readable) {
+        for (const auto& descriptor : kRegisterDescriptors) {
+            if (!descriptor.readable) {
                 continue;
             }
-            if (playbackTimeMilliseconds() - started >= 250) {
+            if (playbackTimeMilliseconds() - started >= kTimeBudgetMs) {
                 status = "PARTIAL_TIME_BUDGET";
                 break;
             }
 
             uint32_t val = 0;
-            if (readRegister(amp, cs35l41_reg_desc[i].addr, &val, TRACE_DUMP)) {
+            if (readRegister(amp, descriptor.addr, &val, TRACE_DUMP)) {
                 consecutiveFailures = 0;
                 successCount++;
-                crc = crc32Le(crc, (const uint8_t*)&cs35l41_reg_desc[i].addr, 4);
-                crc = crc32Le(crc, (const uint8_t*)&val, 4);
+                crc = addRegisterToChecksum(crc, descriptor.addr, val);
 
                 if (compact) {
-                    snprintf(lineBuffer, sizeof(lineBuffer), "%07X: %08X\n", cs35l41_reg_desc[i].addr, val);
+                    snprintf(lineBuffer, sizeof(lineBuffer), "%07X: %08X\n", descriptor.addr, val);
                 } else {
-                    snprintf(lineBuffer, sizeof(lineBuffer), "%07X  %-35s = %08X\n", cs35l41_reg_desc[i].addr, cs35l41_reg_desc[i].name,
-                             val);
+                    snprintf(lineBuffer, sizeof(lineBuffer), "%07X  %-35s = %08X\n", descriptor.addr, descriptor.name, val);
                 }
 
                 size_t lineLen = strlen(lineBuffer);
-                if (currentLen + lineLen < bufferSize - 1) {
-                    strlcat(dumpBuffer, lineBuffer, bufferSize);
+                if (currentLen + lineLen < kBufferSize - 1) {
+                    strlcat(dumpBuffer, lineBuffer, kBufferSize);
                     currentLen += lineLen;
                 }
             } else {
                 if (!failedCount) {
-                    firstFailedRegister = cs35l41_reg_desc[i].addr;
+                    firstFailedRegister = descriptor.addr;
                     firstFailure = mLastTransferReturn;
                 }
                 ++failedCount;
-                if (++consecutiveFailures >= 3) {
+                if (++consecutiveFailures >= kMaximumConsecutiveFailures) {
                     status = "PARTIAL_BUS_FAILURE";
                     break;
                 }
@@ -174,43 +167,26 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         if (failedCount && !strcmp(status, "COMPLETE")) {
             status = "PARTIAL_READ_ERRORS";
         }
-        char statusProperty[80];
-        snprintf(statusProperty, sizeof(statusProperty), "Cirrus_Dump_Status_%s", amp.name);
-        OSString* dumpStatus = OSString::withCString(status);
-        if (dumpStatus) {
-            setProperty(statusProperty, dumpStatus);
-            dumpStatus->release();
-        }
+        publish(amp, "Cirrus_Dump_Status", status);
         CIRRUS_LOG("BOOT_FLOW CS35L41 DUMP_END amp=%s status=%s reads=%u failures=%u first_reg=0x%08X first_ret=0x%08X", amp.name, status,
                    successCount, failedCount, firstFailedRegister, uint32_t(firstFailure));
         CIRRUS_LOG("dump complete: %u registers successfully read, crc32: 0x%08X", successCount, crc);
 
         snprintf(lineBuffer, sizeof(lineBuffer), "status: %s; failed: %u; first: 0x%08X/0x%08X; crc32: 0x%08X\n", status, failedCount,
                  firstFailedRegister, uint32_t(firstFailure), crc);
-        strlcat(dumpBuffer, lineBuffer, bufferSize);
+        strlcat(dumpBuffer, lineBuffer, kBufferSize);
 
-        char propName[64];
-        snprintf(propName, sizeof(propName), "Cirrus_Dump_%s", amp.name);
-
-        OSString* strObj = OSString::withCString(dumpBuffer);
-        if (strObj) {
-            setProperty(propName, strObj);
-            strObj->release();
-        }
-        IOFreeData(dumpBuffer, bufferSize);
+        publish(amp, "Cirrus_Dump", dumpBuffer);
+        IOFreeData(dumpBuffer, kBufferSize);
     }
 
     void CS35L41Driver::snapshotRegisters(AmplifierState& amp, UInt32* snapshot) {
         if (!amp.present) {
             return;
         }
-        for (size_t i = 0; i < sizeof(cs35l41_reg_desc) / sizeof(RegisterDesc); i++) {
+        for (size_t i = 0; i < support::arraySize(kRegisterDescriptors); i++) {
             UInt32 val = 0;
-            if (readRegister(amp, cs35l41_reg_desc[i].addr, &val)) {
-                snapshot[i] = val;
-            } else {
-                snapshot[i] = 0xFFFFFFFF;
-            }
+            snapshot[i] = readRegister(amp, kRegisterDescriptors[i].addr, &val) ? val : registers::kValRegisterUnreadable;
         }
     }
 
@@ -221,10 +197,11 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         CIRRUS_LOG("comparing register diffs on %s:", amp.name);
         int diffCount = 0;
 
-        for (size_t i = 0; i < sizeof(cs35l41_reg_desc) / sizeof(RegisterDesc); i++) {
-            if (oldSnapshot[i] != newSnapshot[i] && oldSnapshot[i] != 0xFFFFFFFF && newSnapshot[i] != 0xFFFFFFFF) {
-                CIRRUS_LOG("Amp %s: [DIFF] %s (0x%08X) changed from 0x%08X to 0x%08X", amp.name, cs35l41_reg_desc[i].name,
-                           cs35l41_reg_desc[i].addr, oldSnapshot[i], newSnapshot[i]);
+        for (size_t i = 0; i < support::arraySize(kRegisterDescriptors); i++) {
+            if (oldSnapshot[i] != newSnapshot[i] && oldSnapshot[i] != registers::kValRegisterUnreadable &&
+                newSnapshot[i] != registers::kValRegisterUnreadable) {
+                CIRRUS_LOG("Amp %s: [DIFF] %s (0x%08X) changed from 0x%08X to 0x%08X", amp.name, kRegisterDescriptors[i].name,
+                           kRegisterDescriptors[i].addr, oldSnapshot[i], newSnapshot[i]);
                 diffCount++;
             }
         }
@@ -237,14 +214,14 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         uint32_t txWordLength = 0, rxWordLength = 0, txSlot = 0, rxSlot = 0;
         uint32_t rx1Src = 0, rx2Src = 0, rx3Src = 0, rx4Src = 0, rx5Src = 0;
 
-        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegSerialPortEnables, &enables);
-        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegSerialPortRateControl, &rate);
-        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegSerialPortFormat, &fmt);
-        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegSerialPortHighImpedanceControl, &hiz);
-        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegSerialPortFrameTxSlot, &txSlot);
-        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegSerialPortFrameRxSlot, &rxSlot);
-        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegSerialPortTxWordLength, &txWordLength);
-        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegSerialPortRxWordLength, &rxWordLength);
+        readRegister(amp, registers::kRegSerialPortEnables, &enables);
+        readRegister(amp, registers::kRegSerialPortRateControl, &rate);
+        readRegister(amp, registers::kRegSerialPortFormat, &fmt);
+        readRegister(amp, registers::kRegSerialPortHighImpedanceControl, &hiz);
+        readRegister(amp, registers::kRegSerialPortFrameTxSlot, &txSlot);
+        readRegister(amp, registers::kRegSerialPortFrameRxSlot, &rxSlot);
+        readRegister(amp, registers::kRegSerialPortTxWordLength, &txWordLength);
+        readRegister(amp, registers::kRegSerialPortRxWordLength, &rxWordLength);
         readRegister(amp, registers::kRegDsp1Rx1Source, &rx1Src);
         readRegister(amp, registers::kRegDsp1Rx2Source, &rx2Src);
         readRegister(amp, registers::kRegDsp1Rx3Source, &rx3Src);
@@ -258,19 +235,18 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                    rx1Src, rx2Src, rx3Src, rx4Src, rx5Src);
 
         bool pass = true;
-        uint32_t expectedRxSlot = (amp.channel == cirrus::core::AudioChannel::Right) ? 1 : 0;
-        if ((rxSlot & 0x3F) != expectedRxSlot) {
+        uint32_t expectedRxSlot = (amp.channel == core::AudioChannel::Right) ? 1 : 0;
+        if ((rxSlot & registers::kMaskAspRx1Slot) != expectedRxSlot) {
             CIRRUS_ERR("asp rx slot mismatch on %s", amp.name);
             pass = false;
         }
 
-        uint32_t expectedRx1Src = 0x08;
-        uint32_t expectedRx2Src = (amp.monitorCount >= 1) ? 0x08 : 0x09;
-        if (rx1Src != expectedRx1Src) {
+        const SignalRouting expected = signalRouting(amp.dspMode, amp.power);
+        if (rx1Src != expected.dspRx1Source) {
             CIRRUS_ERR("asp rx1 source routing mismatch on %s", amp.name);
             pass = false;
         }
-        if (rx2Src != expectedRx2Src) {
+        if (rx2Src != expected.dspRx2Source) {
             CIRRUS_ERR("asp rx2 source routing mismatch on %s", amp.name);
             pass = false;
         }
@@ -285,10 +261,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
     void CS35L41Driver::logDSPBootReport(AmplifierState& amp) {
         uint32_t coreCtrl = 0, sysId = 0, haloState = 0;
         uint32_t mbox1 = 0, mbox2 = 0;
-        uint32_t xmVio = 0, ymVio = 0, pmVio = 0;
-        uint32_t xmVioAddr = 0, ymVioAddr = 0, pmVioAddr = 0;
-        uint32_t sc1 = 0, sc2 = 0, sc3 = 0, sc4 = 0;
         uint32_t ts0 = 0, ts1 = 0, ts2 = 0;
+        DSPFaultRegisters fault{};
 
         using namespace registers;
         bool readable = readRegister(amp, kRegDsp1CcmCoreControl, &coreCtrl, TRACE_DUMP);
@@ -296,29 +270,26 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         readable = amp.haloStateRegister && readRegister(amp, amp.haloStateRegister, &haloState, TRACE_DUMP) && readable;
         readable = readRegister(amp, kRegDspVirtual1Mailbox1, &mbox1, TRACE_DUMP) && readable;
         readable = readRegister(amp, kRegDspMailbox2, &mbox2, TRACE_DUMP) && readable;
-        readable = readRegister(amp, kRegDsp1MpuXmVioStatus, &xmVio, TRACE_DUMP) && readable;
-        readable = readRegister(amp, kRegDsp1MpuXmVioAddr, &xmVioAddr, TRACE_DUMP) && readable;
-        readable = readRegister(amp, kRegDsp1MpuYmVioStatus, &ymVio, TRACE_DUMP) && readable;
-        readable = readRegister(amp, kRegDsp1MpuYmVioAddr, &ymVioAddr, TRACE_DUMP) && readable;
-        readable = readRegister(amp, kRegDsp1MpuPmVioStatus, &pmVio, TRACE_DUMP) && readable;
-        readable = readRegister(amp, kRegDsp1MpuPmVioAddr, &pmVioAddr, TRACE_DUMP) && readable;
-        readRegister(amp, kRegDsp1Scratch1, &sc1, TRACE_DUMP);
-        readRegister(amp, kRegDsp1Scratch2, &sc2, TRACE_DUMP);
-        readRegister(amp, kRegDsp1Scratch3, &sc3, TRACE_DUMP);
-        readRegister(amp, kRegDsp1Scratch4, &sc4, TRACE_DUMP);
+        DriverRegisterIO io(this, amp, TRACE_DUMP);
+        readable = DSPControl::readFaultRegisters(io, fault) && readable;
 
-        bool hbReadable = amp.haloHeartbeatRegister && readRegister(amp, amp.haloHeartbeatRegister, &ts0, TRACE_DUMP);
-        IODelay(2000);
-        hbReadable = amp.haloHeartbeatRegister && readRegister(amp, amp.haloHeartbeatRegister, &ts1, TRACE_DUMP) && hbReadable;
-        IODelay(2000);
-        hbReadable = amp.haloHeartbeatRegister && readRegister(amp, amp.haloHeartbeatRegister, &ts2, TRACE_DUMP) && hbReadable;
+        // The heartbeat is only logged and does not change the published verdict.
+        bool hbReadable = false;
+        if (gCirrusDebug && amp.haloHeartbeatRegister) {
+            constexpr unsigned kHeartbeatSampleUs = 2000;
+            hbReadable = readRegister(amp, amp.haloHeartbeatRegister, &ts0, TRACE_DUMP);
+            support::delayUs(kHeartbeatSampleUs);
+            hbReadable = readRegister(amp, amp.haloHeartbeatRegister, &ts1, TRACE_DUMP) && hbReadable;
+            support::delayUs(kHeartbeatSampleUs);
+            hbReadable = readRegister(amp, amp.haloHeartbeatRegister, &ts2, TRACE_DUMP) && hbReadable;
+        }
 
         bool coreEn = (coreCtrl & kValHaloCoreEnable) != 0;
         bool coreOutOfReset = (coreCtrl & kValHaloCoreReset) == 0;
-        bool sysIdOk = (sysId != 0x00000000 && sysId != 0xFFFFFFFF);
+        bool sysIdOk = (sysId != 0 && sysId != kValRegisterUnreadable);
         bool runOk = (haloState == kValHaloStateRun);
         bool mboxOk = (mbox2 == kStatusMailboxRunning || mbox2 == kStatusMailboxPaused);
-        bool mpuClean = ((xmVio & kMaskDspMpuViolation) == 0 && (ymVio & kMaskDspMpuViolation) == 0 && (pmVio & kMaskDspMpuViolation) == 0);
+        const bool mpuClean = !fault.accessDenied();
         bool hbAlive = (ts0 != ts1 && ts1 != ts2);
 
         const char* verdict;
@@ -344,34 +315,21 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         CIRRUS_LOG("  sys_id    : 0x%08X (%s)", sysId, sysIdOk ? "ok" : "BAD");
         CIRRUS_LOG("  halo_state: 0x%08X (%s, want RUN=2)", haloState, runOk ? "RUN" : "not-run");
         CIRRUS_LOG("  mailbox   : mbox1=0x%08X mbox2=0x%08X (%s)", mbox1, mbox2, mboxOk ? "ok" : "not-running");
-        CIRRUS_LOG("  mpu       : %s xm_vio=0x%08X@0x%08X ym_vio=0x%08X@0x%08X pm_vio=0x%08X@0x%08X", mpuClean ? "clean" : "FAULT", xmVio,
-                   xmVioAddr, ymVio, ymVioAddr, pmVio, pmVioAddr);
-        CIRRUS_LOG("  scratch   : [0x%08X 0x%08X 0x%08X 0x%08X] (firmware panic code if non-zero)", sc1, sc2, sc3, sc4);
+        CIRRUS_LOG("  mpu       : %s xm_vio=0x%08X@0x%08X ym_vio=0x%08X@0x%08X pm_vio=0x%08X@0x%08X", mpuClean ? "clean" : "FAULT",
+                   fault.xmStatus, fault.xmAddress, fault.ymStatus, fault.ymAddress, fault.pmStatus, fault.pmAddress);
+        CIRRUS_LOG("  scratch   : [0x%08X 0x%08X 0x%08X 0x%08X] ", fault.scratch[0], fault.scratch[1], fault.scratch[2], fault.scratch[3]);
         CIRRUS_LOG("  heartbeat : t0=0x%08X t1=0x%08X t2=0x%08X (%s)", ts0, ts1, ts2,
                    !hbReadable ? "READ_FAILED"
                    : hbAlive   ? "CHANGING"
                                : "UNCHANGED_NOT_A_BOOT_VERDICT");
         CIRRUS_LOG("===== END DSP BOOT REPORT for %s =====", amp.name);
 
-        char propName[80];
-        snprintf(propName, sizeof(propName), "Cirrus_DSP_BOOT_VERDICT_%s", amp.name);
-        OSString* vStr = OSString::withCString(verdict);
-        if (vStr) {
-            setProperty(propName, vStr);
-            vStr->release();
-        }
-        snprintf(propName, sizeof(propName), "Cirrus_DSP_BOOT_ROOTCAUSE_%s", amp.name);
-        OSString* rStr = OSString::withCString(rootCause);
-        if (rStr) {
-            setProperty(propName, rStr);
-            rStr->release();
-        }
+        publish(amp, "Cirrus_DSP_BOOT_VERDICT", verdict);
+        publish(amp, "Cirrus_DSP_BOOT_ROOTCAUSE", rootCause);
     }
 
     void CS35L41Driver::snapshotDiagnostics(AmplifierState& amp, const char* stage) {
-        // This sweep feeds routine logs only. Essential power, DSP and protection
-        // checks run at their call sites in either build. Avoid delaying the next
-        // stereo endpoint with dozens of I2C reads when nobody requested verbosity.
+        // For logging only. The many reads would delay the bring-up of the next amplifier.
         if (!gCirrusDebug) {
             return;
         }
@@ -391,12 +349,10 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         uint32_t rawSts3 = 0;
         readRegister(amp, kRegIrq1RawStatus3, &rawSts3);
         bool pupDone = (irq1[0] & kMaskIrqPupDone) != 0;
-        bool ampShort = (irq1[0] & 0x80000000) != 0;
-        bool dspError = (irq1[0] & 0x00000002) != 0;
+        bool ampShort = (irq1[0] & kFaultAmplifierShort) != 0;
         bool pllLock = (rawSts3 & kMaskPllLock) != 0;
 
-        CIRRUS_LOG("decoded interrupts on %s: pup_done=%d amp_short=%d dsp_err=%d pll_lock=%d", amp.name, pupDone, ampShort, dspError,
-                   pllLock);
+        CIRRUS_LOG("decoded interrupts on %s: pup_done=%d amp_short=%d pll_lock=%d", amp.name, pupDone, ampShort, pllLock);
         CIRRUS_LOG("irq1 status values on %s: 1=0x%08X 2=0x%08X 3=0x%08X 4=0x%08X raw3=0x%08X", amp.name, irq1[0], irq1[1], irq1[2],
                    irq1[3], rawSts3);
 

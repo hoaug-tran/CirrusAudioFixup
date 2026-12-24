@@ -44,26 +44,30 @@ def verify_source_of_truth_inventory() -> None:
     profile_text = (ROOT / "CirrusAudioFixup/Platform/Board/PlatformProfile.hpp").read_text(
         encoding="utf-8"
     )
+    verified = re.search(r"kVerifiedCLSA0100Subsystems\[\]\s*=\s*\{(.*?)\};", profile_text, re.S)
+    assert verified, "kVerifiedCLSA0100Subsystems missing in PlatformProfile.hpp"
     legacy_clsa0100 = {
         (int(raw, 16) >> 16, int(raw, 16) & 0xFFFF)
-        for raw in re.findall(r"pciSubsystemId\s*==\s*0x([0-9a-fA-F]{8})", profile_text)
+        for raw in re.findall(r"0x([0-9a-fA-F]{8})", verified.group(1))
     }
     assert legacy_clsa0100, "No CLSA0100 authorized SSIDs found in PlatformProfile.hpp"
 
     fw_cpp = (ROOT / "CirrusAudioFixup/Devices/Amplifiers/CS35L41/CS35L41Firmware.cpp").read_text(
         encoding="utf-8"
     )
-    quirk_block = re.search(r"kSsidQuirks\[\]\s*=\s*\{(.*?)\};", fw_cpp, re.S)
-    assert quirk_block, "kSsidQuirks table missing in CS35L41Firmware.cpp"
+    alias_block = re.search(r"kSubsystemAliases\[\]\s*=\s*\{(.*?)\};", fw_cpp, re.S)
+    assert alias_block, "kSubsystemAliases table missing in CS35L41Firmware.cpp"
     ssid_aliases: dict[tuple[int, int], tuple[int, int]] = {}
-    for fv, fd, tv, td in re.findall(
-        r"\{0x([0-9a-fA-F]+),\s*0x([0-9a-fA-F]+),\s*0x([0-9a-fA-F]+),\s*0x([0-9a-fA-F]+)\}",
-        quirk_block.group(1),
+    for reported, firmware in re.findall(
+        r"\{0x([0-9a-fA-F]{8}),\s*0x([0-9a-fA-F]{8})\}",
+        alias_block.group(1),
     ):
-        src = (int(fv, 16), int(fd, 16))
-        dst = (int(tv, 16), int(td, 16))
-        assert dst in l41_fw_ssids, f"SSID quirk target {dst} lacks CS35L41 firmware"
+        src = (int(reported[:4], 16), int(reported[4:], 16))
+        dst = (int(firmware[:4], 16), int(firmware[4:], 16))
+        assert dst in l41_fw_ssids, f"Subsystem alias target {dst} lacks CS35L41 firmware"
         ssid_aliases[src] = dst
+
+    assert ssid_aliases, "No entries parsed from kSubsystemAliases"
 
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     sec_match = re.search(r"### Supported laptops\s*(.*?)\n### ", readme, re.S)

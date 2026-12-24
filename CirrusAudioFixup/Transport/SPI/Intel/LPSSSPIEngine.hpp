@@ -1,7 +1,4 @@
-// Intel SPT/BXT/CNL-family LPSS SSP register engine, with polling rather than DMA/IRQ.
-// Register facts and quirks checked against Linux v6.12 intel-lpss{,-pci}.c,
-// spi-pxa2xx.c and pxa2xx_ssp.h (Intel/PXA driver authors). This implementation
-// uses an injected register window so FIFO behavior can be tested on the host.
+// Intel LPSS SPI controller, see intel-lpss.c, spi-pxa2xx.c and pxa2xx_ssp.h in Linux v6.12.
 #pragma once
 
 #include "LPSSSPIProfiles.hpp"
@@ -9,6 +6,10 @@
 
 namespace cirrus::transport::intel {
 
+    /* Register and time access of the engine
+     *
+     * Offsets are in bytes. *stage* reports the progress for diagnostics.
+     */
     class RegisterWindow {
       public:
         virtual ~RegisterWindow() = default;
@@ -19,32 +20,98 @@ namespace cirrus::transport::intel {
         virtual void stage(const char*, IOReturn = kIOReturnSuccess) {}
     };
 
+    /* Runs SPI transfers by polling, without interrupts or DMA
+     *
+     * The caller owns the controller and serializes all calls, including power
+     * transitions.
+     */
     class LPSSSPIEngine {
       public:
         static constexpr size_t kMaxFrameBytes = 4096;
-        static constexpr uint32_t kRootClockHz = 100000000;
         static constexpr uint32_t kMinimumWindowBytes = 0x300;
+        // Number of native chip selects that can have their own first frame record.
+        static constexpr uint32_t kMaxNativeSelects = 4;
+
+        // SSP registers.
         static constexpr uint32_t kControl0 = 0x00;
         static constexpr uint32_t kControl1 = 0x04;
         static constexpr uint32_t kStatus = 0x08;
         static constexpr uint32_t kData = 0x10;
+        static constexpr uint32_t kTimeout = 0x28;
+        static constexpr uint32_t kProtocol = 0x2c;
+        // LPSS private registers.
         static constexpr uint32_t kClock = 0x200;
         static constexpr uint32_t kReset = 0x204;
         static constexpr uint32_t kChipSelect = 0x224;
         static constexpr uint32_t kClockGate = 0x238;
         static constexpr uint32_t kCapabilities = 0x2fc;
+
+        // kControl0 bits.
+        static constexpr uint32_t kDataSize8 = 7;
         static constexpr uint32_t kEnabled = 1U << 7;
+        static constexpr uint32_t kDividerShift = 8;
+        static constexpr uint32_t kMaxDivider = 4096;
+        // kControl1 bits.
+        static constexpr uint32_t kClockPolarity = 1U << 3;
+        static constexpr uint32_t kClockPhase = 1U << 4;
+        // kStatus bits. Writing 1 clears the error bits.
         static constexpr uint32_t kTxReady = 1U << 2;
         static constexpr uint32_t kRxReady = 1U << 3;
         static constexpr uint32_t kBusy = 1U << 4;
         static constexpr uint32_t kOverrun = 1U << 7;
         static constexpr uint32_t kTimeoutStatus = 1U << 19;
         static constexpr uint32_t kBitError = 1U << 23;
-        static constexpr uint32_t kClockEnable = 1U;
+        static constexpr uint32_t kErrorStatus = kOverrun | kTimeoutStatus | kBitError;
+        // kClock bits. The output is rootClockHz * numerator / denominator.
+        static constexpr uint32_t kClockEnable = 1U << 0;
+        static constexpr uint32_t kClockNumeratorShift = 1;
+        static constexpr uint32_t kClockDenominatorShift = 16;
+        static constexpr uint32_t kClockFractionMask = 0x7fff;
+        static constexpr uint32_t kClockRatioBits = 0x7ffffffe;
         static constexpr uint32_t kClockUpdate = 1U << 31;
+        // kReset bits. A set bit takes the block out of reset.
+        static constexpr uint32_t kFunctionReleased = 3;
+        static constexpr uint32_t kDMAReleased = 1U << 2;
+        // kChipSelect bits.
+        static constexpr uint32_t kSelectSoftware = 1U << 0;
+        static constexpr uint32_t kSelectHigh = 1U << 1;
+        static constexpr uint32_t kSelectInactive = kSelectSoftware | kSelectHigh;
+        static constexpr uint32_t kSelectOutputShift = 8;
+        // kClockGate bits.
+        static constexpr uint32_t kClockForcedOn = 3;
+        // kCapabilities fields. The default describes an SPI controller with one chip select.
+        static constexpr uint32_t kTypeShift = 4;
+        static constexpr uint32_t kTypeSPI = 2;
+        static constexpr uint32_t kSelectsShift = 9;
+        static constexpr uint32_t kDefaultCapabilities = (1U << kSelectsShift) | (kTypeSPI << kTypeShift);
 
-        // Serialized by the controller's transaction lock. No diagnostic SSDR
-        // reads: RX bytes are copied only when the transfer consumes them.
+        // A powered-down or missing controller reads as all ones.
+        static constexpr uint32_t kUnavailable = 0xffffffff;
+
+        // Bytes in flight, below the FIFO depth of every supported controller.
+        static constexpr size_t kMaxOutstandingBytes = 8;
+        static constexpr unsigned kMaxDrainReads = 256;
+        // Longest time a frame may take on the wire, and the time allowed on top of it.
+        static constexpr uint64_t kMaxWireUs = 200000;
+        static constexpr uint64_t kTransferMarginUs = 10000;
+
+        /* Record of one transfer, published for diagnostics
+         * @externalCS *true* if an *SPIChipSelect* was used
+         * @configured *true* once the frame settings were read back
+         * @sequence Number of the transfer, starting at *1*
+         * @requestedHz Highest clock allowed for the device
+         * @actualHz Clock calculated from the dividers
+         * @length Number of bytes requested
+         * @tx First bytes sent
+         * @rx First bytes received
+         * @phase Step that was reached
+         * @result Result returned to the caller
+         * @primaryResult Result before the cleanup
+         * @cleanupResult First error of the cleanup
+         *
+         * The register fields hold the values used for this transfer. A cleanup step
+         * with *kIOReturnNotReady* was not reached.
+         */
         struct TransactionEvidence {
             bool valid{false}, externalCS{false}, configured{false};
             uint64_t sequence{0};
@@ -59,7 +126,6 @@ namespace cirrus::transport::intel {
             IOReturn primaryResult{kIOReturnNotReady};
             IOReturn cleanupResult{kIOReturnSuccess};
             bool cleanupAttempted{false};
-            // NotReady means that cleanup step was not attempted.
             IOReturn cleanupController{kIOReturnNotReady};
             IOReturn cleanupNativeCS{kIOReturnNotReady};
             IOReturn cleanupExternalCS{kIOReturnNotReady};
@@ -67,31 +133,28 @@ namespace cirrus::transport::intel {
         };
         const TransactionEvidence& lastTransaction() const { return mTransaction; }
         const TransactionEvidence& firstFailure() const { return mFirstFailure; }
-        // Native LPSS has at most four outputs. Larger logical GPIO indices still
-        // have last/first-failure evidence without an unbounded per-device table.
+        /* @return First transfer on a native chip select, *nullptr* if there was none or *cs* is out of range */
         const TransactionEvidence* firstTransaction(uint32_t cs) const {
-            return cs < 4 && mFirstTransactions[cs].valid ? &mFirstTransactions[cs] : nullptr;
-        }
-        // Preserve only exact DEVID/REVID read frames, without issuing extra bus
-        // traffic. Identity validation remains the amplifier driver's responsibility.
-        const TransactionEvidence* firstIdentityTransaction(uint32_t cs, uint32_t address) const {
-            if (cs >= 4 || (address != 0 && address != 4)) {
-                return nullptr;
-            }
-            const auto& evidence = mIdentityTransactions[cs][address / 4];
-            return evidence.valid ? &evidence : nullptr;
+            return cs < kMaxNativeSelects && mFirstTransactions[cs].valid ? &mFirstTransactions[cs] : nullptr;
         }
 
-        // Caller must hold exclusive ownership of the controller and serialize
-        // initialize/exchange/suspend/resume/shutdown, including power transitions.
         explicit LPSSSPIEngine(RegisterWindow& window) : mWindow(window) {}
 
+        // Register values found by *initialize*.
         uint32_t initialCapabilities() const { return mInitialCapabilities; }
         uint32_t initialStatus() const { return mInitialStatus; }
         uint32_t initialClock() const { return mSavedClock; }
         uint32_t preparedClock() const { return mPreparedClock; }
         uint32_t initialClockGate() const { return mSavedGate; }
-        IOReturn initialize(LPSSSPIProfile profile = {LPSSSPIFamily::CannonLake, kRootClockHz, true, true, 0x300}) {
+
+        /* Releases the controller from reset, enables its clock and saves its registers
+         * @profile Profile of the PCI device
+         *
+         * The PCI function must be in D0 with memory access enabled.
+         *
+         * @return *kIOReturnSuccess* on success, an error code otherwise. The registers are restored after a failure.
+         */
+        IOReturn initialize(const LPSSSPIProfile& profile = kCannonLake100MHzProfile) {
             if (mInitialized) {
                 return kIOReturnBusy;
             }
@@ -102,15 +165,14 @@ namespace cirrus::transport::intel {
                 return kIOReturnBadArgument;
             }
             mWindow.stage("PRIVATE_STATE_BEGIN");
-            uint32_t caps = mProfile.capabilities ? mWindow.read32(kCapabilities) : 0x220;
+            uint32_t caps = mProfile.capabilities ? mWindow.read32(kCapabilities) : kDefaultCapabilities;
             mInitialCapabilities = caps;
-            if (caps == 0xffffffffU || ((caps >> 4) & 0xf) != 2) {
+            if (caps == kUnavailable || controllerType(caps) != kTypeSPI) {
                 mWindow.stage("PRIVATE_STATE_END", kIOReturnUnsupported);
                 return kIOReturnUnsupported;
             }
-            uint32_t selectMask = (caps >> 9) & 0xf;
-            // Native CS pins are enabled consecutively from CS0. Do not invent
-            // GPIO chip selects or silently select a disabled output.
+            uint32_t selectMask = nativeSelects(caps);
+            // The enabled chip selects must be consecutive, starting at 0.
             if (!selectMask || (selectMask & (selectMask + 1))) {
                 mWindow.stage("PRIVATE_STATE_END", kIOReturnUnsupported);
                 return kIOReturnUnsupported;
@@ -119,15 +181,12 @@ namespace cirrus::transport::intel {
             for (uint32_t bits = selectMask; bits; bits >>= 1) {
                 ++mSelectCount;
             }
-            // LPSS private registers remain separate from the clocked SSP block.
-            // Linux intel-lpss prepares reset, then spi-pxa2xx enables its clock
-            // before touching SSP registers. Preserve the independently owned DMA
-            // reset and fractional clock fields; never reset the whole function.
+            // The SSP registers can be read only after the reset is released and the clock runs.
             mSavedSelect = mWindow.read32(kChipSelect);
             mSavedClock = mWindow.read32(kClock);
             mSavedGate = mWindow.read32(kClockGate);
             mSavedReset = mWindow.read32(kReset);
-            if (mSavedSelect == 0xffffffffU || mSavedClock == 0xffffffffU || mSavedGate == 0xffffffffU || mSavedReset == 0xffffffffU) {
+            if (mSavedSelect == kUnavailable || mSavedClock == kUnavailable || mSavedGate == kUnavailable || mSavedReset == kUnavailable) {
                 mWindow.stage("PRIVATE_STATE_END", kIOReturnNoDevice);
                 return kIOReturnNoDevice;
             }
@@ -142,17 +201,17 @@ namespace cirrus::transport::intel {
             mWindow.stage("SSP_CONTEXT_BEGIN");
             const uint32_t status = mWindow.read32(kStatus);
             mInitialStatus = status;
-            if (status == 0xffffffffU || (status & kBusy)) {
-                mWindow.stage("SSP_CONTEXT_END", status == 0xffffffffU ? kIOReturnNoDevice : kIOReturnBusy);
+            if (status == kUnavailable || (status & kBusy)) {
+                mWindow.stage("SSP_CONTEXT_END", status == kUnavailable ? kIOReturnNoDevice : kIOReturnBusy);
                 restorePrerequisites();
-                return status == 0xffffffffU ? kIOReturnNoDevice : kIOReturnBusy;
+                return status == kUnavailable ? kIOReturnNoDevice : kIOReturnBusy;
             }
             mSavedControl0 = mWindow.read32(kControl0);
             mSavedControl1 = mWindow.read32(kControl1);
-            mSavedTimeout = mWindow.read32(0x28);
-            mSavedProtocol = mWindow.read32(0x2c);
-            if (mSavedControl0 == 0xffffffffU || mSavedControl1 == 0xffffffffU || mSavedTimeout == 0xffffffffU ||
-                mSavedProtocol == 0xffffffffU) {
+            mSavedTimeout = mWindow.read32(kTimeout);
+            mSavedProtocol = mWindow.read32(kProtocol);
+            if (mSavedControl0 == kUnavailable || mSavedControl1 == kUnavailable || mSavedTimeout == kUnavailable ||
+                mSavedProtocol == kUnavailable) {
                 mWindow.stage("SSP_CONTEXT_END", kIOReturnNoDevice);
                 restorePrerequisites();
                 return kIOReturnNoDevice;
@@ -163,11 +222,12 @@ namespace cirrus::transport::intel {
             return kIOReturnSuccess;
         }
 
-        uint32_t selectCount() const { return mSelectCount; }
+        /* @return Clock of the last transfer in Hz */
         uint32_t actualClockHz() const { return mActualClockHz; }
         bool online() const { return mInitialized && mOnline; }
         bool accessible() { return online() && hardwareReady(); }
 
+        /* Stops the controller. Must run while the PCI function is still in D0. */
         void suspend() {
             if (online() && mTouched && hardwareReady()) {
                 quiesce();
@@ -175,20 +235,26 @@ namespace cirrus::transport::intel {
             mOnline = false;
         }
 
+        /* Rejects transfers without touching the registers, for a controller that lost power */
         void markOffline() { mOnline = false; }
+        /* Forgets the saved registers without writing them back */
         void abandon() {
             mInitialized = mOnline = mTouched = false;
             mClockChanged = mResetChanged = false;
             mSelectCount = 0;
         }
 
+        /* Restores the registers after the PCI function returned to D0
+         *
+         * @return *kIOReturnSuccess* on success, an error code otherwise
+         */
         IOReturn resume() {
             if (!mInitialized) {
                 return kIOReturnNotReady;
             }
             mOnline = false;
-            uint32_t caps = mProfile.capabilities ? mWindow.read32(kCapabilities) : 0x220;
-            if (caps == 0xffffffffU || ((caps >> 4) & 0xf) != 2 || ((caps >> 9) & 0xf) != ((1U << mSelectCount) - 1)) {
+            uint32_t caps = mProfile.capabilities ? mWindow.read32(kCapabilities) : kDefaultCapabilities;
+            if (caps == kUnavailable || controllerType(caps) != kTypeSPI || nativeSelects(caps) != ((1U << mSelectCount) - 1)) {
                 return kIOReturnUnsupported;
             }
             mWindow.stage("RESUME_FUNCTION_PREPARE_BEGIN");
@@ -198,40 +264,49 @@ namespace cirrus::transport::intel {
                 return prepared;
             }
             mWindow.stage("RESUME_SSP_RESTORE_BEGIN");
-            mWindow.write32(kChipSelect, mSavedSelect | 3U);
-            uint32_t gate = mProfile.forceClockGate ? ((mSavedGate & ~3U) | 3U) : mSavedGate;
-            mWindow.write32(kClockGate, gate);
+            mWindow.write32(kChipSelect, mSavedSelect | kSelectInactive);
+            mWindow.write32(kClockGate, mProfile.forceClockGate ? mSavedGate | kClockForcedOn : mSavedGate);
             mWindow.write32(kControl1, mSavedControl1);
-            mWindow.write32(0x28, mSavedTimeout);
-            mWindow.write32(0x2c, mSavedProtocol);
+            mWindow.write32(kTimeout, mSavedTimeout);
+            mWindow.write32(kProtocol, mSavedProtocol);
             mWindow.write32(kControl0, mSavedControl0 & ~kEnabled);
             const auto drained = drainRx();
             if (drained != kIOReturnSuccess) {
                 return drained;
             }
-            mWindow.write32(kStatus, kOverrun | kTimeoutStatus | kBitError);
+            mWindow.write32(kStatus, kErrorStatus);
             mWindow.write32(kClockGate, mSavedGate);
             mWindow.stage("RESUME_SSP_RESTORE_END");
             mOnline = true;
             return kIOReturnSuccess;
         }
 
-        // Must run in D0 after clients have stopped. Leave the SSP disabled and
-        // CS inactive; restoring an old enabled SSP could restart stale traffic.
+        /* Writes the saved registers back
+         *
+         * Must run in D0. The SSP stays disabled even if it was enabled before, so that
+         * no old transfer starts again.
+         */
         void shutdown() {
             if (online() && mTouched && hardwareReady()) {
                 quiesce();
                 mWindow.write32(kControl1, mSavedControl1);
-                mWindow.write32(0x28, mSavedTimeout);
-                mWindow.write32(0x2c, mSavedProtocol);
+                mWindow.write32(kTimeout, mSavedTimeout);
+                mWindow.write32(kProtocol, mSavedProtocol);
                 mWindow.write32(kControl0, mSavedControl0 & ~kEnabled);
-                mWindow.write32(kChipSelect, mSavedSelect | 3U);
+                mWindow.write32(kChipSelect, mSavedSelect | kSelectInactive);
                 mWindow.write32(kClockGate, mSavedGate);
             }
             restorePrerequisites();
             mInitialized = mOnline = mTouched = false;
         }
 
+        /* Sends and receives one frame, see *SPIController::exchange*
+         * @external Chip select to use instead of the native one, may be *nullptr*
+         *
+         * A frame that needs more than *kMaxWireUs* is rejected.
+         *
+         * @return *kIOReturnSuccess* on success, an error code otherwise
+         */
         IOReturn exchange(const SPIEndpoint& endpoint, const uint8_t* tx, uint8_t* rx, size_t length, SPIChipSelect* external = nullptr) {
             mTransaction = {};
             mTransaction.valid = true;
@@ -241,7 +316,7 @@ namespace cirrus::transport::intel {
             mTransaction.mode = endpoint.mode;
             mTransaction.length = length;
             mTransaction.externalCS = external != nullptr;
-            // Capture before RX can alias TX, including rejected frames.
+            // Copy first, because rx may be the same buffer.
             if (tx && length <= kMaxFrameBytes) {
                 for (size_t i = 0; i < length && i < sizeof(mTransaction.tx); ++i) {
                     mTransaction.tx[i] = tx[i];
@@ -252,20 +327,8 @@ namespace cirrus::transport::intel {
             if (!mTransaction.cleanupAttempted) {
                 mTransaction.primaryResult = result;
             }
-            if (endpoint.chipSelect < 4 && !mFirstTransactions[endpoint.chipSelect].valid) {
+            if (endpoint.chipSelect < kMaxNativeSelects && !mFirstTransactions[endpoint.chipSelect].valid) {
                 mFirstTransactions[endpoint.chipSelect] = mTransaction;
-            }
-            bool identity = tx && length == 10 && mTransaction.tx[0] == 0x80 && (mTransaction.tx[3] == 0 || mTransaction.tx[3] == 4);
-            for (size_t i = 1; identity && i < 10; ++i) {
-                if (i != 3 && mTransaction.tx[i] != 0) {
-                    identity = false;
-                }
-            }
-            if (identity && endpoint.chipSelect < 4) {
-                auto& first = mIdentityTransactions[endpoint.chipSelect][mTransaction.tx[3] / 4];
-                if (!first.valid) {
-                    first = mTransaction;
-                }
             }
             if (result != kIOReturnSuccess && !mFirstFailure.valid) {
                 mFirstFailure = mTransaction;
@@ -282,15 +345,14 @@ namespace cirrus::transport::intel {
                 (!external && endpoint.chipSelect >= mSelectCount)) {
                 return kIOReturnBadArgument;
             }
-            // Power/context loss must go through resume. Do not read SSP first,
-            // nor attempt to repair reset/clock in the middle of a transfer.
+            // The SSP registers must not be read while the controller is in reset. Only resume can repair that.
             if (!hardwareReady()) {
                 markOffline();
                 return kIOReturnNotReady;
             }
             uint32_t status = mWindow.read32(kStatus);
             mTransaction.status = status;
-            if (status == 0xffffffffU) {
+            if (status == kUnavailable) {
                 markOffline();
                 return kIOReturnNoDevice;
             }
@@ -298,13 +360,12 @@ namespace cirrus::transport::intel {
                 return kIOReturnBusy;
             }
 
-            // Account for the firmware-programmed fractional LPSS clock rather
-            // than assuming root clock equals the actual SSP input clock.
+            // The firmware programs the fractional divider. All zeros mean that it is bypassed.
             uint32_t clock = mWindow.read32(kClock);
             mTransaction.clock = clock;
             mTransaction.reset = mWindow.read32(kReset);
-            uint32_t numerator = (clock >> 1) & 0x7fff;
-            uint32_t denominator = (clock >> 16) & 0x7fff;
+            uint32_t numerator = (clock >> kClockNumeratorShift) & kClockFractionMask;
+            uint32_t denominator = (clock >> kClockDenominatorShift) & kClockFractionMask;
             if (!numerator && !denominator) {
                 numerator = denominator = 1;
             }
@@ -314,7 +375,7 @@ namespace cirrus::transport::intel {
             uint64_t clockNumerator = uint64_t(mProfile.rootClockHz) * numerator;
             uint64_t divisorDenominator = uint64_t(denominator) * endpoint.clockHz;
             uint64_t divisor = (clockNumerator + divisorDenominator - 1) / divisorDenominator;
-            if (!divisor || divisor > 4096) {
+            if (!divisor || divisor > kMaxDivider) {
                 return kIOReturnUnsupported;
             }
             uint64_t actualDenominator = uint64_t(denominator) * divisor;
@@ -322,55 +383,50 @@ namespace cirrus::transport::intel {
             mTransaction.actualHz = mActualClockHz;
             uint64_t bitCount = uint64_t(length) * 8;
             uint64_t wireUs = (bitCount * actualDenominator * 1000000ULL + clockNumerator - 1) / clockNumerator;
-            // Bound CPU occupancy and reject a frame that cannot fit the budget.
-            // The register adapter can submit smaller chunks for slow endpoints.
-            if (wireUs > 200000) {
+            if (wireUs > kMaxWireUs) {
                 return kIOReturnUnsupported;
             }
-            uint64_t budgetUs = wireUs * 2 + 10000;
+            uint64_t budgetUs = wireUs * 2 + kTransferMarginUs;
             uint64_t started = mWindow.nowUs();
-            // The elapsed-time deadline is primary. Independently bound completed
-            // polling iterations as well, so a stalled clock cannot spin forever.
-            // Progress may omit a delay, hence two iterations per transmitted byte.
-            uint64_t pollsRemaining = budgetUs + uint64_t(length) * 2 + 256;
+            // Also limits the number of polls, in case the time source stops. Iterations with progress do not wait.
+            uint64_t pollsRemaining = budgetUs + uint64_t(length) * 2 + kMaxDrainReads;
 
             mTouched = true;
             uint32_t gate = mWindow.read32(kClockGate);
             mTransaction.gate = gate;
             mTransaction.phase = "CONFIGURE";
             if (mProfile.forceClockGate) {
-                mWindow.write32(kClockGate, (gate & ~3U) | 3U);
+                mWindow.write32(kClockGate, gate | kClockForcedOn);
             }
             mWindow.write32(kControl0, mWindow.read32(kControl0) & ~kEnabled);
-            uint32_t inactive = (mWindow.read32(kChipSelect) & ~mProfile.selectMask) | (external ? 0 : endpoint.chipSelect << 8) | 3U;
+            uint32_t inactive = (mWindow.read32(kChipSelect) & ~mProfile.selectMask) |
+                                (external ? 0 : endpoint.chipSelect << kSelectOutputShift) | kSelectInactive;
             mWindow.write32(kChipSelect, inactive);
             mTransaction.csInactive = mWindow.read32(kChipSelect);
-            // CS selection is latched; wait at least two input clock cycles before
-            // assertion, allowing a slow fractional input clock as well.
+            // The new selection takes effect after two input clock cycles.
             uint64_t selectDelay = (2000000ULL * denominator + clockNumerator - 1) / clockNumerator;
             mWindow.delayUs(static_cast<uint32_t>(selectDelay ? selectDelay : 1));
             const auto drained = drainRx(true);
             if (drained != kIOReturnSuccess) {
                 return finish(drained, inactive, gate, nullptr, drained == kIOReturnNoDevice);
             }
-            mWindow.write32(kStatus, kOverrun | kTimeoutStatus | kBitError);
-            // Motorola master, eight bits, no IRQ or DMA service requests.
-            uint32_t cr0 = (static_cast<uint32_t>(divisor - 1) << 8) | 7U;
-            uint32_t cr1 = ((endpoint.mode & 2) ? (1U << 3) : 0) | ((endpoint.mode & 1) ? (1U << 4) : 0);
+            mWindow.write32(kStatus, kErrorStatus);
+            // SPI master with 8-bit words, without interrupt or DMA requests.
+            uint32_t cr0 = (static_cast<uint32_t>(divisor - 1) << kDividerShift) | kDataSize8;
+            uint32_t cr1 = ((endpoint.mode & 2) ? kClockPolarity : 0) | ((endpoint.mode & 1) ? kClockPhase : 0);
             mWindow.write32(kControl1, cr1);
-            mWindow.write32(0x28, 0);
-            mWindow.write32(0x2c, 0);
+            mWindow.write32(kTimeout, 0);
+            mWindow.write32(kProtocol, 0);
             mWindow.write32(kControl0, cr0 | kEnabled);
             mTransaction.control0 = mWindow.read32(kControl0);
             mTransaction.control1 = mWindow.read32(kControl1);
-            mTransaction.timeout = mWindow.read32(0x28);
-            mTransaction.protocol = mWindow.read32(0x2c);
+            mTransaction.timeout = mWindow.read32(kTimeout);
+            mTransaction.protocol = mWindow.read32(kProtocol);
             mTransaction.configured = true;
-            // A completed MMIO write is not proof the requested frame was accepted.
-            // Refuse to clock bytes with a different word size, mode or divider.
+            const uint32_t selectBits = mProfile.selectMask | kSelectInactive;
+            const uint32_t active = external ? inactive : inactive & ~kSelectHigh;
             if (mTransaction.control0 != (cr0 | kEnabled) || mTransaction.control1 != cr1 || mTransaction.timeout != 0 ||
-                mTransaction.protocol != 0 ||
-                (mTransaction.csInactive & (mProfile.selectMask | 3U)) != (inactive & (mProfile.selectMask | 3U))) {
+                mTransaction.protocol != 0 || (mTransaction.csInactive & selectBits) != (inactive & selectBits)) {
                 return finish(kIOReturnIOError, inactive, gate);
             }
             mTransaction.phase = "ASSERT_CS";
@@ -380,11 +436,10 @@ namespace cirrus::transport::intel {
                     return finish(result, inactive, gate, external);
                 }
             } else {
-                mWindow.write32(kChipSelect, inactive & ~2U);
+                mWindow.write32(kChipSelect, active);
             }
             mTransaction.csActive = mWindow.read32(kChipSelect);
-            if ((mTransaction.csActive & (mProfile.selectMask | 3U)) !=
-                ((external ? inactive : inactive & ~2U) & (mProfile.selectMask | 3U))) {
+            if ((mTransaction.csActive & selectBits) != (active & selectBits)) {
                 return finish(kIOReturnIOError, inactive, gate, external);
             }
             mTransaction.phase = "TRANSFER";
@@ -397,14 +452,13 @@ namespace cirrus::transport::intel {
                 size_t previousSent = sent, previousReceived = received;
                 status = mWindow.read32(kStatus);
                 mTransaction.status = status;
-                if (status == 0xffffffffU) {
+                if (status == kUnavailable) {
                     return finish(kIOReturnNoDevice, inactive, gate, external, true);
                 }
                 if (status & (kOverrun | kBitError)) {
                     return finish(kIOReturnIOError, inactive, gate, external);
                 }
-                // Drain receive data even on write-only calls. Keep at most eight
-                // bytes outstanding, below the CNL FIFO depth, to avoid overrun.
+                // Every sent byte returns one, also when the caller does not want it.
                 if (status & kRxReady) {
                     if (received == sent) {
                         return finish(kIOReturnIOError, inactive, gate, external);
@@ -419,15 +473,13 @@ namespace cirrus::transport::intel {
                     ++received;
                     mTransaction.received = received;
                 }
-                if (sent < length && sent - received < 8 && (status & kTxReady)) {
+                if (sent < length && sent - received < kMaxOutstandingBytes && (status & kTxReady)) {
                     mWindow.write32(kData, tx[sent++]);
                     mTransaction.sent = sent;
                 }
                 if (mWindow.nowUs() - started >= budgetUs) {
                     return finish(kIOReturnTimeout, inactive, gate, external);
                 }
-                // Short polling waits preserve CS. No sleeping allocator or
-                // interrupt completion can outlive the borrowed buffers.
                 if (sent == previousSent && received == previousReceived) {
                     mWindow.delayUs(1);
                 }
@@ -439,7 +491,7 @@ namespace cirrus::transport::intel {
                 }
                 status = mWindow.read32(kStatus);
                 mTransaction.status = status;
-                if (status == 0xffffffffU) {
+                if (status == kUnavailable) {
                     return finish(kIOReturnNoDevice, inactive, gate, external, true);
                 }
                 if (status & (kOverrun | kBitError)) {
@@ -456,43 +508,46 @@ namespace cirrus::transport::intel {
             return finish(kIOReturnSuccess, inactive, gate, external);
         }
 
-      private:
+        static constexpr uint32_t controllerType(uint32_t capabilities) { return (capabilities >> kTypeShift) & 0xf; }
+        static constexpr uint32_t nativeSelects(uint32_t capabilities) { return (capabilities >> kSelectsShift) & 0xf; }
         bool hardwareReady() {
             const uint32_t reset = mWindow.read32(kReset), clock = mWindow.read32(kClock);
-            return reset != 0xffffffffU && clock != 0xffffffffU && (reset & 3U) == 3U && (clock & 1U);
+            return reset != kUnavailable && clock != kUnavailable && (reset & kFunctionReleased) == kFunctionReleased &&
+                   (clock & kClockEnable);
         }
         IOReturn prepareHardware() {
             const uint32_t reset = mWindow.read32(kReset), clock = mWindow.read32(kClock);
-            if (reset == 0xffffffffU || clock == 0xffffffffU) {
+            if (reset == kUnavailable || clock == kUnavailable) {
                 return kIOReturnNoDevice;
             }
-            if ((reset & 7U) != 7U) {
+            constexpr uint32_t released = kFunctionReleased | kDMAReleased;
+            if ((reset & released) != released) {
                 mResetChanged = true;
-                uint32_t targetReset = reset | mSavedReset | 7U;
-                mWindow.write32(kReset, targetReset);
-                if ((mWindow.read32(kReset) & 3U) != 3U) {
+                mWindow.write32(kReset, reset | mSavedReset | released);
+                if ((mWindow.read32(kReset) & kFunctionReleased) != kFunctionReleased) {
                     return kIOReturnNotReady;
                 }
             }
+            // Keep the ratio set by the firmware. It is lost if the controller was reset while suspended.
             uint32_t targetClock = clock;
-            if ((mSavedClock & 0x7ffffffeU) && !(targetClock & 0x7ffffffeU)) {
-                targetClock |= (mSavedClock & 0x7ffffffeU);
+            if ((mSavedClock & kClockRatioBits) && !(targetClock & kClockRatioBits)) {
+                targetClock |= (mSavedClock & kClockRatioBits);
             }
-            if ((targetClock & 0x7ffffffeU) != (clock & 0x7ffffffeU) ||
+            if ((targetClock & kClockRatioBits) != (clock & kClockRatioBits) ||
                 (targetClock & (kClockEnable | kClockUpdate)) != (kClockEnable | kClockUpdate)) {
                 mClockChanged = true;
                 targetClock |= kClockEnable | kClockUpdate;
                 mWindow.write32(kClock, targetClock);
             }
             mPreparedClock = mWindow.read32(kClock);
-            if (mPreparedClock == 0xffffffffU || !(mPreparedClock & kClockEnable) ||
-                (mPreparedClock & 0x7ffffffeU) != (targetClock & 0x7ffffffeU)) {
+            if (mPreparedClock == kUnavailable || !(mPreparedClock & kClockEnable) ||
+                (mPreparedClock & kClockRatioBits) != (targetClock & kClockRatioBits)) {
                 return kIOReturnNotReady;
             }
             return hardwareReady() ? kIOReturnSuccess : kIOReturnNotReady;
         }
         void restorePrerequisites() {
-            if ((mClockChanged || mResetChanged) && mWindow.read32(kClock) != 0xffffffffU && mWindow.read32(kReset) != 0xffffffffU) {
+            if ((mClockChanged || mResetChanged) && mWindow.read32(kClock) != kUnavailable && mWindow.read32(kReset) != kUnavailable) {
                 if (mClockChanged) {
                     mWindow.write32(kClock, mSavedClock);
                 }
@@ -503,12 +558,12 @@ namespace cirrus::transport::intel {
             mClockChanged = mResetChanged = false;
         }
         IOReturn drainRx(bool captureStatus = false) {
-            for (unsigned i = 0; i < 256; ++i) {
+            for (unsigned i = 0; i < kMaxDrainReads; ++i) {
                 uint32_t status = mWindow.read32(kStatus);
                 if (captureStatus) {
                     mTransaction.status = status;
                 }
-                if (status == 0xffffffffU) {
+                if (status == kUnavailable) {
                     return kIOReturnNoDevice;
                 }
                 if (!(status & kRxReady)) {
@@ -519,6 +574,14 @@ namespace cirrus::transport::intel {
             return kIOReturnIOError;
         }
 
+        /* Ends a transfer: stops the clock, releases the chip select and empties the FIFO
+         * @result Result of the transfer
+         * @inactive Value that releases the native chip select
+         * @gate Clock gate value to restore
+         * @controllerGone *true* to skip all register access
+         *
+         * @return *result*, or the first cleanup error if the transfer itself succeeded
+         */
         IOReturn finish(IOReturn result, uint32_t inactive, uint32_t gate, SPIChipSelect* external = nullptr, bool controllerGone = false) {
             mTransaction.primaryResult = result;
             mTransaction.cleanupAttempted = true;
@@ -536,22 +599,21 @@ namespace cirrus::transport::intel {
                     }
                 }
             };
-            uint32_t control = controllerGone ? 0xffffffffU : mWindow.read32(kControl0);
-            mTransaction.cleanupController = control == 0xffffffffU ? kIOReturnNoDevice : kIOReturnSuccess;
+            uint32_t control = controllerGone ? kUnavailable : mWindow.read32(kControl0);
+            mTransaction.cleanupController = control == kUnavailable ? kIOReturnNoDevice : kIOReturnSuccess;
             recordCleanup(mTransaction.cleanupController);
-            if (controllerGone || control == 0xffffffffU) {
+            if (controllerGone || control == kUnavailable) {
                 mOnline = false;
                 releaseExternal();
                 return result == kIOReturnSuccess ? mTransaction.cleanupResult : result;
             }
-            // Stop clocks on error before releasing CS. On success BSY was already
-            // clear. Force the clock gate on while changing CS, a CNL LPSS quirk.
+            // Stop the clock before releasing the chip select. The clock gate is still forced on.
             mWindow.write32(kControl0, control & ~kEnabled);
             mWindow.write32(kChipSelect, inactive);
             mTransaction.csFinal = mWindow.read32(kChipSelect);
-            const uint32_t csMask = mProfile.selectMask | 3U;
+            const uint32_t csMask = mProfile.selectMask | kSelectInactive;
             mTransaction.cleanupNativeCS =
-                mTransaction.csFinal == 0xffffffffU
+                mTransaction.csFinal == kUnavailable
                     ? kIOReturnNoDevice
                     : ((mTransaction.csFinal & csMask) == (inactive & csMask) ? kIOReturnSuccess : kIOReturnIOError);
             recordCleanup(mTransaction.cleanupNativeCS);
@@ -560,8 +622,6 @@ namespace cirrus::transport::intel {
             }
             releaseExternal();
             if (mTransaction.cleanupNativeCS == kIOReturnNoDevice) {
-                // Stop MMIO after the function disappears; still release a separately
-                // owned external CS and retain its independent outcome above.
                 return result == kIOReturnSuccess ? mTransaction.cleanupResult : result;
             }
             const auto drained = drainRx();
@@ -571,27 +631,25 @@ namespace cirrus::transport::intel {
                 mOnline = false;
                 return result == kIOReturnSuccess ? mTransaction.cleanupResult : result;
             }
-            mWindow.write32(kStatus, kOverrun | kTimeoutStatus | kBitError);
+            mWindow.write32(kStatus, kErrorStatus);
             mWindow.write32(kClockGate, gate);
-            // A bounded but unsuccessful drain is not a successful transaction.
-            // Preserve an earlier transfer error instead of hiding it with cleanup.
             return result == kIOReturnSuccess ? mTransaction.cleanupResult : result;
         }
 
         void quiesce() {
             uint32_t gate = mWindow.read32(kClockGate);
             if (mProfile.forceClockGate) {
-                mWindow.write32(kClockGate, (gate & ~3U) | 3U);
+                mWindow.write32(kClockGate, gate | kClockForcedOn);
             }
             mWindow.write32(kControl0, mWindow.read32(kControl0) & ~kEnabled);
-            mWindow.write32(kChipSelect, mWindow.read32(kChipSelect) | 3U);
+            mWindow.write32(kChipSelect, mWindow.read32(kChipSelect) | kSelectInactive);
             (void)mWindow.read32(kChipSelect);
             (void)drainRx();
             mWindow.write32(kClockGate, gate);
         }
 
         uint32_t mInitialCapabilities{0}, mInitialStatus{0};
-        LPSSSPIProfile mProfile{LPSSSPIFamily::CannonLake, kRootClockHz, true, true, 0x300};
+        LPSSSPIProfile mProfile{kCannonLake100MHzProfile};
         RegisterWindow& mWindow;
         bool mInitialized{false}, mOnline{false}, mTouched{false};
         bool mClockChanged{false}, mResetChanged{false};
@@ -601,8 +659,7 @@ namespace cirrus::transport::intel {
         uint32_t mPreparedClock{0};
         uint32_t mSavedTimeout{0}, mSavedProtocol{0};
         uint64_t mSequence{0};
-        TransactionEvidence mTransaction{}, mFirstFailure{}, mFirstTransactions[4]{};
-        TransactionEvidence mIdentityTransactions[4][2]{};
+        TransactionEvidence mTransaction{}, mFirstFailure{}, mFirstTransactions[kMaxNativeSelects]{};
     };
 
 }

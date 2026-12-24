@@ -1,89 +1,98 @@
-// ACPI serial-bus descriptors, per ACPICA amlresrc.h / rsserial.c.
-// Keep I2C endpoint discovery independent of silicon and OEM tables.
 #pragma once
-#include <stddef.h>
-#include <stdint.h>
+#include "Platform/ACPI/ACPIResourceTemplate.hpp"
 #include <string.h>
+
 namespace cirrus::transport {
+    /* One I2cSerialBus resource
+     * @address 7-bit or 10-bit device address
+     * @clockHz Bus speed requested by the firmware
+     * @source ACPI path of the I2C controller, as written in the resource
+     */
     struct ACPII2CResource {
         uint16_t address{0};
         bool tenBit{false};
         uint32_t clockHz{0};
-        char source[128]{};
+        char source[acpi::kResourceSourceBytes]{};
     };
     struct ACPII2CResources {
         static constexpr size_t kCapacity = 16;
         ACPII2CResource endpoints[kCapacity]{};
         size_t count{0};
     };
+
+    namespace acpi::i2c {
+        inline constexpr size_t kSpeed = serial_bus::kTypeData;
+        inline constexpr size_t kAddress = serial_bus::kTypeData + 4;
+        inline constexpr size_t kSource = serial_bus::kTypeData + 6;
+        inline constexpr uint16_t kTenBitAddress = 1;
+        inline constexpr uint16_t kLastAddress = 0x7f;
+        inline constexpr uint16_t kLastTenBitAddress = 0x3ff;
+    }
+
+    /* Reads the I2C devices from an evaluated _CRS buffer
+     * @data Resource template
+     * @length Size of the template in bytes
+     * @output Receives the devices in resource order, unchanged on failure
+     *
+     * All devices must be on one controller and have different addresses.
+     *
+     * @return *true* on success, *false* if the template is malformed, not supported or has no I2C device
+     */
     inline bool parseACPII2CResources(const uint8_t* data, size_t length, ACPII2CResources& output) {
+        namespace serial = acpi::serial_bus;
         if (!data || !length) {
             return false;
         }
-        auto le16 = [](const uint8_t* p) { return uint16_t(uint16_t(p[0]) | uint16_t(p[1]) << 8); };
         ACPII2CResources parsed{};
-        for (size_t offset = 0; offset < length;) {
-            const auto* d = data + offset;
-            const bool large = (d[0] & 0x80) != 0;
-            const size_t header = large ? 3 : 1;
-            if (length - offset < header) {
+        acpi::ResourceDescriptor descriptor;
+        for (size_t offset = 0; offset < length; offset += descriptor.size) {
+            if (!acpi::readDescriptor(data, length, offset, descriptor) || descriptor.isDependentFunction()) {
                 return false;
             }
-            const size_t size = header + (large ? le16(d + 1) : d[0] & 7);
-            if (size > length - offset) {
-                return false;
-            }
-            if (!large && (d[0] >> 3) == 15) {
-                if (size != 2 || offset + size != length || !parsed.count) {
+            if (descriptor.isEndTag()) {
+                if (!parsed.count || !acpi::isValidEndTag(data, length, descriptor)) {
                     return false;
-                }
-                if (d[1]) {
-                    uint8_t sum = 0;
-                    for (size_t i = 0; i < length; ++i) {
-                        sum = uint8_t(sum + data[i]);
-                    }
-                    if (sum) {
-                        return false;
-                    }
                 }
                 output = parsed;
                 return true;
             }
-            if (!large && ((d[0] >> 3) == 6 || (d[0] >> 3) == 7)) {
+            const auto* d = descriptor.data;
+            if (d[0] != acpi::kSerialBusDescriptor) {
+                continue;
+            }
+            // The shortest source string is one character and its terminator.
+            if (descriptor.size < acpi::i2c::kSource + 2) {
                 return false;
             }
-            if (d[0] == 0x8e) {
-                // Common header + six I2C type bytes + a nonempty source string.
-                if (size < 20 || (d[3] != 1 && d[3] != 2) || d[4] || d[5] != 1 || d[9] != 1 || le16(d + 10) != 6 || (d[6] & ~uint8_t(6)) ||
-                    !(d[6] & 2) || (d[3] == 1 && (d[6] & 4)) || (le16(d + 7) & ~uint16_t(1))) {
-                    return false;
-                }
-                const size_t sourceLength = size - 18;
-                if (parsed.count == ACPII2CResources::kCapacity || sourceLength > sizeof(parsed.endpoints[0].source) || d[size - 1]) {
-                    return false;
-                }
-                auto& endpoint = parsed.endpoints[parsed.count];
-                endpoint.clockHz = uint32_t(d[12]) | uint32_t(d[13]) << 8 | uint32_t(d[14]) << 16 | uint32_t(d[15]) << 24;
-                endpoint.address = le16(d + 16);
-                endpoint.tenBit = (le16(d + 7) & 1) != 0;
-                if (!endpoint.clockHz || endpoint.address > (endpoint.tenBit ? 0x3ff : 0x7f)) {
-                    return false;
-                }
-                for (size_t i = 0; i + 1 < sourceLength; ++i) {
-                    if (d[18 + i] < 0x20 || d[18 + i] > 0x7e) {
-                        return false;
-                    }
-                }
-                memcpy(endpoint.source, d + 18, sourceLength);
-                for (size_t i = 0; i < parsed.count; ++i) {
-                    if (strcmp(endpoint.source, parsed.endpoints[i].source) ||
-                        (endpoint.address == parsed.endpoints[i].address && endpoint.tenBit == parsed.endpoints[i].tenBit)) {
-                        return false;
-                    }
-                }
-                ++parsed.count;
+            const uint8_t revision = d[serial::kRevision], flags = d[serial::kFlags];
+            const uint16_t typeFlags = acpi::readLE16(d + serial::kTypeFlags);
+            const uint16_t dataBytes = acpi::readLE16(d + serial::kTypeDataLength);
+            if ((revision != 1 && revision != 2) || d[serial::kSourceIndex] || d[serial::kType] != serial::kTypeI2C ||
+                d[serial::kTypeRevision] != 1 || dataBytes != acpi::i2c::kSource - serial::kTypeData) {
+                return false;
             }
-            offset += size;
+            if ((flags & ~uint8_t(serial::kConsumer | serial::kShared)) || !(flags & serial::kConsumer) ||
+                (revision == 1 && (flags & serial::kShared)) || (typeFlags & ~acpi::i2c::kTenBitAddress)) {
+                return false;
+            }
+            if (parsed.count == ACPII2CResources::kCapacity) {
+                return false;
+            }
+            auto& endpoint = parsed.endpoints[parsed.count];
+            endpoint.clockHz = acpi::readLE32(d + acpi::i2c::kSpeed);
+            endpoint.address = acpi::readLE16(d + acpi::i2c::kAddress);
+            endpoint.tenBit = (typeFlags & acpi::i2c::kTenBitAddress) != 0;
+            if (!endpoint.clockHz || endpoint.address > (endpoint.tenBit ? acpi::i2c::kLastTenBitAddress : acpi::i2c::kLastAddress) ||
+                !acpi::copyResourceSource(d + acpi::i2c::kSource, descriptor.size - acpi::i2c::kSource, endpoint.source)) {
+                return false;
+            }
+            for (size_t i = 0; i < parsed.count; ++i) {
+                const auto& other = parsed.endpoints[i];
+                if (strcmp(endpoint.source, other.source) || (endpoint.address == other.address && endpoint.tenBit == other.tenBit)) {
+                    return false;
+                }
+            }
+            ++parsed.count;
         }
         return false;
     }

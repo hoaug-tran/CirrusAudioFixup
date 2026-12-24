@@ -100,6 +100,16 @@ def method(text, class_name, name):
     raise ValueError("unterminated method " + name)
 
 
+def constants(text, *names):
+    """Extract scalar constexpr declarations used by extracted method bodies."""
+    import re
+
+    return "\n".join(
+        re.search(r"constexpr \w+ " + re.escape(name) + r" = [^;]+;", text).group()
+        for name in names
+    )
+
+
 def cs35l56_sources():
     directory = ROOT / "CirrusAudioFixup/Devices/Amplifiers/CS35L56"
     return [

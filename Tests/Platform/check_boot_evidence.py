@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Fixtures"))
-from production_source_fixture import service_source
+from production_source_fixture import constants, service_source
 import subprocess
 import tempfile
 from acpi_kernel_fixture import install
@@ -38,6 +38,7 @@ uint64_t clockNs=1000;
 uint64_t mach_absolute_time(){return clockNs+=1000;}
 void absolutetime_to_nanoseconds(uint64_t t,uint64_t* value){*value=t;}
 """
+        + constants(source, "kMaxBootCheckpoints")
         + checkpoint
         + r"""
 int main(){
@@ -104,6 +105,9 @@ cpp = (
 #include <cstdint>
 #include <string>
 #include <map>
+#include "Platform/HDA/HDAStreamState.hpp"
+#include "Diagnostics/PropertyPublishing.hpp"
+#include "Service/ServiceTiming.hpp"
 using IOReturn=int;
 constexpr bool kOSBooleanTrue=true;
 constexpr int kIOReturnSuccess=0,kIOReturnNotReady=-1,kIOReturnBadArgument=-3,IOPMAckImplied=0;
@@ -155,11 +159,7 @@ struct CirrusAudioFixup:IOService {
   int resume() { ++resumes; return 0; }
   void powerLost() { ++powerLosses; }
  } mAmplifierManager;
- struct HdaState {
-  bool streamActive=false, observed=false, converterPrepared=false, topologyLogged=false;
-  uint8_t lastDescriptor=0;
-  uint16_t lastStreamTag=0, lastFormat=0;
- } mHdaState;
+ cirrus::platform::hda::HDAStreamState mHdaState;
  void bringUpAmplifiers(){++brings;}
  void releaseAmplifierDrivers(){++releases;}
  void suspendCommunication(){++suspendsComm;}
@@ -188,7 +188,9 @@ struct CirrusAudioFixup:IOService {
  bool setupCommunication(IOService*){assert(!mNativeSPI.pending);++setups;return setupOK;}
  bool finishStartup(){assert(!mNativeSPI.pending);++finishes;return finishOK;}
  void teardownCommunication(){++teardowns;}
+ bool mReadOnly=false,mTimerFired=false;
  bool bootArgEnabled(const char*){return false;}
+ void freeTraceBuffer(){}
  void runReadOnlyProbe(){++probes;}
  void runBackgroundMonitor(){++monitors;}
  void acknowledgeSetPowerState(){++acks;}
@@ -324,7 +326,7 @@ with tempfile.TemporaryDirectory(prefix="cirrus-deferred-start-") as directory:
     test.write_text(cpp)
     exe = tmp / "test.exe"
     subprocess.run(
-        ["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", str(test), "-o", str(exe)],
+        ["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I" + str(ROOT / "CirrusAudioFixup"), str(test), "-o", str(exe)],
         check=True,
     )
     subprocess.run([str(exe)], check=True)

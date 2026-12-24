@@ -30,8 +30,6 @@ namespace cirrus::transport::amd {
         if (!mProvider) {
             return false;
         }
-        // Missing _PSC is legal. The owning service must still order all power
-        // resources before bind/resume and call suspend before removing power.
         if (mProvider->validateObject("_PSC") != kIOReturnSuccess) {
             return true;
         }
@@ -118,8 +116,7 @@ namespace cirrus::transport::amd {
         if (!mLock) {
             return kIOReturnNotReady;
         }
-        // The owner serializes lifecycle and borrowers. AML must never run under
-        // the controller transaction lock; it may acquire unrelated IOKit locks.
+        // Evaluating _PSC may sleep and take other locks, so do it without the transaction lock.
         IOLockLock(mLock);
         const bool ready = mWindow.base && mPowerAvailable;
         IOLockUnlock(mLock);
@@ -153,7 +150,6 @@ namespace cirrus::transport::amd {
         return result;
     }
     void AMDSPIController::shutdown() {
-        // The owner has stopped/joined clients; no caller can wait on this lock.
         bool hasPower = false;
         if (mLock) {
             IOLockLock(mLock);

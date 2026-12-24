@@ -1,6 +1,3 @@
-// IOService lifecycle, endpoint resources and generic diagnostic publication.
-// The workloop serializes playback, sleep and stop. Driver-owned chip state
-// is destroyed before borrowed ports/hosts; IOKit objects use retain/release.
 // See LICENSE for distribution terms.
 #pragma once
 #include "Transport/I2C/I2CRegisterBus.hpp"
@@ -21,7 +18,6 @@
 #include "Runtime/AmplifierDriverRegistry.hpp"
 #include "Runtime/AmplifierHost.hpp"
 #include "Runtime/AmplifierManager.hpp"
-#include "Runtime/SPIAmplifierManager.hpp"
 #include "Support/BitUtils.hpp"
 #include "Support/Logging.hpp"
 #include "Transport/I2C/VoodooI2CController.hpp"
@@ -46,7 +42,12 @@ namespace cirrus::transport {
 #include <os/log.h>
 #include <pexpert/pexpert.h>
 
-// Endpoint metadata and host diagnostics only. Silicon state belongs to driver.
+/* Endpoint and diagnostics of one detected amplifier. Its register state belongs to the driver.
+ * @endpointLabel Storage for a generated *name*, such as spi0
+ * @name Name used in logs and property names
+ * @address I2C address, 0xff for an SPI device
+ * @endpointIndex Position in the ACPI resource list
+ */
 struct AmplifierState {
     char endpointLabel[16]{};
     const char* name{nullptr};
@@ -61,6 +62,11 @@ struct AmplifierState {
     cirrus::diagnostics::DiagnosticState diagnostic{};
 };
 
+/* IOKit service that finds the amplifiers of a codec and runs their drivers
+ *
+ * All playback, sleep, wake and stop work runs on one workloop. Drivers are
+ * destroyed before the register ports and host adapters they borrow.
+ */
 class CirrusAudioFixup : public IOService {
     friend class ServiceRegisterIO;
 
@@ -76,7 +82,7 @@ class CirrusAudioFixup : public IOService {
 
   private:
     void bringUpAmplifiers();
-    // Borrowed serialized host facilities; cleared after driver destruction.
+    // Host services of one amplifier driver. Cleared after the driver is destroyed.
     struct AmplifierHostAdapter final : cirrus::platform::AmplifierHost {
         CirrusAudioFixup* owner{nullptr};
         AmplifierState* amp{nullptr};
@@ -128,22 +134,49 @@ class CirrusAudioFixup : public IOService {
     cirrus::transport::I2CController* createI2CController();
 
     void runBackgroundMonitor();
+
+    /* Retries a bring-up that waits for resources such as a firmware file
+     *
+     * @return *true* if the group is still waiting
+     */
     bool retryBringUpResources();
     bool setupAudioEvents();
     void teardownAudioEvents();
+    void publishAudioEventMode();
+
+    /* Publishes a text that is evaluated on every monitor pass
+     * @published Text of the last call. Only literals may be passed, because the pointer is kept.
+     *
+     * Setting a property allocates and takes the registry lock, so an unchanged text is skipped.
+     */
+    void publishIfChanged(const char*& published, const char* key, const char* text);
+    const char* mPublishedAudioDriver{nullptr};
+    const char* mPublishedAudioEventMode{nullptr};
+    const char* mPublishedRoutePolicy{nullptr};
+    // Boot arguments used on every monitor pass. Read by *start*.
+    bool mReadOnly{false};
+    bool mAlternateHostAllowed{false};
+    bool mTimerFired{false};
     static void audioEventReceived(OSObject* owner, const cirrus::platform::hda::AudioEventState& state);
     cirrus::platform::hda::AudioEventSource* mAudioEvents{nullptr};
     cirrus::platform::hda::AudioEventState mAudioState{};
-    // Preparation is retried only within a bounded transition window. A new
-    // output/engine event starts a new window; headphone idle never arms it.
+    // Remaining attempts to prepare playback. Refilled by each route or engine event.
     uint32_t mAudioPrepareRetries{0};
 
-    // The provider is borrowed for the attached service lifetime. The workloop
-    // and its event sources are owned and removed before stop clears it.
+    // Valid from *start* to *stop*, not retained.
     IOService* mProvider{nullptr};
     cirrus::transport::NativeSPIHost mNativeSPI;
     bool setupCommunication(IOService* provider);
+
+    /* Resets and detects the amplifiers, starts their drivers and registers the service
+     *
+     * If the board identity is not known yet, detection is left to *retryPlatformIdentity*.
+     *
+     * @return *true* on success, *false* if the service cannot run
+     */
     bool finishStartup();
+
+    /* Finishes a start that had to wait for an SPI controller to power up */
     void continueStartup();
     bool mStartupPending{false};
     bool mStartupFailed{false};
@@ -151,63 +184,44 @@ class CirrusAudioFixup : public IOService {
     bool adoptDiscoveredBoard(const cirrus::platform::BoardIdentity& identity, const char* profileName);
     const cirrus::platform::AmplifierDriverRegistration* findI2CDriver() const;
     bool prepareI2CController(const cirrus::platform::AmplifierDriverRegistration* definition);
+
+    /* Looks for the PCI identity of the HDA controller while the board is still unknown
+     *
+     * @return *true* if the timer was handled here and the monitor must not run
+     */
     bool retryPlatformIdentity();
     bool mPlatformIdentityPending{false};
     uint64_t mPlatformIdentityDeadlineMs{0};
     bool preflightI2CIdentity(const cirrus::platform::AmplifierDriverRegistration*);
+    void publishSPIFailure();
     size_t detectNativeSPIAmplifiers();
     size_t detectConfiguredI2CAmplifiers();
+
+    /* Publishes the result of a detection run. *detected* is the status to report if any amplifier was found. */
+    void publishDiscoveryResult(const char* detected);
+
+    /* Reads and publishes the device ID of an I2C endpoint
+     * @index         Endpoint index, used for the property names
+     * @siliconId     Expected ID after applying *identityMask*
+     * @rawId         Receives the unmasked ID
+     *
+     * A failed transfer or a mismatch is recorded as an attachment failure.
+     *
+     * @return *true* if the ID matches, *false* otherwise
+     */
+    bool matchI2CIdentity(size_t index, cirrus::core::RegisterMap& map, uint32_t identityRegister, uint32_t identityMask,
+                          uint32_t siliconId, uint32_t& rawId);
+
+    /* Creates the bus and register map of a slot. An open slot is closed first.
+     *
+     * @return *true* on success, *false* if there is not enough memory; the slot is closed then
+     */
+    bool openI2CEndpoint(size_t slot, const cirrus::core::BusEndpoint& endpoint, const cirrus::core::RegisterMapConfig& format,
+                         bool allowWrites);
+    void closeI2CEndpoint(size_t slot);
     void teardownCommunication();
-    void suspendCommunication() {
-        mNativeSPI.suspend();
-        if (mNativeSPI.bound()) {
-            mAttachment.communication = "SUSPENDED";
-        } else if (mI2CController) {
-            mAttachment.communication = "PROVIDER_PM_OWNED";
-        }
-        publishAttachmentStatus();
-        if (mNativeSPI.bound()) {
-            setProperty("Cirrus_SPI_Status", "SUSPENDED");
-        }
-    }
-    bool resumeCommunication() {
-        IOReturn ret = mNativeSPI.resume();
-        mResumePending = ret != kIOReturnSuccess && mNativeSPI.powerPending();
-        if (mResumePending) {
-            setProperty("Cirrus_SPI_Status", "WAKE_WAITING_POWER");
-            mAttachment.communication = "WAITING_POWER";
-            publishAttachmentStatus();
-            return false;
-        }
-        if (mNativeSPI.bound()) {
-            setProperty("Cirrus_SPI_Wake_Return", uint64_t(uint32_t(ret)), 32);
-            setProperty("Cirrus_SPI_Status",
-                        ret == kIOReturnSuccess ? (mPlatformAuthorized ? "BOUND_AUTHORIZED" : "BOUND_READ_ONLY") : "WAKE_FAILED");
-            const auto& failure = mNativeSPI.failure();
-            setProperty("Cirrus_SPI_Failure_Reason", failure.reason);
-            setProperty("Cirrus_SPI_Failure_Index", uint64_t(uint32_t(failure.index)), 32);
-            setProperty("Cirrus_SPI_Failure_Source", failure.source);
-            setProperty("Cirrus_SPI_Failure_Detail", uint64_t(uint32_t(failure.detail)), 32);
-            mAttachment.communication = ret == kIOReturnSuccess ? (mPlatformAuthorized ? "READY" : "READ_ONLY") : "FAILED";
-            publishAttachmentStatus();
-            if (ret != kIOReturnSuccess) {
-                recordAttachmentFailure("CONTROLLER_PM", failure.reason, ret, uint32_t(failure.index), "CONTROLLER_SLOT");
-                CIRRUS_ERR("SPI wake blocked: reason=%s controller=%lu detail=0x%08X ret=0x%08X; amplifiers remain suspended",
-                           failure.reason, static_cast<unsigned long>(failure.index), failure.detail, ret);
-            } else if (mPlatformAuthorized && !bootArgEnabled("-cirrusro") && !bootArgStrEquals("-cirrusphase", "probe")) {
-                if (!performPlatformHardwareReset()) {
-                    mAttachment.communication = "FAILED";
-                    publishAttachmentStatus();
-                    CIRRUS_ERR("SPI wake hardware reset failed; amplifiers remain suspended");
-                    return false;
-                }
-            }
-        }
-        if (!mNativeSPI.bound()) {
-            return resumeI2CCommunication();
-        }
-        return ret == kIOReturnSuccess;
-    }
+    void suspendCommunication();
+    bool resumeCommunication();
     bool communicationReady() const { return mProvider && mPowerAvailable && !mStopping; }
     IOWorkLoop* mWorkLoop{nullptr};
     IOTimerEventSource* mProbeTimer{nullptr};
@@ -236,18 +250,16 @@ class CirrusAudioFixup : public IOService {
     static IOReturn lifecycleAction(OSObject* owner, void* operation, void*, void*, void*);
 
     cirrus::platform::hda::HDAStreamState mHdaState;
-    // Owned references, valid only while the lifecycle allows HDA access.
+    // Retained PCI device and BAR mapping of the HDA controller. *clearHdaCache* releases both.
     IOPCIDevice* mHdaPci{nullptr};
     IOMemoryMap* mHdaMap{nullptr};
-    // Points to a status string literal; no allocation or release is needed.
     const char* mHdaStatus{nullptr};
     void clearHdaCache();
 
     IOReturn mLastTransferReturn{kIOReturnSuccess};
     bool mCapturingFailureSnapshot{false};
 
-    // Storage capacity is not supported topology. Current profiles permit
-    // only the two channels with matching routing and speaker tuning.
+    // Storage capacity. The number of amplifiers of a board comes from its profile.
     static constexpr size_t kMaxAmplifiers = cirrus::platform::AmplifierManager::kCapacity;
     size_t mAmplifierCount{0};
     AmplifierState mAmplifiers[kMaxAmplifiers]{};
@@ -281,14 +293,17 @@ class CirrusAudioFixup : public IOService {
     cirrus::platform::BoardConfiguration mRuntimeBoard{};
 
     static const size_t kTraceBufferSize = 1024;
-    cirrus::diagnostics::TraceEntry mTraceBuffer[kTraceBufferSize];
+    // Allocated together with the lock, only if transfers are traced.
+    cirrus::diagnostics::TraceEntry* mTraceBuffer{nullptr};
     uint32_t mTraceHead{0};
     uint32_t mTraceTail{0};
     cirrus::diagnostics::TraceStats mTraceStats{};
-    // Protects the flight recorder, not the hardware lifecycle.
+    // Protects the trace buffer and the statistics. *null* if transfers are not traced.
     IOLock* mTraceLock{nullptr};
 
+    /* Allocates the trace buffer and its lock. Without memory the driver runs untraced. */
     void initTraceBuffer();
+    void freeTraceBuffer();
     void recordTrace(cirrus::diagnostics::TraceSource source, uint8_t ampIndex, bool isWrite, bool isBulk, uint32_t reg, uint32_t valOrLen,
                      IOReturn ret);
     void dumpTraceBuffer(const char* propertyName = "Cirrus_Trace_Dump", const char* mirrorPropertyName = nullptr);
@@ -328,6 +343,13 @@ class CirrusAudioFixup : public IOService {
                   cirrus::diagnostics::TraceSource source = cirrus::diagnostics::TRACE_OTHER);
 
   private:
+    /* Traces a finished transfer and records its failure
+     * @traced   Register value, or the length in bytes of a bulk transfer
+     * @expected Value reported as expected in the failure record
+     * @result   Becomes the last transfer result
+     */
+    void finishTransfer(AmplifierState& amp, cirrus::diagnostics::TraceSource source, bool isWrite, bool isBulk, uint32_t reg,
+                        uint32_t traced, uint32_t expected, bool succeeded, IOReturn result);
     bool readRegister(AmplifierState& amp, uint32_t reg, uint32_t* value,
                       cirrus::diagnostics::TraceSource source = cirrus::diagnostics::TRACE_OTHER);
     bool writeRegister(AmplifierState& amp, uint32_t reg, uint32_t value,
@@ -337,12 +359,33 @@ class CirrusAudioFixup : public IOService {
     bool pollRegisterBit(AmplifierState& amp, uint32_t reg, uint32_t mask, uint32_t targetVal, uint32_t timeoutMs,
                          cirrus::diagnostics::TraceSource source = cirrus::diagnostics::TRACE_OTHER);
 
+    /* Reads the output stream descriptors of the HDA controller into *mHdaState*
+     *
+     * The registers do not tell which codec or pin receives the stream.
+     *
+     * @return *true* if exactly one output stream runs in a supported format
+     */
     bool synchronizeHdaStream();
+
+    /* Applies the reset method of the board profile
+     *
+     * @return *true* if the board was reset or needs no reset, *false* if the reset failed or is not authorized
+     */
     bool performPlatformHardwareReset();
+
+    /* Pulses the reset line of a board that is described by a reset quirk
+     *
+     * @return *true* if the pin was read back low and then high, *false* otherwise
+     */
+    bool pulseResetController(const cirrus::platform::ResetControllerQuirk& quirk);
+    bool pulseResetOutput(volatile uint32_t& pin, const cirrus::platform::ResetControllerQuirk& quirk);
     static bool supportedHdaFormat(uint16_t format);
 
+    /* Finds the PCI device of the onboard HDA controller. GPU controllers are avoided.
+     *
+     * @return The device, retained for the caller, or *null* if there is none
+     */
     IOService* audioController();
-    IOService* getAudioController();
 
     static void probeTimerFired(OSObject* owner, IOTimerEventSource* sender);
 };

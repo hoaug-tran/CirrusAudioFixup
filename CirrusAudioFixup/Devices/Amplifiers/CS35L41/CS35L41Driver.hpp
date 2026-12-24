@@ -1,5 +1,4 @@
-// Independent CS35L41 implementation and owned live state.
-// Host/register/board/asset views outlive this driver through shutdown.
+// See LICENSE for distribution terms.
 #pragma once
 #include "Devices/Amplifiers/CS35L41/InstanceState.hpp"
 #include "Devices/Amplifiers/CS35L41/PowerConfiguration.hpp"
@@ -11,6 +10,11 @@
 #include <IOKit/IOService.h>
 struct FirmwareImage;
 namespace cirrus::devices::amplifiers::cs35l41 {
+    /* Lifecycle of one CS35L41
+     *
+     * The context and everything it refers to must outlive the driver, and the
+     * owner serialises all calls. The hooks are described in AmplifierLifecycleHooks.
+     */
     class CS35L41Driver final : public core::AmplifierLifecycleHooks {
       public:
         explicit CS35L41Driver(const platform::AmplifierDriverContext&);
@@ -42,6 +46,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         }
         core::AmplifierReport report() const override;
         IOReturn prepareBringUpRetry(uint64_t) override;
+        /* Publishes registers of a device that may not be driven. Nothing is written. */
         void inspect();
 
       private:
@@ -58,6 +63,11 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         RouteGuard* mAudioEvents{nullptr};
         IOReturn mLastTransferReturn{kIOReturnSuccess};
         bool mCapturingFailureSnapshot{false};
+        struct PropertyName {
+            char text[96];
+            PropertyName(const AmplifierState& amp, const char* key) { snprintf(text, sizeof(text), "%s_%s", key, amp.name); }
+        };
+        /* Copies the stream state of the service and enables the route check if route events are available */
         void refreshRoute();
         bool synchronizeHdaStream();
         bool stopAt(const char*);
@@ -76,6 +86,15 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         void setProperty(const char* name, uint64_t value, unsigned bits) { mHost.publish(name, value, bits); }
         void setProperty(const char* name, OSObject* value) { mHost.publish(name, value); }
         void removeProperty(const char* name) { mHost.remove(name); }
+        /* Publishes a property named after one amplifier
+         * @amp   Amplifier whose name becomes the suffix
+         * @key   Property name without the "_<amplifier>" suffix
+         * @value Text, or an integer that is published with 32 bits
+         */
+        void publish(const AmplifierState& amp, const char* key, const char* value) { setProperty(PropertyName(amp, key).text, value); }
+        void publish(const AmplifierState& amp, const char* key, uint64_t value) { setProperty(PropertyName(amp, key).text, value, 32); }
+        /* Removes a property written by *publish* */
+        void unpublish(const AmplifierState& amp, const char* key) { removeProperty(PropertyName(amp, key).text); }
         void publishDriverVerdict() { mHost.publishVerdict(); }
         void setDiagnosticStage(AmplifierState&, diagnostics::DriverStage);
         void markDiagnosticSuccess(AmplifierState&, diagnostics::DriverStage);
@@ -87,20 +106,31 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         bool bulkWrite(AmplifierState&, uint32_t, const uint8_t*, size_t, diagnostics::TraceSource = diagnostics::TRACE_OTHER);
         bool updateRegisterBits(AmplifierState&, uint32_t, uint32_t, uint32_t, diagnostics::TraceSource = diagnostics::TRACE_OTHER);
         bool pollRegisterBit(AmplifierState&, uint32_t, uint32_t, uint32_t, uint32_t, diagnostics::TraceSource = diagnostics::TRACE_OTHER);
+        /* Unless noted otherwise, the functions below return *true* on success and *false* if a transfer or a check failed */
+
         bool configureCS35L41Interrupt(AmplifierState& amp, bool enabled);
+        /* Loads the firmware and starts the DSP. The result is kept in *dspAlive*, *firmwareValidated* and *dspMode*. */
         void initializeFirmware(AmplifierState& amp);
+        bool uploadProgram(AmplifierState& amp, FirmwareImage& image);
+        bool resolveFirmwareControls(AmplifierState& amp, FirmwareImage& image);
+        bool uploadCoefficients(AmplifierState& amp, FirmwareImage& image);
         bool applyCalibration(AmplifierState& amp, const FirmwareImage* image);
+        /* Reads and publishes the protection faults. @return *true* without a fault, *false* with a fault or a failed read */
         bool checkProtectionStatus(AmplifierState& amp);
+        /* Mutes the amplifier and powers it down. Blocks until the end and is used where no timer may be pending. */
         bool stopPlayback(AmplifierState& amp);
+        /* Starts or continues the same sequence without blocking. @return *true* once the amplifier is verified as idle */
         bool stopRuntimePlayback(AmplifierState& amp);
-        bool validateCS35L41Playback(AmplifierState& amp, const cirrus::core::PlaybackContext& context);
+        bool validateCS35L41Playback(AmplifierState& amp, const core::PlaybackContext& context);
         IOReturn commitCS35L41Playback(AmplifierState& amp);
-        void monitorCS35L41(AmplifierState& amp, const cirrus::core::PlaybackContext& context);
+        void monitorCS35L41(AmplifierState& amp, const core::PlaybackContext& context);
         void probeAmplifier(AmplifierState& amp);
         void captureCS35L41FailureSnapshot(AmplifierState& amp, diagnostics::DiagnosticFailure failure);
         bool sendMailboxCommand(AmplifierState& amp, UInt32 command, UInt32 expectedStatus);
         bool initializeCS35L41Device(AmplifierState& amp);
         uint32_t calculateRegistersCRC32(AmplifierState& amp);
+        void publishRegisterChecksum(AmplifierState& amp, const char* step, uint32_t checksum);
+        void publishConfigurationEvidence(AmplifierState& amp, const char* block, uint64_t startTime);
         void dumpAllRegisters(AmplifierState& amp);
         bool unlockTestKey(AmplifierState& amp);
         bool lockTestKey(AmplifierState& amp);
@@ -114,6 +144,15 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         bool applyGPIO(AmplifierState& amp);
         bool stopDSP(AmplifierState& amp);
         void discoverFirmware(AmplifierState& amp);
+        /* These functions return a subsystem ID with the vendor in the upper 16 bits, or 0 if it is not known.
+         * The first one reads the HDA controller, the second one its codec. *resolveSubsystemId* decides which ID
+         * selects the firmware: the boot argument, then the board data, then the codec, then the controller.
+         */
+        uint32_t readHostSubsystemId(AmplifierState& amp);
+        uint32_t readCodecSubsystemId();
+        uint32_t resolveSubsystemId(AmplifierState& amp);
+        void reportMissingFirmware(AmplifierState& amp, uint32_t ssid, uint32_t speakerId);
+        void selectFirmware(AmplifierState& amp, const FirmwareResource& resource, bool isRight);
         bool bringUpDSP(AmplifierState& amp);
         bool verifyDSPAlive(AmplifierState& amp);
         bool parseDSPAlgorithms(AmplifierState& amp, FirmwareImage& outImage);

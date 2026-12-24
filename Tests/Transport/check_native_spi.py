@@ -17,32 +17,10 @@ def owner_function(name):
     return method(SOURCE, "CirrusAudioFixup", name)
 
 
-HEADER = (ROOT / "CirrusAudioFixup/Service/CirrusAudioFixup.hpp").read_text()
-ACPI_POWER_HEADER = (ROOT / "CirrusAudioFixup/Platform/ACPI/ACPIDeviceProperties.hpp").read_text()
-ACPI_POWER_HELPER = ACPI_POWER_HEADER[
-    ACPI_POWER_HEADER.index("struct ACPIPowerTransition") : ACPI_POWER_HEADER.index("class ACPIDeviceProperties")
-]
-
-
-def power_wrapper(name):
-    import re
-
-    start = re.search(r"(?:void|bool) " + name + r"\(", HEADER).start()
-    opening = HEADER.index("{", start)
-    depth = 0
-    for token in re.finditer(r'"(?:\\.|[^"\\])*"|//[^\n]*|[{}]', HEADER[opening:]):
-        if token.group() == "{":
-            depth += 1
-        elif token.group() == "}":
-            depth -= 1
-            if not depth:
-                return HEADER[start : opening + token.end()]
-    raise ValueError(name)
-
 
 with tempfile.TemporaryDirectory(prefix="cirrus-native-spi-") as directory:
     p = Path(directory)
-    for name in ("IOKit", "Transport/I2C", "Transport/SPI/Intel", "Transport/SPI/AMD"):
+    for name in ("IOKit/acpi", "libkern/c++", "Transport/I2C", "Transport/SPI/Intel", "Transport/SPI/AMD"):
         (p / name).mkdir(parents=True, exist_ok=True)
     (p / "IOKit/IOLib.h").write_text("""#pragma once
 #include <cstdint>
@@ -51,6 +29,7 @@ with tempfile.TemporaryDirectory(prefix="cirrus-native-spi-") as directory:
 constexpr int kIOReturnBadArgument=-1,kIOReturnNotReady=-2,kIOReturnNotFound=-3,kIOReturnUnsupported=-4,kIOReturnNoMemory=-5,kIOReturnNotPermitted=-6,kIOReturnTimeout=-7,kIOReturnError=-11,kIOReturnLockedWrite=static_cast<int>(0xe00002c4U);
 inline unsigned fixtureSleptMs=0;
 inline void IOSleep(unsigned ms){fixtureSleptMs+=ms;}
+inline void IODelay(unsigned){}
 """)
     (p / "IOKit/IORegistryEntry.h").write_text(r"""
 #pragma once
@@ -107,6 +86,8 @@ inline bool resumeFailure=false;
 inline uint32_t probeIDs[4]{};
 inline unsigned writeTransfers=0;inline std::vector<std::vector<uint8_t>> writes;
 """)
+    for name in ("IOKit/acpi/IOACPIPlatformDevice.h", "libkern/c++/OSString.h"):
+        (p / name).write_text('#pragma once\n#include "IOKit/IORegistryEntry.h"\n')
     for name, kind in (
         ("Intel/IntelLPSSSPIController.hpp", "intel"),
         ("AMD/AMDSPIController.hpp", "amd"),
@@ -168,7 +149,7 @@ public:
 #include <cstring>
 #include <cassert>
 #include "Transport/SPI/NativeSPIHost.hpp"
-#include "Runtime/SPIAmplifierManager.hpp"
+#include "spi_amplifier_manager.hpp"
 #include "Runtime/AmplifierHost.hpp"
 #include "Diagnostics/AttachmentState.hpp"
 using namespace cirrus::diagnostics;
@@ -187,9 +168,6 @@ constexpr bool kOSBooleanFalse=false,kOSBooleanTrue=true;
 
 #include "Platform/ACPI/ACPII2CResources.hpp"
 namespace cirrus::transport {
-"""
-        + ACPI_POWER_HELPER
-        + r"""
 // ACPI ownership/parser is exercised with real kernel fixtures in check_i2c_discovery.
 struct ACPIPlatformProperties final:platform::PlatformProperties {
  ACPIPlatformProperties()=default;
@@ -228,6 +206,8 @@ struct Amp {
  cirrus::core::AmplifierModel model{};
 };
 using AmplifierState=Amp;
+#include "Diagnostics/PropertyPublishing.hpp"
+#include "Service/ServiceTiming.hpp"
 class CirrusAudioFixup:public IOService {
 public:
  static constexpr size_t kMaxAmplifiers=4;size_t mAmplifierCount=0;bool mProbingAmplifiers=false;Amp mAmplifiers[4]{};
@@ -261,8 +241,9 @@ public:
         + " bool resetCalled = false, resetOK = true;\n"
         + " bool performPlatformHardwareReset() { resetCalled = true; return resetOK; }\n"
         + " bool resumeI2CCommunication();\n"
-        + power_wrapper("suspendCommunication")
-        + power_wrapper("resumeCommunication")
+        + " void suspendCommunication();bool resumeCommunication();void publishSPIFailure();void publishDiscoveryResult(const char*);\n"
+        + " bool matchI2CIdentity(size_t,cirrus::core::RegisterMap&,uint32_t,uint32_t,uint32_t,uint32_t&);\n"
+        + " bool openI2CEndpoint(size_t,const cirrus::core::BusEndpoint&,const cirrus::core::RegisterMapConfig&,bool);void closeI2CEndpoint(size_t);\n"
         + r"""
  AmplifierHostAdapter mHostAdapters[4]{};
  cirrus::platform::AmplifierBinding mRuntimeBindings[4]{};
@@ -321,6 +302,7 @@ public:
 };
 using cirrus::diagnostics::DIAG_DEVICE_ID;
 """
+        + "".join(owner_function(name) for name in ("suspendCommunication","resumeCommunication","publishSPIFailure","publishDiscoveryResult","matchI2CIdentity","openI2CEndpoint","closeI2CEndpoint"))
         + owner_function("adoptDiscoveredBoard")
         + owner_function("findI2CDriver")
         + owner_function("prepareI2CController")
@@ -1063,6 +1045,7 @@ int main(){
                 "-Werror",
                 *flags,
                 "-I" + str(p),
+                "-I" + str(ROOT / "Tests/Fixtures"),
                 "-I" + str(ROOT / "CirrusAudioFixup"),
                 str(p / "test.cpp"),
                 "-o",

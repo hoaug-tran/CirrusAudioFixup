@@ -1,8 +1,8 @@
-// Convert evaluated ACPI property packages into the shared bounded data view.
 #pragma once
 #include "Platform/ACPI/ACPIDeviceProperties.hpp"
 #include "Platform/Board/BoardDiscovery.hpp"
 namespace cirrus::transport {
+    /* Gives board discovery access to the properties of an ACPI device */
     class ACPIPlatformProperties final : public platform::PlatformProperties {
         const ACPIDeviceProperties& mProperties;
 

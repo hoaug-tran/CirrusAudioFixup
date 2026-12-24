@@ -1,12 +1,14 @@
-// Borrowed SPI endpoint mapped to the common register transaction interface.
 #pragma once
 #include "Core/RegisterBus.hpp"
 #include "SPIController.hpp"
 namespace cirrus::transport {
+    /* Runs register transactions on one SPI device. The controller is borrowed. */
     class SPIRegisterBus final : public core::RegisterBus {
       public:
         SPIRegisterBus(SPIController* controller, SPIEndpoint endpoint) : mController(controller), mEndpoint(endpoint) {}
+
         ~SPIRegisterBus() override = default;
+
         size_t maxPayloadBytes(size_t header, bool) const override {
             if (!mController || !mEndpoint.clockHz || mEndpoint.mode > 3) {
                 return 0;
@@ -14,6 +16,7 @@ namespace cirrus::transport {
             size_t limit = mController->maxTransferBytes();
             return limit > header ? limit - header : 0;
         }
+
         IOReturn command(const uint8_t* tx, size_t nt, uint8_t* rx, size_t nr) override {
             if (!mController) {
                 return kIOReturnNotReady;

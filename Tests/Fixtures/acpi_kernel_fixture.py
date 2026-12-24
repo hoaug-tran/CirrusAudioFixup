@@ -41,6 +41,7 @@ template<class T,class... A>T* make(A&&... a){auto p=std::make_unique<T>(std::fo
 inline void OSSynchronizeIO(){}
 inline std::function<void(unsigned)> fixtureSleep;
 inline void IOSleep(unsigned ms){if(fixtureSleep)fixtureSleep(ms);}
+inline void IODelay(unsigned){}
 struct OSString:OSObject {std::string s;explicit OSString(const char* v):s(v){}const char* getCStringNoCopy(){return s.c_str();}
  static OSString* withCString(const char* v){auto* object=make<OSString>(v);object->retain();return object;}
  bool isEqualTo(const char* v){return s==v;}bool isEqualTo(OSString* v){return v&&s==v->s;}};

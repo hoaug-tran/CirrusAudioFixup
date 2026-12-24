@@ -21,6 +21,14 @@ for path in files:
             path,
             include,
         )
+    # The kernel has no C++ standard library. The host compiler does not report these.
+    assert not re.search(r"\bfor \([^;{}]*: \{", source), ("braced range-for", path)
+    kernel_source = source.replace("#else\n#include <stdio.h>", "")
+    assert set(re.findall(r"^#include <([^/>]+)>", kernel_source, re.M)) <= {
+        "stddef.h",
+        "stdint.h",
+        "string.h",
+    }, ("not a kernel header", path)
     if path.suffix == ".cpp" and path.name != "FirmwareData.cpp":
         assert re.search(r"(?:class |::|namespace )", source), (
             "empty implementation",

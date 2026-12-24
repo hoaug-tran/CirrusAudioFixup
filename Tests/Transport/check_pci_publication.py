@@ -59,6 +59,8 @@ class IOPCIDevice:public IOService {public:OSObject* metaCast(const char* name)o
 #include "Support/KernelDeviceCast.hpp"
 #include "Platform/ACPI/ACPIPath.hpp"
 using cirrus::transport::canonicalACPIPath;
+using cirrus::transport::kACPIPathBytes;
+constexpr uint64_t kPCIPublicationTimeoutNs=30000000000ULL;
 static bool amdContract=false;
 inline bool nativeSPIControllerHasACPIContract(IOACPIPlatformDevice*){return amdContract;}
 struct Association {

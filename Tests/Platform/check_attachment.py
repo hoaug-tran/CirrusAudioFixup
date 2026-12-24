@@ -84,6 +84,8 @@ cpp = r"""
 #include <map>
 using IOReturn=int;
 constexpr int kIOReturnTimeout=-1,kIOReturnNotPermitted=-2;
+#include "Diagnostics/PropertyPublishing.hpp"
+#include "Service/ServiceTiming.hpp"
 uint64_t now=0;uint64_t playbackTimeMilliseconds(){return now;}
 void IOSleep(unsigned){}
 #define CIRRUS_LOG(...) do{}while(0)
@@ -139,6 +141,7 @@ with tempfile.TemporaryDirectory(prefix="cirrus-board-wait-") as directory:
                 host_compiler(),
                 "-std=c++17",
                 *flags,
+                "-I" + str(ROOT / "CirrusAudioFixup"),
                 str(p / "wait.cpp"),
                 "-o",
                 str(p / "wait"),
@@ -148,7 +151,7 @@ with tempfile.TemporaryDirectory(prefix="cirrus-board-wait-") as directory:
         subprocess.run([str(p / "wait")], check=True)
 assert "Author: Tran Kinh Hoang (hoaugtr)" in service
 assert service.index(
-    "mPlatformIdentityPending = !mPlatformSubsystemId"
+    "mPlatformIdentityPending ="
 ) < service.index("bool hardwareResetVerified = performPlatformHardwareReset()")
 print(
     "PASS late board identity at 21s, bounded timeout, unknown board, preflight failure and no reset/init before verified authorization"

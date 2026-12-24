@@ -15,7 +15,7 @@
 		CAFE00210000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = AMDGPIOOutput.hpp; sourceTree = "<group>"; };
 		CAFE00200000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = ACPIGPIOAccess.hpp; sourceTree = "<group>"; };
 		CAFE00200000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = AMDGPIOInput.hpp; sourceTree = "<group>"; };
-		CAFE00200000000000000003 = {isa = PBXGroup; children = (CAFE00200000000000000002, CAFE00210000000000000001,); path = GPIO; sourceTree = "<group>"; };
+		CAFE00200000000000000003 = {isa = PBXGroup; children = (CAFE00200000000000000002, CAFE00210000000000000001, CAFE00240000000000000005, CAFE00240000000000000006,); path = GPIO; sourceTree = "<group>"; };
 		CAFE00190000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = I2CPlatformResources.hpp; sourceTree = "<group>"; };
 		CAFE00190000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = ACPII2CResources.hpp; sourceTree = "<group>"; };
 		A5C300000000000000000001 = {
@@ -566,6 +566,12 @@
 			path = PowerConfiguration.hpp;
 			sourceTree = "<group>";
 		};
+		EB96A6E0954311909551ED31 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.cpp.h;
+			path = SignalRouting.hpp;
+			sourceTree = "<group>";
+		};
 		F10DC54D10BB3F32FE911E21 = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.cpp.cpp;
@@ -653,6 +659,7 @@
 				399BB4F13B91D36C14CF6CE4,
 				4F64AC1335631EEC183C8179,
 				E6D5CA58311CC56FA72A29B5,
+				EB96A6E0954311909551ED31,
 				FAD6D96A555C137D81BDEB2C,
 				20EA95D8778A418C2EA17512,
 			);
@@ -715,6 +722,7 @@
 				E0605EA1EB37F708C4FAA377,
 				AA98911D63E8F93259AEBE62,
 				1EC86071840BB16D5072B690,
+				CAFE00230000000000000001,
 			);
 			sourceTree = "<group>";
 			path = Diagnostics;
@@ -823,6 +831,10 @@
 				906368FCA2EB8FE548BD7705,
 				A837D6A8E58194CDD0717147,
 				CAFE51000000000000000008,
+				CAFE00240000000000000001,
+				CAFE00240000000000000002,
+				CAFE00240000000000000003,
+				CAFE00240000000000000004,
 			);
 			sourceTree = "<group>";
 			path = ACPI;
@@ -932,19 +944,12 @@
 			path = AmplifierManager.hpp;
 			sourceTree = "<group>";
 		};
-		B71011000000000000000001 = {
-			isa = PBXFileReference;
-			lastKnownFileType = sourcecode.cpp.h;
-			path = SPIAmplifierManager.hpp;
-			sourceTree = "<group>";
-		};
 		2376F4AAD658E58D7A10C884 = {
 			isa = PBXGroup;
 			children = (
 				0AE7D65E29CF3F41FCDAB433,
 				6BC1167998E24F78B83A3E27,
 				A6ACBB061A579B59A193BA93,
-				B71011000000000000000001,
 			);
 			sourceTree = "<group>";
 			path = Runtime;
@@ -985,6 +990,25 @@
 			path = CirrusAudioFixupRuntime.cpp;
 			sourceTree = "<group>";
 		};
+		CAFE00240000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = ACPIResourceTemplate.hpp; sourceTree = "<group>"; };
+		CAFE00240000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = ACPIRegistry.hpp; sourceTree = "<group>"; };
+		CAFE00240000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = ACPIPowerState.hpp; sourceTree = "<group>"; };
+		CAFE00240000000000000004 = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = ACPIGPIOReference.hpp; sourceTree = "<group>"; };
+		CAFE00240000000000000005 = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = MappedGPIOWindow.hpp; sourceTree = "<group>"; };
+		CAFE00240000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = ResetPulse.hpp; sourceTree = "<group>"; };
+		CAFE00240000000000000007 = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = Delay.hpp; sourceTree = "<group>"; };
+		CAFE00230000000000000001 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.cpp.h;
+			path = PropertyPublishing.hpp;
+			sourceTree = "<group>";
+		};
+		CAFE00230000000000000002 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.cpp.h;
+			path = ServiceTiming.hpp;
+			sourceTree = "<group>";
+		};
 		355EA373EE4218CC745C4155 = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.cpp.h;
@@ -1001,6 +1025,7 @@
 				68C8CCAB5F63AD5AAA7B578E,
 				C2B88BECAFF70EC01A74B8FD,
 				355EA373EE4218CC745C4155,
+				CAFE00230000000000000002,
 			);
 			sourceTree = "<group>";
 			path = Service;
@@ -1029,10 +1054,22 @@
 			path = KernelDeviceCast.hpp;
 			sourceTree = "<group>";
 		};
+		3F48B8D834B119A4E1829C1E = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.cpp.h;
+			path = Crc32.hpp;
+			sourceTree = "<group>";
+		};
 		F9963AE58EE1C4D8FCF9F098 = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.cpp.h;
 			path = Logging.hpp;
+			sourceTree = "<group>";
+		};
+		7A7D5D354EF58708D990F756 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.cpp.h;
+			path = ScopedAllocation.hpp;
 			sourceTree = "<group>";
 		};
 		5E6BDF8ADE60AB9D57B7521B = {
@@ -1042,7 +1079,10 @@
 				6B4DE6E3262E10D79F03D1BE,
 				5563407EB45C332E7AEB7810,
 				AC9100000000000000000001,
+				CAFE00240000000000000007,
+				3F48B8D834B119A4E1829C1E,
 				F9963AE58EE1C4D8FCF9F098,
+				7A7D5D354EF58708D990F756,
 			);
 			sourceTree = "<group>";
 			path = Support;

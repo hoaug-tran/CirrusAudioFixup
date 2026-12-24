@@ -1,7 +1,7 @@
-// Register operation provenance, independent of IOKit and silicon status.
 #pragma once
 #include <stdint.h>
 namespace cirrus::diagnostics {
+    // Part of the driver that requested a register transfer.
     enum class TraceSource : uint32_t { Probe = 0, Dump, Consistency, Firmware, Playback, Other };
 
     inline constexpr TraceSource TRACE_PROBE = TraceSource::Probe;

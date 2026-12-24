@@ -10,18 +10,6 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = production_source()
 apply_cal = method(SOURCE, "CirrusAudioFixup", "applyCalibration")
-crc_start = SOURCE.index("static uint32_t crc32Le(")
-open_brace = SOURCE.index("{", crc_start)
-depth = 0
-for idx, ch in enumerate(SOURCE[open_brace:]):
-    if ch == "{":
-        depth += 1
-    elif ch == "}":
-        depth -= 1
-        if depth == 0:
-            crc_end = open_brace + idx + 1
-            break
-crc_func = SOURCE[crc_start:crc_end]
 efi_source = (
     ROOT / "CirrusAudioFixup/Firmware/Calibration/EFICalibrationSource.hpp"
 ).read_text()
@@ -29,16 +17,18 @@ efi_source = (
     efi_source[efi_source.index("namespace cirrus::firmware {") :]
     + "\nnamespace firmware = cirrus::firmware;\n"
 )
-calibration = crc_func + "\n" + apply_cal
-gate_start = re.search(r"if\s*\(!applyCalibration\(amp,\s*image\)\)", SOURCE).start()
+calibration = apply_cal
+gate_start = re.search(r"if\s*\(!applyCalibration\(amp,\s*image\.get\(\)\)\)", SOURCE).start()
 m_boot = re.search(r"bool\s+booted\s*=\s*bringUpDSP\(amp\);", SOURCE[gate_start:])
 gate_end = gate_start + m_boot.end()
 gate = SOURCE[gate_start:gate_end]
 preamble = r"""
 #include "Firmware/Calibration/EFICalibration.hpp"
+#include "Firmware/WMFW/WMFWFormat.hpp"
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <string>
@@ -49,7 +39,10 @@ preamble = r"""
 #define OSSwapLittleToHostInt16(x) (x)
 #define OSSwapLittleToHostInt32(x) (x)
 constexpr unsigned CS35L41_I2C_ADDR_LEFT=0x40, CS35L41_I2C_ADDR_RIGHT=0x41;
-constexpr unsigned WMFW_ADSP2_XM=5, TRACE_FIRMWARE=3, DIAG_CALIBRATION=30;
+constexpr uint32_t kCalibrationAlgorithmId=0xCD;
+constexpr const char* kCalibrationControls[]={"CAL_AMBIENT","CAL_R","CAL_STATUS","CAL_CHECKSUM"};
+constexpr size_t kCalibrationControlCount=4;
+constexpr unsigned TRACE_FIRMWARE=3, DIAG_CALIBRATION=30;
 unsigned borrowedReads=0,outstandingRefs=0;
 struct OSObject {
     unsigned refs=1;
@@ -92,17 +85,13 @@ struct cs35l41_amp_cal_data {
 struct cs35l41_amp_efi_data {uint32_t size,count;cs35l41_amp_cal_data data[];} __attribute__((packed));
 static_assert(sizeof(cs35l41_amp_cal_data)==20 && sizeof(cs35l41_amp_efi_data)==8);
 struct FirmwareImage {};
-struct Algorithm { uint32_t id=0xCD; };
-struct Control { uint32_t type=5,len=4; };
-struct WMFWControlRef { Algorithm* algorithm; Control* control; uint32_t address; };
 struct WMFWParser {
     static bool missing;
-    static bool findControl(const FirmwareImage*,const char* n,WMFWControlRef& r) {
-        static Algorithm a; static Control c; r.algorithm=&a; r.control=&c;
-        r.address=strcmp(n,"CAL_AMBIENT")==0?0:strcmp(n,"CAL_R")==0?4:strcmp(n,"CAL_STATUS")==0?8:12;
+    static bool resolveWordControl(const FirmwareImage&,const char* n,uint32_t id,RegionType type,uint32_t& address) {
+        assert(id==0xCD && type==RegionType::XmUnpacked);
+        address=strcmp(n,"CAL_AMBIENT")==0?0:strcmp(n,"CAL_R")==0?4:strcmp(n,"CAL_STATUS")==0?8:12;
         return !missing;
     }
-    static bool resolveControl(const FirmwareImage&,WMFWControlRef& r,uint32_t& address) { address=r.address; return true; }
 };
 bool WMFWParser::missing=false;
 namespace cirrus::core { enum class AudioChannel : uint8_t { Left = 0, Right = 1 }; }
@@ -114,11 +103,13 @@ struct CS35L41Amp {
 };
 using AmplifierState = CS35L41Amp;
 namespace cirrus::devices::amplifiers::cs35l41::registers {
-constexpr uint8_t kI2cAddressRight = 0x41;
 constexpr uint32_t kRegDieStatus1 = 0x00017040, kRegDieStatus2 = 0x00017044;
 }
 unsigned freedImages=0;
-void IOFree(void*,size_t) { ++freedImages; }
+void* IOMalloc(size_t n) { return malloc(n); }
+void IOFree(void* p,size_t) { ++freedImages; free(p); }
+#include "Support/ScopedAllocation.hpp"
+using namespace cirrus::devices::amplifiers::cs35l41;
 class CirrusAudioFixup {
 public:
     bool skip=false,booted=false,stopped=false;
@@ -129,7 +120,9 @@ public:
     bool bootArgEnabled(const char*) { return skip; }
     void setProperty(const char* n,OSString* s) { properties[n]=s->value; }
     void setProperty(const char* n,uint64_t v,unsigned) { numbers[n]=v; }
-    void removeProperty(const char* n) { numbers.erase(n); properties.erase(n); }
+    void publish(const AmplifierState& a,const char* n,const char* v) { properties[std::string(n)+"_"+a.name]=v; }
+    void publish(const AmplifierState& a,const char* n,uint64_t v) { numbers[std::string(n)+"_"+a.name]=v; }
+    void unpublish(const AmplifierState& a,const char* n) { auto key=std::string(n)+"_"+a.name; numbers.erase(key); properties.erase(key); }
     bool writeRegister(AmplifierState&,uint32_t r,uint32_t v,unsigned) {
         if(++writes==failWrite) return false; memory[r]=v; return true;
     }
@@ -413,11 +406,14 @@ checks = checks.replace(
 with tempfile.TemporaryDirectory(prefix="cirrus-calibration-") as directory:
     tmp = Path(directory)
     source = tmp / "check.cpp"
+    (tmp / "IOKit").mkdir()
+    (tmp / "IOKit/IOLib.h").write_text("#pragma once\n")
     source.write_text(
         preamble
         + efi_source
         + calibration
-        + "\nvoid CirrusAudioFixup::boot(CS35L41Amp& amp,FirmwareImage* image) {\n"
+        + "\nvoid CirrusAudioFixup::boot(CS35L41Amp& amp,FirmwareImage*) {\n"
+        + "cirrus::support::ScopedAllocation<FirmwareImage> image;\n"
         + gate
         + "\n}\n"
         + checks,
@@ -429,6 +425,7 @@ with tempfile.TemporaryDirectory(prefix="cirrus-calibration-") as directory:
             "g++",
             "-std=c++17",
             "-O0",
+            "-I" + str(tmp),
             "-I" + str(ROOT / "CirrusAudioFixup"),
             str(source),
             "-o",

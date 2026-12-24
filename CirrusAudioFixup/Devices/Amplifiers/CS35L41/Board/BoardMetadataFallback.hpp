@@ -1,5 +1,3 @@
-// Fill missing board properties from verified firmware data.
-// Resource indices select entries in the amplifier's evaluated _CRS.
 #pragma once
 #include "Devices/Amplifiers/CS35L41/Board/BoardProperties.hpp"
 #include "Platform/ACPI/ACPIBoardMetadata.hpp"
@@ -7,6 +5,15 @@
 #include "Platform/Board/BoardConfiguration.hpp"
 
 namespace cirrus::devices::amplifiers::cs35l41 {
+    /* Adds the properties of a known CSC3551 board
+     * @identity Subsystem ID of the machine
+     * @amplifier ACPI device of the amplifiers
+     * @owner Service that receives the data
+     *
+     * GPIO references are added only if the firmware has no _DSD, as in Linux.
+     *
+     * @return *true* on success or if the board is not in *kBoardProperties*, *false* on failure
+     */
     inline bool prepareBoardMetadata(const platform::BoardIdentity& identity, IOACPIPlatformDevice* amplifier, IOService* owner) {
         if (!identity.acpiHid || strcmp(identity.acpiHid, "CSC3551")) {
             return true;
@@ -18,8 +25,6 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         if (!amplifier || !owner) {
             return false;
         }
-        // Keep native firmware validation independent of table selection. Linux
-        // installs driver GPIO mappings only when device properties are absent.
         transport::ACPIDeviceProperties native;
         const auto nativeResult = native.load(amplifier);
         if (nativeResult != kIOReturnSuccess && !native.missingNativeMetadata()) {
@@ -50,11 +55,12 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         support::ACPIBoardMetadata metadata;
         auto* spi = metadata.node(controller);
         auto* amp = metadata.node(amplifier);
-        const uint32_t indices[]{0, 1}, two[]{2, 2};
-        const uint32_t boostType[]{facts->internalBoost ? 0U : 1U, facts->internalBoost ? 0U : 1U};
-        const uint32_t gpio1Func[]{facts->internalBoost ? 0U : 1U, facts->internalBoost ? 0U : 1U};
+        const uint32_t indices[]{0, 1}, gpio2Func[]{kGPIO2Interrupt, kGPIO2Interrupt};
+        const uint32_t boostType[]{facts->boostType(), facts->boostType()};
+        const uint32_t gpio1Func[]{facts->gpio1Function(), facts->gpio1Function()};
         const uint32_t channels[]{facts->channels[0], facts->channels[1]};
-        const uint32_t inductor[]{facts->inductor, facts->inductor}, peak[]{facts->peak, facts->peak};
+        const uint32_t inductor[]{facts->inductor, facts->inductor};
+        const uint32_t peak[]{facts->peak, facts->peak};
         const uint32_t capacitor[]{facts->capacitor, facts->capacitor};
         const bool ok =
             spi && amp &&
@@ -66,7 +72,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
              metadata.references(amp, "speaker-id-gpios", amplifier, uint16_t(facts->speakerResource), 0, false, 2)) &&
             metadata.array(amp, "cirrus,dev-index", indices, 2) && metadata.array(amp, "cirrus,speaker-position", channels, 2) &&
             metadata.array(amp, "cirrus,boost-type", boostType, 2) && metadata.array(amp, "cirrus,gpio1-func", gpio1Func, 2) &&
-            metadata.array(amp, "cirrus,gpio2-func", two, 2) && metadata.array(amp, "cirrus,boost-ind-nanohenry", inductor, 2) &&
+            metadata.array(amp, "cirrus,gpio2-func", gpio2Func, 2) && metadata.array(amp, "cirrus,boost-ind-nanohenry", inductor, 2) &&
             metadata.array(amp, "cirrus,boost-peak-milliamp", peak, 2) &&
             metadata.array(amp, "cirrus,boost-cap-microfarad", capacitor, 2) && metadata.publish(owner);
         controller->release();

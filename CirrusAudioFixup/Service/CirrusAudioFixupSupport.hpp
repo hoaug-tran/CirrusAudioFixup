@@ -1,15 +1,16 @@
 #pragma once
-// IOKit host for registered amplifier and communication drivers.
-// Hardware readiness is established by register and DSP checks. HDA stream
-// observation cannot confirm the downstream audio route or audible output.
+// Shared includes and helpers of the service source files.
 // See LICENSE for distribution terms.
 #include "Diagnostics/ACPIObjectEvidence.hpp"
 #include "Diagnostics/FailureNames.hpp"
+#include "Diagnostics/PropertyPublishing.hpp"
 #include "Platform/ACPI/ACPIPlatformProperties.hpp"
 #include "Platform/ACPI/I2CPlatformResources.hpp"
 #include "Platform/Board/HardwareCatalog.hpp"
 #include "Service/CirrusAudioFixup.hpp"
+#include "Service/ServiceTiming.hpp"
 #include "Support/CPUIdentity.hpp"
+#include "Support/KernelDeviceCast.hpp"
 
 #include <IOKit/IOMemoryDescriptor.h>
 #include <IOKit/pci/IOPCIDevice.h>
@@ -24,8 +25,18 @@ using namespace cirrus::diagnostics;
 
 #if defined(KERNEL)
 namespace {
-    // Publish one coherent event on the registry root so failed service creation
-    // remains observable after IOKit frees the temporary driver instance.
+    // Properties recorded per boot in Cirrus_Boot_Checkpoint_nnn.
+    constexpr uint32_t kMaxBootCheckpoints = 96;
+
+    /* Publishes a lifecycle event on the registry root
+     * @stage Name of the event
+     * @provider Service being matched, may be *nullptr*
+     * @result IOReturn code of the event
+     * @retainedProperty Extra property that keeps the event, may be *nullptr*
+     *
+     * The root keeps the event after IOKit frees a service that failed to start.
+     * Only done when debug logging is on.
+     */
     inline void publishMatchingEvent(const char* stage, IOService* provider, IOReturn result, const char* retainedProperty = nullptr) {
         if (!gCirrusDebug) {
             return;
@@ -68,6 +79,10 @@ namespace {
         }
         event->release();
     }
+    /* Appends a timestamped startup step to the service and keeps the first error
+     *
+     * Only done when debug logging is on.
+     */
     inline void publishBootCheckpoint(IOService* service, const char* stage, IOReturn result = kIOReturnSuccess) {
         if (!gCirrusDebug || !service) {
             return;
@@ -78,7 +93,7 @@ namespace {
         absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
         service->setProperty("Cirrus_Boot_Checkpoint_Last", stage);
         service->setProperty("Cirrus_Boot_Checkpoint_Return", uint64_t(uint32_t(result)), 32);
-        if (count < 96) {
+        if (count < kMaxBootCheckpoints) {
             char key[80]{}, value[160]{};
             snprintf(key, sizeof(key), "Cirrus_Boot_Checkpoint_%03u", count);
             snprintf(value, sizeof(value), "uptime_us=%llu stage=%s ret=0x%08x", static_cast<unsigned long long>(ns / 1000), stage,
@@ -93,6 +108,7 @@ namespace {
             service->setProperty("Cirrus_Boot_First_Return", uint64_t(uint32_t(result)), 32);
         }
     }
+    /* Copies all Cirrus properties of a service to the registry root before the service goes away */
     inline void retainFailedServiceEvidence(IOService* service) {
         if (!gCirrusDebug) {
             return;
@@ -127,6 +143,7 @@ namespace {
 }
 #endif
 
+/* Register port given to a driver. Adds tracing and failure records to every transfer. */
 class ServiceRegisterIO : public cirrus::core::RegisterIO {
   private:
     CirrusAudioFixup* mService;
@@ -187,6 +204,7 @@ class ServiceRegisterIO : public cirrus::core::RegisterIO {
     }
 };
 
+/* @return Time since boot in milliseconds, not counting sleep */
 inline uint64_t playbackTimeMilliseconds() {
     uint64_t nanos = 0;
     absolutetime_to_nanoseconds(mach_absolute_time(), &nanos);

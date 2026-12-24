@@ -3,6 +3,11 @@
 OSDefineMetaClassAndStructors(CirrusAudioFixup, IOService)
 bool gCirrusDebug = false;
 
+namespace {
+    // Prefers this driver over generic drivers that match the same ACPI device.
+    constexpr SInt32 kProbeScoreIncrease = 9000;
+}
+
 bool CirrusAudioFixup::init(OSDictionary* properties) {
     if (bootArgEnabled("-cirrusoff")) {
         return false;
@@ -20,10 +25,6 @@ bool CirrusAudioFixup::init(OSDictionary* properties) {
     }
 
     if (gCirrusDebug || bootArgEnabled("-cirrusdumptrace")) {
-        mTraceLock = IOLockAlloc();
-        if (!mTraceLock) {
-            CIRRUS_ERR("DIAGNOSTICS_UNAVAILABLE component=trace_lock return=NO_MEMORY; continuing without transfer history");
-        }
         initTraceBuffer();
     }
     setProperty("Cirrus_Trace_Enabled", mTraceLock ? kOSBooleanTrue : kOSBooleanFalse);
@@ -69,7 +70,7 @@ IOService* CirrusAudioFixup::probe(IOService* provider, SInt32* score) {
                provider ? provider->getMetaClass()->getClassName() : "null", score ? static_cast<int>(*score) : -1);
 
     if (score) {
-        *score += 9000;
+        *score += kProbeScoreIncrease;
     }
 
     return result;
@@ -80,12 +81,14 @@ bool CirrusAudioFixup::start(IOService* provider) {
         return false;
     }
     gCirrusDebug = cirrus::support::kDefaultVerboseLogging || bootArgEnabled("-cirrusdbg");
+    mReadOnly = bootArgEnabled("-cirrusro");
+    mAlternateHostAllowed = bootArgEnabled("-cirrushda");
 
     setProperty("Author", "Tran Kinh Hoang (hoaugtr)");
     setProperty("Cirrus_Build_Configuration", cirrus::support::kBuildConfiguration);
     setProperty("Cirrus_Diagnostic_Schema", cirrus::support::kDiagnosticSchema);
     setProperty("Cirrus_Debug_Enabled", gCirrusDebug ? kOSBooleanTrue : kOSBooleanFalse);
-    setProperty("Cirrus_Audio_Event_Mode", "HDA_TIMER_FALLBACK");
+    publishIfChanged(mPublishedAudioEventMode, "Cirrus_Audio_Event_Mode", "HDA_TIMER_FALLBACK");
     IOLog("CirrusAudioFixup: %s build; verbose logging %s\n", cirrus::support::kBuildConfiguration, gCirrusDebug ? "enabled" : "disabled");
     setProperty("CirrusReachedStart", kOSBooleanTrue);
     CIRRUS_LOG("Author: Tran Kinh Hoang (hoaugtr)");
@@ -163,7 +166,7 @@ bool CirrusAudioFixup::start(IOService* provider) {
         publishBootCheckpoint(this, "START_WAITING_CONTROLLER_RESOURCES");
 #endif
         registerService();
-        mProbeTimer->setTimeoutMS(10);
+        mProbeTimer->setTimeoutMS(cirrus::service::kPowerPollMs);
         return true;
     }
     if (!finishStartup()) {
@@ -174,11 +177,10 @@ bool CirrusAudioFixup::start(IOService* provider) {
 }
 
 void CirrusAudioFixup::continueStartup() {
-    // Keep pending power/ACPI resources alive. Reset and identity probing start only
-    // after every pending controller has finished binding.
+    // Reset and detection have to wait until all SPI controllers are bound.
     const auto result = mNativeSPI.continueBind();
     if (mNativeSPI.powerPending()) {
-        mProbeTimer->setTimeoutMS(10);
+        mProbeTimer->setTimeoutMS(cirrus::service::kPowerPollMs);
         return;
     }
     mStartupPending = false;
@@ -200,14 +202,12 @@ void CirrusAudioFixup::continueStartup() {
 
 bool CirrusAudioFixup::finishStartup() {
     auto* provider = mProvider;
-    const bool isDynamicDiscoveryProfile =
-        mPlatformProfile && mPlatformProfile->acpiHid &&
-        (strcmp(mPlatformProfile->acpiHid, "CSC3551") == 0 || strcmp(mPlatformProfile->acpiHid, "CSC3556") == 0);
-    mPlatformIdentityPending = !mPlatformSubsystemId &&
-                               ((mPlatformProfile && mPlatformProfile->allowAutomaticInitialization) || isDynamicDiscoveryProfile) &&
-                               !bootArgEnabled("-cirrusro");
+    mPlatformIdentityPending =
+        !mPlatformSubsystemId && mPlatformProfile &&
+        (mPlatformProfile->allowAutomaticInitialization || cirrus::platform::usesBoardDiscovery(*mPlatformProfile)) &&
+        !bootArgEnabled("-cirrusro");
     if (mPlatformIdentityPending) {
-        mPlatformIdentityDeadlineMs = playbackTimeMilliseconds() + 30000;
+        mPlatformIdentityDeadlineMs = playbackTimeMilliseconds() + cirrus::service::kBoardIdentityTimeoutMs;
         mAttachment.amplifier = "WAITING_BOARD_IDENTITY";
         setProperty("Cirrus_Board_Identity_Status", "WAITING_HDA_PCI_IDENTITY");
         setProperty("Cirrus_Driver_Verdict", "WAITING_BOARD_IDENTITY");
@@ -235,7 +235,7 @@ bool CirrusAudioFixup::finishStartup() {
             CIRRUS_LOG("Platform hardware reset not asserted or verified; continuing with ACPI and I2C soft reset");
         }
 
-        IOSleep(15);
+        IOSleep(cirrus::service::kResetSettleMs);
         CIRRUS_LOG("BOOT_FLOW AMP_DISCOVERY_BEGIN");
 #if defined(KERNEL)
         publishBootCheckpoint(this, "AMP_DISCOVERY_BEGIN");
@@ -254,7 +254,7 @@ bool CirrusAudioFixup::finishStartup() {
 
     if (bootArgEnabled("-cirrusro")) {
         CIRRUS_LOG("CirrusAudioFixup starting in READ-ONLY PROBE mode");
-        uint32_t delayMs = 100;
+        uint32_t delayMs = cirrus::service::kDefaultReadOnlyProbeDelayMs;
         PE_parse_boot_argn("-cirrusdelay", &delayMs, sizeof(delayMs));
         scheduleReadOnlyProbe(delayMs);
         publishDriverVerdict();
@@ -264,7 +264,7 @@ bool CirrusAudioFixup::finishStartup() {
             bringUpAmplifiers();
         }
         if (mProbeTimer) {
-            mProbeTimer->setTimeoutMS(50);
+            mProbeTimer->setTimeoutMS(cirrus::service::kFirstMonitorDelayMs);
         }
     }
 
@@ -320,7 +320,6 @@ void CirrusAudioFixup::stop(IOService* provider) {
         handlePowerChange(false);
         mStopping = true;
     }
-    // Stop callbacks under the gate before releasing their event sources.
     teardownRuntimeResources();
     mProvider = nullptr;
     super::stop(provider);
@@ -330,10 +329,7 @@ void CirrusAudioFixup::free() {
     CIRRUS_LOG("free");
     teardownRuntimeResources();
     clearHdaCache();
-    if (mTraceLock) {
-        IOLockFree(mTraceLock);
-        mTraceLock = nullptr;
-    }
+    freeTraceBuffer();
     super::free();
 }
 

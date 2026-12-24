@@ -1,6 +1,5 @@
-// VoodooI2C addressed-transfer provider ABI. This adapter dispatches a combined
-// transaction; register width, endian and silicon rules belong to RegisterMap.
 #pragma once
+#include "Transport/I2C/I2CController.hpp"
 #include <IOKit/IOLib.h>
 #include <IOKit/IOService.h>
 #include <stddef.h>
@@ -13,9 +12,15 @@
 #define kVoodooI2CTransfer10Bit 0x0001
 #endif
 
+/* Argument of the VoodooI2CTransfer platform function of VoodooI2CDeviceNub
+ * @writeBuffer Bytes to send, *nullptr* if *writeLength* is *0*
+ * @readBuffer Receives the bytes read, *nullptr* if *readLength* is *0*
+ * @address Address without the read/write bit
+ * @flags *0* or *kVoodooI2CTransfer10Bit*
+ *
+ * The layout is shared with VoodooI2C and must not change, see docs/hardware/i2c_provider.md.
+ */
 struct VoodooI2CTransferRequest {
-    // Layout must match VoodooI2CDeviceNub::callPlatformFunction.
-    // Buffers are borrowed for the synchronous call and must remain valid.
     const uint8_t* writeBuffer;
     uint8_t* readBuffer;
     uint16_t writeLength;
@@ -24,8 +29,6 @@ struct VoodooI2CTransferRequest {
     uint16_t flags;
 };
 
-// Request layout shared with VoodooI2CDeviceNub; see docs/hardware/i2c_provider.md.
-// Never pack or reorder this ABI.
 #if defined(__LP64__) && __LP64__
 static_assert(sizeof(VoodooI2CTransferRequest) == 24 && alignof(VoodooI2CTransferRequest) == 8, "VoodooI2C transfer request ABI");
 static_assert(offsetof(VoodooI2CTransferRequest, writeBuffer) == 0 && offsetof(VoodooI2CTransferRequest, readBuffer) == 8 &&
@@ -35,14 +38,22 @@ static_assert(offsetof(VoodooI2CTransferRequest, writeBuffer) == 0 && offsetof(V
 #endif
 
 namespace cirrus::transport {
+    /* Calls VoodooI2CTransfer on a device nub
+     * @provider Device nub, borrowed
+     * @transferSymbol Name of the function as OSSymbol. With *nullptr* the name is looked up on each call.
+     */
     class VoodooI2CProvider final {
       public:
         VoodooI2CProvider(IOService* provider, uint16_t targetAddress, bool tenBit = false, const OSSymbol* transferSymbol = nullptr)
             : mProvider(provider), mTransferSymbol(transferSymbol), mTargetAddress(targetAddress), mTenBit(tenBit) {}
         IOReturn lastReturn() const { return mLastReturn; }
+        /* Writes, then reads after a repeated START. *lastReturn* holds the result.
+         *
+         * @return *true* on success
+         */
         bool transfer(const uint8_t* writeBuf, uint16_t writeLen, uint8_t* readBuf, uint16_t readLen) {
-            const uint16_t maxAddress = mTenBit ? 0x3FF : 0x7F;
-            if (mTargetAddress > maxAddress || (writeLen && !writeBuf) || (readLen && !readBuf) || (!writeLen && !readLen)) {
+            if (!I2CEndpoint{mTargetAddress, mTenBit}.valid() || (writeLen && !writeBuf) || (readLen && !readBuf) ||
+                (!writeLen && !readLen)) {
                 mLastReturn = kIOReturnBadArgument;
                 return false;
             }
@@ -66,7 +77,6 @@ namespace cirrus::transport {
         }
 
       private:
-        // Borrowed through the synchronous call.
         IOService* mProvider{nullptr};
         const OSSymbol* mTransferSymbol{nullptr};
         uint16_t mTargetAddress{0};

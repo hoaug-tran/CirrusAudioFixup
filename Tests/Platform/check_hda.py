@@ -22,7 +22,9 @@ preamble = r"""
 #include <string>
 #include <map>
 #include <cstring>
+#include "Platform/HDA/HDAStreamState.hpp"
 #include "Platform/HDA/HDAStreamWatcher.hpp"
+#include "Service/ServiceTiming.hpp"
 using UInt32=uint32_t;
 constexpr int kIOReturnSuccess=0,kIOReturnNotFound=-1;
 constexpr int STAGE_HDA_DETECT=0,DIAG_HDA_CONTROLLER=1,DIAG_HDA_STREAM_FORMAT=2;
@@ -56,18 +58,7 @@ struct IOPCIDevice:IOService {
     const char* getName() { return "fake-HDEF"; }
     uint16_t configRead16(unsigned r) { return r==0?0x1022:0x15e3; }
 };
-namespace cirrus { namespace platform { namespace hda {
-struct HDAStreamState {
-    bool observed{false};
-    bool streamActive{false};
-    bool converterPrepared{false};
-    bool topologyLogged{false};
-    uint8_t lastDescriptor{0xFF};
-    uint8_t lastStreamTag{0};
-    uint16_t lastFormat{0};
-    uint32_t missCount{0};
-};
-}}}
+namespace cirrus::support { IOPCIDevice* pciDeviceCast(IOService* entry) { return dynamic_cast<IOPCIDevice*>(entry); } }
 class CirrusAudioFixup {
 public:
     cirrus::platform::hda::HDAStreamState mHdaState;
@@ -99,7 +90,7 @@ public:
         write16(0x80+index*0x20+0x12,format);
     }
     CirrusAudioFixup() { write16(0,0x1000); write32(8,1); stream(0,1); }
-    IOService* getAudioController() { ++lookups; return missing?nullptr:&pci; }
+    IOService* audioController() { ++lookups; return missing?nullptr:&pci; }
     void setProperty(const char* p,OSString* v) { properties[p]=v->value; }
     void setDiagnosticStage(int&,int) {}
     template<class... T> void recordDiagnosticFailure(int&,T...) {++diagFailures;}
@@ -225,10 +216,9 @@ with tempfile.TemporaryDirectory(prefix="cirrus-hda-check-") as directory:
     subprocess.run([str(tmp / "hda.exe")], check=True)
 
 # Matching iterators own borrowed candidates until release, including termination.
-controller = SOURCE[
-    SOURCE.index("IOService* CirrusAudioFixup::audioController()") : SOURCE.index(
-        "IOService* CirrusAudioFixup::getAudioController()"
-    )
+controller = function("audioController")
+scoring = SOURCE[
+    SOURCE.index("    constexpr uint16_t kVendorNvidia") : SOURCE.index("IOService* CirrusAudioFixup::audioController()")
 ]
 fallback = controller[
     controller.index(
@@ -242,6 +232,7 @@ lifetime = (
 #include <cstddef>
 #include <cstring>
 #include <cstdio>
+#include "Platform/HDA/HDAStreamWatcher.hpp"
 struct OSObject { virtual ~OSObject()=default; };
 struct OSData:OSObject { size_t getLength(){return 0;} void* getBytesNoCopy(){return nullptr;} };
 struct IOService:OSObject {
@@ -260,8 +251,11 @@ OSDictionary* serviceMatching(const char*){return &dict;}
 OSIterator* getMatchingServices(OSDictionary*){return &iterator;}
 constexpr int kIOPCIConfigVendorID=0;
 #define OSDynamicCast(T,p) dynamic_cast<T*>(p)
-IOService* fallback(){
+namespace cirrus::support { IOPCIDevice* pciDeviceCast(IOService* entry) { return dynamic_cast<IOPCIDevice*>(entry); } }
+namespace {
 """
+    + scoring
+    + "IOService* fallback(){\n"
     + fallback
     + r"""
 }
@@ -283,6 +277,9 @@ with tempfile.TemporaryDirectory(prefix="cirrus-hda-lifetime-") as directory:
             "-Wall",
             "-Wextra",
             "-Werror",
+            "-Wno-unused-function",
+            "-Wno-unused-const-variable",
+            "-I" + str(ROOT / "CirrusAudioFixup"),
             str(tmp / "lifetime.cpp"),
             "-o",
             str(tmp / "lifetime.exe"),

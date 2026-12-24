@@ -1,20 +1,28 @@
-// ACPI MMIO owner for AMD AMDI0061/AMDI0062 SPI command controllers.
-// An owning IOService supplies D0 and joins clients before teardown. No match
-// personality, amplifier reset, board authorization or AML power policy implied.
 #pragma once
 #include "AMDSPIEngine.hpp"
 #include <IOKit/acpi/IOACPIPlatformDevice.h>
 namespace cirrus::transport::amd {
+    /* AMD SPI controller described by ACPI
+     *
+     * Opens the ACPI device and maps its registers. It never changes the power state,
+     * so the device must already be in D0. The owner serializes *bind*, *suspend*,
+     * *resume* and *shutdown*.
+     */
     class AMDSPIController final : public SPIController {
       public:
         AMDSPIController() : mEngine(mWindow) {}
         ~AMDSPIController() override { shutdown(); }
+        AMDSPIController(const AMDSPIController&) = delete;
+        AMDSPIController& operator=(const AMDSPIController&) = delete;
+
+        /* @return *true* if _HID is a supported ACPI ID */
         static bool supportsProvider(IOACPIPlatformDevice* provider);
+        /* @return *kIOReturnSuccess* on success, *kIOReturnNotReady* if the device is not in D0, an error code otherwise */
         IOReturn bind(IOACPIPlatformDevice* provider, IOService* owner);
         void suspend();
         IOReturn resume();
         void shutdown();
-        size_t maxTransferBytes() const override { return 64; }
+        size_t maxTransferBytes() const override { return AMDSPIEngine::kFIFOBytes; }
         IOReturn exchange(const SPIEndpoint&, const uint8_t*, uint8_t*, size_t) override { return kIOReturnUnsupported; }
         IOReturn command(const SPIEndpoint&, const uint8_t*, size_t, uint8_t*, size_t) override;
 
@@ -30,10 +38,9 @@ namespace cirrus::transport::amd {
             uint64_t nowUs() override;
             void delayUs(uint32_t us) override { IODelay(us); }
         };
+        /* @return *true* if _PSC reports D0 or does not exist */
         bool providerIsD0() const;
         static bool resolveRevision(IOACPIPlatformDevice* provider, AMDSPIRevision& revision);
-        AMDSPIController(const AMDSPIController&) = delete;
-        AMDSPIController& operator=(const AMDSPIController&) = delete;
         MMIOWindow mWindow;
         AMDSPIEngine mEngine;
         IOACPIPlatformDevice* mProvider{nullptr};

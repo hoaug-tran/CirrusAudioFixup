@@ -4,12 +4,22 @@
 #include <IOKit/IOLib.h>
 #include <IOKit/IOService.h>
 
-// Records PM callbacks. The owner stops PM before detaching and releasing.
+/* Power management child of the PCI device of an SPI controller
+ *
+ * Its power request keeps the PCI device in D0. It also records the callbacks, to show
+ * where a request got stuck. Call *cancelAndStop* before detaching and releasing it.
+ */
 class CirrusSPIPowerClient : public IOService {
     OSDeclareDefaultStructors(CirrusSPIPowerClient)
 
   public:
     enum class Milestone : unsigned { Initialized, Registered, Joined, Vote, Count };
+    /* Last occurrence of an event
+     * @uptimeUs Time since boot in microseconds
+     * @ordinal Power state ordinal
+     * @deviceId Registry entry ID of the device in the callback
+     * @count Number of occurrences
+     */
     struct Event {
         uint64_t uptimeUs{0};
         uint64_t threadId{0};
@@ -19,30 +29,37 @@ class CirrusSPIPowerClient : public IOService {
         IOReturn result{kIOReturnSuccess};
     };
     struct Snapshot {
-        // Cached before registration to avoid registry access in callbacks.
+        // Registry entry ID of the PCI device.
         uint64_t parentId{0};
         uint64_t cancelledUs{0};
         Event milestones[static_cast<unsigned>(Milestone::Count)]{};
         Event setState{};
         Event completed{};
         bool cancelled{false};
+
+        const Event& milestone(Milestone phase) const { return milestones[static_cast<unsigned>(phase)]; }
     };
 
     bool init(OSDictionary* properties = nullptr) override;
     void free() override;
 
-    // Cache the parent ID before registering PM.
+    /* Records the PCI device. Call it before registering for power management. */
     void identifyParent(IOService* parent);
-    // Submission results are separate from callback completion.
+    /* Records a step of the owner
+     * @result Result of the call, not of the power change it requested
+     */
     void recordMilestone(Milestone phase, IOReturn result = kIOReturnSuccess, unsigned long ordinal = 0);
     Snapshot snapshot();
-    // Call without owner locks held; PMstop waits for outstanding callbacks.
+    /* Ignores later callbacks and leaves power management
+     * @pmInitialized *true* if *PMinit* was called
+     *
+     * Waits for running callbacks, so no lock may be held.
+     */
     void cancelAndStop(bool pmInitialized);
 
     IOReturn setPowerState(unsigned long ordinal, IOService* device) override;
 
   protected:
-    // The argument is the previous power-state ordinal.
     void powerChangeDone(unsigned long previousState) override;
 
   private:

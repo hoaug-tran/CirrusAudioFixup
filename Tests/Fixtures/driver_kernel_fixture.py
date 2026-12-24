@@ -32,6 +32,7 @@ inline void IOFree(void* p,size_t){if(p){--fixtureLiveAllocations;free(p);}}
 inline void IOFreeData(void* p,size_t n){IOFree(p,n);}
 inline uint64_t fixtureTimeMs=0;
 inline void IOSleep(unsigned n){fixtureTimeMs+=n;}
+inline void IODelay(unsigned){}
 inline uint64_t mach_absolute_time(){return fixtureTimeMs*1000000;}
 inline void absolutetime_to_nanoseconds(uint64_t t,uint64_t* n){*n=t;}
 inline size_t fixtureStrlcpy(char* d,const char* s,size_t n){size_t l=strlen(s);if(n){size_t c=std::min(l,n-1);memcpy(d,s,c);d[c]=0;}return l;}

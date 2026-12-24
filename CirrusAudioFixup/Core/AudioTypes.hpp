@@ -1,8 +1,7 @@
-// Identifiers shared by platform profiles and device code.
-// Channel, transport and model enums describe possible hardware; their
-// presence here does not mean the current driver can drive every value.
-// See LICENSE for distribution terms.
 #pragma once
+// Identifiers shared by the board, transport and amplifier code.
+// A value listed here does not mean that the driver supports it.
+// See LICENSE for distribution terms.
 
 #include <stddef.h>
 #include <stdint.h>

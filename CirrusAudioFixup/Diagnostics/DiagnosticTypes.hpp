@@ -1,7 +1,3 @@
-// Lifecycle stages, failure records and register-transfer trace data.
-// The first failure preserves the original fault. The latest failure records
-// later cleanup or retry results without erasing that starting point.
-// See LICENSE for distribution terms.
 #pragma once
 
 #include "Diagnostics/TraceTypes.hpp"
@@ -17,6 +13,7 @@ constexpr int kIOReturnSuccess = 0;
 
 namespace cirrus::diagnostics {
 
+    // The numeric values of DriverStage and DiagnosticFailure are published in the I/O Registry.
     enum class DriverStage : uint32_t {
         None = 0,
         Probe,
@@ -93,7 +90,7 @@ namespace cirrus::diagnostics {
         OtpBootError,
         AmpProtection,
         Calibration,
-        // Keep this value last to preserve published failure numbers.
+        // Out of order because new values go last. Published numbers must not change.
         SpiTransfer,
     };
 
@@ -130,6 +127,14 @@ namespace cirrus::diagnostics {
     inline constexpr DiagnosticFailure DIAG_AMP_PROTECTION = DiagnosticFailure::AmpProtection;
     inline constexpr DiagnosticFailure DIAG_CALIBRATION = DiagnosticFailure::Calibration;
 
+    // Larger ACPI resource buffers are not copied into the IORegistry.
+    inline constexpr uint32_t kMaximumPublishedResourceBytes = 64 * 1024;
+
+    /* Diagnostic state of one amplifier
+     *
+     * The *first* fields keep the original fault. *latestFailure* and the fields
+     * after it change with every later failure, including those of a cleanup or retry.
+     */
     struct DiagnosticState {
         DriverStage stage{STAGE_NONE};
         DriverStage lastGoodStage{STAGE_NONE};
@@ -146,10 +151,17 @@ namespace cirrus::diagnostics {
         DiagnosticFailure snapshotFailure{DIAG_OK};
     };
 
-    // Workloop-owned publication cache; comparisons allocate nothing. UINT32_MAX
-    // forces the first snapshot to publish. Native returns are stored as raw 32 bits.
+    /* Lifecycle status as last published, kept to publish only changes
+     *
+     * IOReturn codes are stored as raw 32-bit values. The initial *stage* matches no
+     * real stage, so the first update always publishes.
+     */
     struct RuntimeDiagnosticSnapshot {
         uint32_t stage{UINT32_MAX}, failureStage{0}, firstFailure{0}, latestFailure{0}, cleanup{0}, failures{0};
+        /* Stores *next*
+         *
+         * @return *true* if it differs from the stored snapshot
+         */
         bool update(const RuntimeDiagnosticSnapshot& next) {
             const bool changed = stage != next.stage || failureStage != next.failureStage || firstFailure != next.firstFailure ||
                                  latestFailure != next.latestFailure || cleanup != next.cleanup || failures != next.failures;
@@ -158,6 +170,9 @@ namespace cirrus::diagnostics {
         }
     };
 
+    /* One register transfer in the trace buffer
+     * @value Register value, or the length in bytes of a bulk transfer
+     */
     struct TraceEntry {
         uint64_t timestamp;
         uint8_t amp;

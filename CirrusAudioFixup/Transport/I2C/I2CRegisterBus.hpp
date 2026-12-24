@@ -1,13 +1,16 @@
-// Register-map transactions over a combined addressed I2C controller.
 #pragma once
+#include "Support/Delay.hpp"
 #include "Transport/I2C/I2CController.hpp"
 namespace cirrus::transport {
+    /* Runs register transactions on one I2C device. The controller is borrowed. */
     class I2CRegisterBus final : public core::RegisterBus {
+        static constexpr size_t kMaxSequenceFrames = 256;
+
       public:
         I2CRegisterBus(I2CController* controller, I2CEndpoint endpoint) : mController(controller), mEndpoint(endpoint) {}
         ~I2CRegisterBus() override = default;
         size_t maxPayloadBytes(size_t header, bool read) const override {
-            if (!mController || !validEndpoint()) {
+            if (!mController || !mEndpoint.valid()) {
                 return 0;
             }
             size_t limit = mController->maxWriteBytes();
@@ -17,7 +20,7 @@ namespace cirrus::transport {
             return read ? mController->maxReadBytes() : limit - header;
         }
         IOReturn command(const uint8_t* tx, size_t nt, uint8_t* rx, size_t nr) override {
-            if (!validEndpoint()) {
+            if (!mEndpoint.valid()) {
                 return kIOReturnBadArgument;
             }
             if (!mController) {
@@ -29,16 +32,14 @@ namespace cirrus::transport {
             return mController->transfer(mEndpoint, tx, nt, rx, nr);
         }
         IOReturn writeSequence(const uint8_t* frames, size_t frameBytes, size_t count, uint32_t delayUs) override {
-            constexpr uint32_t maxSequenceDelayUs = 100000;
-            if (!validEndpoint()) {
+            if (!mEndpoint.valid()) {
                 return kIOReturnBadArgument;
             }
             if (!mController) {
                 return kIOReturnNotReady;
             }
-            constexpr size_t maxSequenceFrames = 256;
-            if (!frames || !frameBytes || !count || frameBytes > mController->maxWriteBytes() || count > maxSequenceFrames ||
-                uint64_t(count) * delayUs > maxSequenceDelayUs) {
+            if (!frames || !frameBytes || !count || frameBytes > mController->maxWriteBytes() || count > kMaxSequenceFrames ||
+                uint64_t(count) * delayUs > core::kMaxSequenceDelayUs) {
                 return kIOReturnBadArgument;
             }
             IOReturn result = kIOReturnSuccess;
@@ -47,23 +48,12 @@ namespace cirrus::transport {
                 if (result == kIOReturnSuccess) {
                     result = transferResult;
                 }
-                if (delayUs) {
-#if defined(KERNEL)
-                    if (delayUs < 1000) {
-                        IODelay(delayUs);
-                    } else {
-                        IOSleep(delayUs / 1000 + (delayUs % 1000 != 0));
-                    }
-#else
-                    IOSleep(delayUs / 1000 + (delayUs % 1000 != 0));
-#endif
-                }
+                support::delayUs(delayUs);
             }
             return result;
         }
 
       private:
-        bool validEndpoint() const { return mEndpoint.address <= (mEndpoint.tenBit ? 0x3ff : 0x7f); }
         I2CController* mController;
         I2CEndpoint mEndpoint;
     };

@@ -156,6 +156,7 @@ with tempfile.TemporaryDirectory(prefix="cirrus-hp-profile-") as directory:
 #include <algorithm>
 #include "Devices/Amplifiers/CS35L41/Board/CS35L41BoardDiscovery.hpp"
 #include "Platform/Board/PlatformProfile.hpp"
+#include "Diagnostics/PropertyPublishing.hpp"
 #include "Platform/Board/HardwareCatalog.hpp"
 #include "Devices/Amplifiers/CS35L41/Resources/FirmwareData.hpp"
 #include "Devices/Amplifiers/CS35L41/Resources/FirmwareSelection.hpp"
@@ -366,7 +367,7 @@ public:
  cirrus::platform::DiscoveredBoard* mDiscoveredBoard=nullptr;
  cirrus::platform::PlatformProfile mDiscoveredProfile{};
  uint32_t mPlatformSubsystemId=0;bool mPlatformAuthorized=false;
- IOService* getAudioController(){if(audio)audio->retain();return audio;}
+ IOService* audioController(){if(audio)audio->retain();return audio;}
  void setProperty(const char*,uint64_t,unsigned){}
  void setProperty(const char*,const char*){}
  void setProperty(const char*,bool){}

@@ -1,20 +1,27 @@
-// Interpret the Cirrus HDA _DSD contract independently of OEM, machine name,
-// controller namespace path and firmware filenames. Missing data fails closed.
 #pragma once
 #include "Core/AudioTypes.hpp"
 #include "Devices/Amplifiers/CS35L41/Board/BoardProperties.hpp"
 #include "Devices/Amplifiers/CS35L41/DeviceConfiguration.hpp"
 #include "Devices/Amplifiers/CS35L41/Hardware/Registers.hpp"
 #include "Platform/Board/BoardDiscovery.hpp"
+#include "Support/BitUtils.hpp"
 namespace cirrus::devices::amplifiers::cs35l41 {
+    /* Tells whether a tuning exists for a subsystem vendor, subsystem device and speaker ID */
     using ResourceAvailable = bool (*)(uint16_t, uint16_t, uint32_t);
+
+    /* Board with two CS35L41 amplifiers, built from its ACPI properties
+     * @resetDeclared *true* if the board has a reset-gpios property
+     * @resetResource Index of the reset GPIO in the _CRS, *-1* if there is none
+     */
     class CS35L41BoardDiscovery final : public platform::DiscoveredBoard {
       public:
-        // Current resource schema has L0/R0.
         static constexpr size_t kCapacity = 2;
+        // CS35L41_SPI_MAX_FREQ in Linux.
+        static constexpr uint32_t kMaxSPIClockHz = 4000000;
+        static constexpr size_t kControllerPathBytes = 256;
         platform::AmplifierBinding bindings[kCapacity]{};
         DeviceConfiguration devices[kCapacity]{};
-        char controllerPaths[kCapacity][256]{};
+        char controllerPaths[kCapacity][kControllerPathBytes]{};
         char hid[32]{};
         bool resetDeclared{false};
         int32_t resetResource{-1};
@@ -23,6 +30,14 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             return (!resetDeclared && resetResource < 0) || gpio.reset(resetDeclared ? "reset-gpios" : nullptr, resetResource);
         }
     };
+    /* Builds the configuration of a CS35L41 board
+     * @available Checks for a matching tuning
+     * @reason Receives the result code published in the I/O Registry
+     *
+     * On I2C boards missing properties are taken from *kBoardProperties*.
+     *
+     * @return The board, deleted by the caller, *nullptr* if something is missing or not supported
+     */
     inline platform::DiscoveredBoard* resolveBoardConfiguration(const platform::BoardDiscoveryContext& context, ResourceAvailable available,
                                                                 const char*& reason) {
         reason = "CS35L41_PROPERTIES_INCOMPLETE";
@@ -40,6 +55,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             uint32_t* values;
             const char* failure;
         };
+        // Position of cirrus,boost-ind-nanohenry, the first of the boost values.
+        constexpr size_t kFirstBoostField = 5;
         const RequiredArray required[] = {
             {"cirrus,dev-index", indices, "CS35L41_PROPERTIES_INCOMPLETE:cirrus,dev-index"},
             {"cirrus,speaker-position", channels, "CS35L41_PROPERTIES_INCOMPLETE:cirrus,speaker-position"},
@@ -51,17 +68,17 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             {"cirrus,boost-cap-microfarad", capacitor, "CS35L41_PROPERTIES_INCOMPLETE:cirrus,boost-cap-microfarad"},
         };
         const auto* facts = boardProperties(context.identity.subsystemVendor, context.identity.subsystemDevice);
-        for (size_t fieldIndex = 0; fieldIndex < sizeof(required) / sizeof(required[0]); ++fieldIndex) {
+        for (size_t fieldIndex = 0; fieldIndex < support::arraySize(required); ++fieldIndex) {
             const auto& field = required[fieldIndex];
             if (properties.array(field.name, field.values, context.count)) {
                 continue;
             }
             bool external = true;
             for (size_t i = 0; i < context.count; ++i) {
-                external = external && (boost[i] != 0);
+                external = external && boost[i] != kBoostInternal;
             }
-            // External power has no internal inductor/current/capacitor settings.
-            if (fieldIndex >= 5 && external && !properties.contains(field.name)) {
+            // The boost values are not needed with an external boost converter.
+            if (fieldIndex >= kFirstBoostField && external && !properties.contains(field.name)) {
                 continue;
             }
             if (properties.contains(field.name) || !facts || facts->count != context.count ||
@@ -74,8 +91,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                     reason = field.failure;
                     return nullptr;
                 }
-                const uint32_t defaults[]{uint32_t(i), facts->channels[i], facts->boostType(), facts->gpio1Function(),
-                                          2U,          facts->inductor,    facts->peak,        facts->capacitor};
+                const uint32_t defaults[]{uint32_t(i),     facts->channels[i], facts->boostType(), facts->gpio1Function(),
+                                          kGPIO2Interrupt, facts->inductor,    facts->peak,        facts->capacitor};
                 field.values[i] = defaults[fieldIndex];
             }
         }
@@ -150,7 +167,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                    (endpoint.transport != core::BusTransportType::I2C || indices[index] != i)) {
                 ++index;
             }
-            if (!endpoint.valid() || (endpoint.transport == core::BusTransportType::SPI && endpoint.spiClockHz > 4000000) ||
+            if (!endpoint.valid() ||
+                (endpoint.transport == core::BusTransportType::SPI && endpoint.spiClockHz > CS35L41BoardDiscovery::kMaxSPIClockHz) ||
                 strlen(endpoint.controllerPath) >= sizeof(result->controllerPaths[i]) || index == context.count || consumed[index] ||
                 channels[index] > 1 || usedChannel[channels[index]] || gpio1[index] > UINT8_MAX || gpio2[index] > UINT8_MAX) {
                 reason = "CS35L41_ENDPOINT_PROPERTIES_MISMATCH";
@@ -161,7 +179,9 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             usedChannel[channels[index]] = true;
             auto& device = result->devices[i];
             if (facts) {
-                const uint32_t targetBoost = (!facts->internalBoost && boost[index] == 2) ? 2U : facts->boostType();
+                const uint32_t targetBoost = (!facts->internalBoost && boost[index] == kBoostExternalWithoutSwitch)
+                                                 ? kBoostExternalWithoutSwitch
+                                                 : facts->boostType();
                 if (boost[index] != targetBoost) {
                     boost[index] = targetBoost;
                     gpio1[index] = facts->gpio1Function();
@@ -170,14 +190,14 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 peak[index] = facts->peak;
                 capacitor[index] = facts->capacitor;
             }
-            if (boost[index] > 2) {
+            if (boost[index] > kBoostExternalWithoutSwitch) {
                 reason = "CS35L41_BOOST_TOPOLOGY_UNIMPLEMENTED";
                 delete result;
                 return nullptr;
             }
-            const BoostTopology topology = boost[index] == 0   ? BoostTopology::Internal
-                                           : boost[index] == 1 ? BoostTopology::ExternalWithSwitch
-                                                               : BoostTopology::ExternalWithoutSwitch;
+            const BoostTopology topology = boost[index] == kBoostInternal             ? BoostTopology::Internal
+                                           : boost[index] == kBoostExternalWithSwitch ? BoostTopology::ExternalWithSwitch
+                                                                                      : BoostTopology::ExternalWithoutSwitch;
             device.power = {topology, inductor[index], peak[index], capacitor[index]};
             device.gpio1Function = uint8_t(gpio1[index]);
             device.gpio2Function = uint8_t(gpio2[index]);
@@ -195,7 +215,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                                    speakers[index],
                                    "speaker-protection",
                                    result->hid,
-                                   uint8_t(gpio2[index] == 2 ? 2 : 0),
+                                   uint8_t(gpio2[index] == kGPIO2Interrupt ? 2 : 0),
                                    &device,
                                    sizeof(device),
                                    kDeviceConfigurationKind};

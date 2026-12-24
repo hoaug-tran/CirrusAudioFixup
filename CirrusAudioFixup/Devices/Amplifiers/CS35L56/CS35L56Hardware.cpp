@@ -30,10 +30,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
             return fail(kIOReturnUnsupported, diagnostics::DIAG_DSP_BOOT, kRegRestricted);
         }
         mAmplifier.firmwareMissing = (protection & kFirmwareMissingMask) != 0;
-        // New bundles must match a preloaded program exactly. Existing OEM
-        // resources retain their established version policy (required == 0).
-        if (!mAmplifier.firmwareMissing && (!isSupportedFirmwareVersion(mAmplifier.firmwareVersion) ||
-                                            (mRequiredFirmwareVersion && mAmplifier.firmwareVersion != mRequiredFirmwareVersion))) {
+        if (!mAmplifier.firmwareMissing && !firmwareVersionAccepted()) {
             return fail(kIOReturnUnsupported, diagnostics::DIAG_DSP_BOOT, kRegFirmwareVersion);
         }
         // From here cleanup must be attempted even if the first write fails.
@@ -50,11 +47,11 @@ namespace cirrus::devices::amplifiers::cs35l56 {
             return transferFailure(diagnostics::DIAG_DSP_BOOT);
         }
         mAmplifier.firmwareMissing = (protection & kFirmwareMissingMask) != 0;
-        if (!mAmplifier.firmwareMissing && (!isSupportedFirmwareVersion(mAmplifier.firmwareVersion) ||
-                                            (mRequiredFirmwareVersion && mAmplifier.firmwareVersion != mRequiredFirmwareVersion))) {
+        if (!mAmplifier.firmwareMissing && !firmwareVersionAccepted()) {
             return fail(kIOReturnUnsupported, diagnostics::DIAG_DSP_BOOT, kRegFirmwareVersion);
         }
-        if (!mContext.io.write(kRegAspEnables, 0) || !mContext.io.write(kRegUserMute, 1) || !mContext.io.write(kRegIrqMask20, 0xFFFFFFFF)) {
+        if (!mContext.io.write(kRegAspEnables, 0) || !mContext.io.write(kRegUserMute, 1) ||
+            !mContext.io.write(kRegIrqMask20, kValAllIrqsMasked)) {
             return transferFailure(diagnostics::DIAG_PLATFORM_CONFIG);
         }
         mHost.markDiagnosticSuccess(diagnostics::STAGE_OTP_BOOT);
@@ -77,11 +74,8 @@ namespace cirrus::devices::amplifiers::cs35l56 {
             return fail(kIOReturnNotReady, diagnostics::DIAG_IDLE_ROLLBACK);
         }
         mAmplifier.firmwareVersion = version;
-        char key[80]{};
-        snprintf(key, sizeof(key), "Cirrus_CS35L56_%u_Firmware_Version", unsigned(mHost.endpointIndex()));
-        mHost.publish(key, version, 32);
-        snprintf(key, sizeof(key), "Cirrus_CS35L56_%u_Calibration", unsigned(mHost.endpointIndex()));
-        mHost.publish(key, mAmplifier.calibrated ? "APPLIED_AND_VERIFIED" : "UNAVAILABLE_OUTPUT_DISABLED");
+        publish("Firmware_Version", version);
+        publish("Calibration", mAmplifier.calibrated ? "APPLIED_AND_VERIFIED" : "UNAVAILABLE_OUTPUT_DISABLED");
         mAmplifier.initialized = true;
         mHost.markDiagnosticSuccess(diagnostics::STAGE_IDLE_VERIFY);
         publishState(mAmplifier.calibrated ? "READY_DSP_MUTED" : "READY_DSP_CALIBRATION_REQUIRED");
@@ -115,20 +109,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
     void CS35L56Driver::powerLost() {
         mAmplifier.identified = false;
         mAmplifier.revisionSupported = false;
-        mAmplifier.authorized = false;
-        mAmplifier.hardwareTouched = false;
-        mAmplifier.booted = false;
-        mAmplifier.firmwareMissing = false;
-        mAmplifier.firmwareValidated = false;
-        mAmplifier.calibrated = false;
-        mAmplifier.initialized = false;
-        mAmplifier.playbackActive = false;
-        mAmplifier.faulted = false;
-        mAmplifier.playbackStartCancelled = false;
-        mAmplifier.routePrepared = false;
-        mAmplifier.firmwareVersion = 0;
-        mAmplifier.routeGeneration = 0;
-        mAmplifier.bringUpDisposition = core::BringUpDisposition::Continue;
+        mAmplifier.resetSession();
         mResource = nullptr;
         mRequiredFirmwareVersion = 0;
     }

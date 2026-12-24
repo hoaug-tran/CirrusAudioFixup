@@ -51,7 +51,7 @@ struct IO : core::RegisterIO {
   auto image=std::make_unique<FirmwareImage>();auto mapped=std::make_unique<MappedImage>();
   assert(WMFWParser::parseWMFW(resource.wmfw,resource.wmfwSize,image.get()));
   assert(WMFWMemoryMapper::mapFirmwareImage(*image,*mapped));
-  const auto& r=mapped->regions[1];assert(r.regionType==RegionType::XM_PACKED&&r.firmwareAddress==0);
+  const auto& r=mapped->regions[1];assert(r.regionType==RegionType::XmPacked&&r.firmwareAddress==0);
   std::vector<uint8_t> packed;
   for(size_t i=0;i<r.size;i+=4)for(int b=3;b>=0;--b)packed.push_back(r.data.begin[i+b]);
   uint32_t address=kRegDspXMemory;

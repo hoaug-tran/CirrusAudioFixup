@@ -1,34 +1,52 @@
-// Bounded configurable register IO. Inspired by Linux regmap configuration
-// concepts; no cache/replay of power, mailbox or clear-on-read registers.
-// Bulk bytes retain device transfer order; scalar values use host byte order.
 #pragma once
+// Register access over a raw bus. The configuration follows the ideas of Linux regmap.
+// Nothing is cached, because power, mailbox and clear-on-read registers must not be replayed.
+// See LICENSE for distribution terms.
+
 #include "RegisterBus.hpp"
 #include "RegisterIO.hpp"
 #include <string.h>
 namespace cirrus::core {
     enum class RegisterEndian { Big, Little };
+
+    /* Frame format and register access rules of a device
+     *
+     * A frame holds the address, padding and value in this order. A null callback places no limit
+     * on the registers, except for the noIncrement callbacks, which must be set to permit access.
+     */
     struct RegisterMapConfig {
         uint8_t addressBytes{4};
         uint8_t valueBytes{4};
         uint8_t paddingBytes{0};
         RegisterEndian addressEndian{RegisterEndian::Big};
         RegisterEndian valueEndian{RegisterEndian::Big};
+        // Address distance between two registers.
         uint32_t stride{4};
         uint32_t maxRegister{0xfffffffcU};
+        // Bits set in the first address byte. Register addresses must not use them.
         uint8_t readFlag{0};
         uint8_t writeFlag{0};
         bool (*readable)(uint32_t){nullptr};
         bool (*writable)(uint32_t){nullptr};
+        // Registers that change when read. updateBits and diagnostic reads refuse them.
         bool (*precious)(uint32_t){nullptr};
-        bool (*noIncrementReadable)(uint32_t){nullptr};
-        bool (*noIncrementWritable)(uint32_t){nullptr};
     };
+
+    // Every public operation holds the lock for its whole duration, except pollBit, which
+    // releases it between two reads.
     class RegisterMap : public RegisterIO {
       public:
         static constexpr size_t kFrameBytes = 262;
         static constexpr size_t kPayloadBytes = 256;
+        /* Creates a register map
+         * @bus         Bus used for the transfers; must outlive the map
+         * @config      Frame format. An invalid one makes every access fail.
+         * @allowWrites *false* to refuse all writes
+         * @lock        Optional lock shared with other users of the device
+         */
         RegisterMap(RegisterBus& bus, RegisterMapConfig config, bool allowWrites = false, RegisterOperationLock* lock = nullptr)
             : mBus(bus), mConfig(config), mAllowWrites(allowWrites), mLock(lock) {}
+        /* @return *true* if the widths, stride and address range are consistent, *false* otherwise */
         static bool isValidConfig(const RegisterMapConfig& config) {
             return config.addressBytes >= 1 && config.addressBytes <= 4 && config.valueBytes >= 1 && config.valueBytes <= 4 &&
                    config.paddingBytes <= 4 && config.stride && !(config.maxRegister % config.stride) &&
@@ -36,6 +54,7 @@ namespace cirrus::core {
                    (config.addressEndian == RegisterEndian::Big || config.addressEndian == RegisterEndian::Little) &&
                    (config.valueEndian == RegisterEndian::Big || config.valueEndian == RegisterEndian::Little);
         }
+        /* @return Result of the last operation, *kIOReturnSuccess* included */
         IOReturn lastReturn() const { return mLastReturn; }
         int32_t lastError() const override { return mLastReturn; }
         bool read(uint32_t reg, uint32_t* value) override {
@@ -127,14 +146,6 @@ namespace cirrus::core {
             Guard guard(mLock);
             return transfer(reg, data, nullptr, bytes);
         }
-        bool noIncrementRead(uint32_t reg, uint8_t* data, size_t bytes) {
-            Guard guard(mLock);
-            return transfer(reg, nullptr, data, bytes, false);
-        }
-        bool noIncrementWrite(uint32_t reg, const uint8_t* data, size_t bytes) {
-            Guard guard(mLock);
-            return transfer(reg, data, nullptr, bytes, false);
-        }
         bool pollBit(uint32_t reg, uint32_t mask, uint32_t target, uint32_t attempts) override {
             if (!validConfig() || !attempts || (target & ~mask) || (mask & ~valueMask())) {
                 Guard guard(mLock);
@@ -210,37 +221,29 @@ namespace cirrus::core {
             mLastReturn = result;
             return false;
         }
-        bool transfer(uint32_t reg, const uint8_t* tx, uint8_t* rx, size_t bytes, bool increment = true) {
+        bool transfer(uint32_t reg, const uint8_t* tx, uint8_t* rx, size_t bytes) {
             if (!validConfig() || (!tx && !rx) || !bytes || bytes % mConfig.valueBytes || reg % mConfig.stride ||
                 reg > mConfig.maxRegister) {
                 return fail(kIOReturnBadArgument);
             }
-            size_t count = increment ? bytes / mConfig.valueBytes : 1;
-            if (!increment) {
-                auto permitted = rx ? mConfig.noIncrementReadable : mConfig.noIncrementWritable;
-                if (!permitted || !permitted(reg)) {
-                    return fail(kIOReturnNotPermitted);
-                }
-            }
+            const size_t count = bytes / mConfig.valueBytes;
             if (count - 1 > size_t((mConfig.maxRegister - reg) / mConfig.stride)) {
                 return fail(kIOReturnBadArgument);
             }
             if (tx && !mAllowWrites) {
                 return fail(kIOReturnNotPermitted);
             }
-            // Validate every addressed register before issuing the first chunk.
+            // Check all registers first, so that nothing is transferred if one is not accessible.
             for (size_t i = 0; i < count; ++i) {
-                uint32_t address = reg + (increment ? uint32_t(i) * mConfig.stride : 0);
+                const uint32_t address = reg + uint32_t(i) * mConfig.stride;
                 uint8_t encoded[4]{};
                 encode(encoded, address, mConfig.addressBytes, mConfig.addressEndian);
                 if (encoded[0] & (mConfig.readFlag | mConfig.writeFlag)) {
                     return fail(kIOReturnBadArgument);
                 }
-                if (increment) {
-                    auto permitted = rx ? mConfig.readable : mConfig.writable;
-                    if (permitted && !permitted(address)) {
-                        return fail(kIOReturnNotPermitted);
-                    }
+                auto permitted = rx ? mConfig.readable : mConfig.writable;
+                if (permitted && !permitted(address)) {
+                    return fail(kIOReturnNotPermitted);
                 }
             }
             const size_t header = mConfig.addressBytes + mConfig.paddingBytes;
@@ -261,7 +264,7 @@ namespace cirrus::core {
                     chunk = limit;
                 }
                 uint8_t frame[kFrameBytes]{};
-                uint32_t address = reg + (increment ? uint32_t(offset / mConfig.valueBytes) * mConfig.stride : 0);
+                const uint32_t address = reg + uint32_t(offset / mConfig.valueBytes) * mConfig.stride;
                 encode(frame, address, mConfig.addressBytes, mConfig.addressEndian);
                 frame[0] |= rx ? mConfig.readFlag : mConfig.writeFlag;
                 if (tx) {

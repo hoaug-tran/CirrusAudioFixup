@@ -166,7 +166,7 @@ int main(){
    assert(owner.strings["Cirrus_SPI_Reset_0_Status"]=="OBSERVED_WITHOUT_WRITES");
    transport::ACPIDeviceProperties properties;assert(properties.load(&amp,&owner)==0);
    transport::ACPIPlatformProperties values(properties);
-   char controller[256]{};assert(support::ACPIBoardMetadata::path(&spi,controller));
+   char controller[256]{};assert(transport::canonicalACPIPath(&spi,controller));
    core::BusEndpoint endpoints[]={{core::BusTransportType::SPI,controller,0,false,0,4000000,0},
                                  {core::BusTransportType::SPI,controller,0,false,1,4000000,0}};
    Reader reader(selects,amp);const char* reason=nullptr;

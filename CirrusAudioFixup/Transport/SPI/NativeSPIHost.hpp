@@ -1,29 +1,47 @@
-// Native SPI attachment. Owner serializes clients and joins them before teardown.
-// Board authorization is separate: discovery never enables amplifier writes.
 #pragma once
 #include "Core/BusEndpoint.hpp"
 #include "Core/RegisterMap.hpp"
-#include "Platform/ACPI/ACPIPath.hpp"
+#include "Platform/ACPI/ACPIPowerState.hpp"
+#include "Platform/ACPI/ACPIRegistry.hpp"
 #include "Platform/ACPI/ACPISPIResources.hpp"
 #include "Runtime/AmplifierDriverRegistry.hpp"
-#include "Support/KernelDeviceCast.hpp"
 #include "Transport/SPI/NativeSPIControllerSelection.hpp"
 #include "Transport/SPI/SPIRegisterBus.hpp"
-#include <IOKit/IORegistryEntry.h>
 namespace cirrus::transport {
+    /* Owns the SPI controllers of an amplifier device and one register port per amplifier
+     *
+     * *bind* creates read-only ports. *configureAuthorized* replaces them once the
+     * board is known. The service serializes all calls and destroys the drivers
+     * before *shutdown*.
+     */
     class NativeSPIHost {
+        // Longest reset assertion or settle time a driver may ask for.
+        static constexpr uint32_t kMaxResetDelayMs = 100;
+        static constexpr uint64_t kPCIPublicationTimeoutNs = 30000000000ULL;
+
       public:
+        /* Last failure
+         * @reason Failure code published in the I/O Registry, "NONE" if there was none
+         * @result IOReturn code
+         * @index Index of the amplifier or controller involved
+         * @detail Extra value, depending on *reason*
+         * @source ACPI path involved, may be empty
+         */
         struct Failure {
             const char* reason{"NONE"};
             IOReturn result{kIOReturnSuccess};
             size_t index{0};
             uint32_t detail{0};
-            char source[256]{};
+            char source[kACPIPathBytes]{};
         };
         const Failure& failure() const { return mFailure; }
+        NativeSPIHost() = default;
+        NativeSPIHost(const NativeSPIHost&) = delete;
+        NativeSPIHost& operator=(const NativeSPIHost&) = delete;
         ~NativeSPIHost() { shutdown(); }
         bool bound() const { return mCount != 0; }
         size_t count() const { return mCount; }
+        /* @return *true* while a controller waits for power or ACPI data. Poll *continueBind* or *resume* then. */
         bool powerPending() const {
             for (size_t i = 0; i < mControllers; ++i) {
                 if (mOwners[i] && mOwners[i]->powerPending()) {
@@ -32,6 +50,11 @@ namespace cirrus::transport {
             }
             return false;
         }
+        /* Continues a *bind* that is waiting for its controllers
+         *
+         * @return *kIOReturnSuccess* once all are ready, *kIOReturnNotReady* while *powerPending* is set.
+         *         On any other error everything has been shut down.
+         */
         IOReturn continueBind() {
             for (size_t i = 0; i < mControllers; ++i) {
                 NativeSPIControllerFailure failure{};
@@ -41,14 +64,15 @@ namespace cirrus::transport {
                         return result;
                     }
                     fail(failure.reason, result, i, controllerSource(i), failure.detail);
-                    // Cancel pending peers when any controller fails.
                     shutdown();
                     return result;
                 }
             }
             return kIOReturnSuccess;
         }
+        /* @return Register port of amplifier *i*, *nullptr* if the index is out of range or a controller is pending */
         core::RegisterIO* registers(size_t i) const { return !powerPending() && i < mCount ? mRegisters[i] : nullptr; }
+        /* Reads an input pin of the amplifier. See *IntelSPIChipSelects::readGPIO*. */
         IOReturn readGPIO(IOACPIPlatformDevice* source, const char* property, size_t index, uint32_t& value) {
             value = 0;
             if (powerPending()) {
@@ -62,6 +86,14 @@ namespace cirrus::transport {
             }
             return kIOReturnUnsupported;
         }
+        /* Reads one register with a different clock or framing than the port of the amplifier
+         * @index Index of the amplifier
+         * @clockHz SPI clock, at most the clock from the ACPI resource
+         * @format Register framing to use
+         * @value Receives the register value, *0* on failure
+         *
+         * @return *kIOReturnSuccess* on success, an error code otherwise
+         */
         IOReturn readDiagnostic(size_t index, uint32_t clockHz, const core::RegisterMapConfig& format, uint32_t reg, uint32_t& value) {
             value = 0;
             if (powerPending()) {
@@ -89,129 +121,38 @@ namespace cirrus::transport {
             const auto& r = mResources.endpoints[i];
             return {core::BusTransportType::SPI, mPaths[i], 0, false, r.endpoint.chipSelect, r.endpoint.clockHz, r.endpoint.mode};
         }
+        /* Opens the controllers named in the _CRS of an amplifier device
+         * @amplifier ACPI device with one SPI resource per amplifier
+         * @owner Service that owns the controllers
+         * @format Register framing of the read-only ports
+         * @factory Creates the owner of a controller
+         *
+         * Check *powerPending* after success. *failure* explains an error.
+         *
+         * @return *kIOReturnSuccess* on success, an error code otherwise
+         */
         IOReturn bind(IOACPIPlatformDevice* amplifier, IOService* owner, const core::RegisterMapConfig& format,
                       NativeSPIControllerFactory factory = createNativeSPIController) {
             return bindImpl(amplifier, owner, &format, factory);
         }
-        // Controller inventory without guessing an unsupported AMP's register format.
-        // No register buses/maps or AMP transfers are created in this mode.
+        /* Same as *bind*, but creates no register ports. Used for a device without a registered driver. */
         IOReturn bindControllers(IOACPIPlatformDevice* amplifier, IOService* owner,
                                  NativeSPIControllerFactory factory = createNativeSPIController) {
             return bindImpl(amplifier, owner, nullptr, factory);
         }
 
-      private:
-        IOReturn bindImpl(IOACPIPlatformDevice* amplifier, IOService* owner, const core::RegisterMapConfig* format,
-                          NativeSPIControllerFactory factory) {
-            mFailure = {};
-            if (bound() || !amplifier || !owner || !factory || (format && !core::RegisterMap::isValidConfig(*format))) {
-                return fail("INVALID_BIND_ARGUMENT", kIOReturnBadArgument);
-            }
-            // _STA present/enabled. Do not turn on a firmware-disabled device.
-            if ((amplifier->getDeviceStatus() & 3) != 3) {
-                return fail("ACPI_DEVICE_DISABLED", kIOReturnNotReady);
-            }
-            OSObject* object = nullptr;
-            IOReturn ret = amplifier->evaluateObject("_CRS", &object);
-            auto* data = OSDynamicCast(OSData, object);
-            if (ret != kIOReturnSuccess || !data) {
-                OSSafeReleaseNULL(object);
-                return fail("ACPI_CRS_UNAVAILABLE", ret == kIOReturnSuccess ? kIOReturnNotFound : ret);
-            }
-            auto result = parseACPISPIResources(static_cast<const uint8_t*>(data->getBytesNoCopy()), data->getLength(), mResources);
-            object->release();
-            if (result != ACPISPIResult::Success) {
-                return fail("ACPI_SPI_RESOURCE_REJECTED", kIOReturnUnsupported, 0, nullptr, uint32_t(result));
-            }
-            for (size_t i = 0; i < mResources.count; ++i) {
-                auto& r = mResources.endpoints[i];
-                if (r.sourceIndex != 0) {
-                    fail("UNSUPPORTED_RESOURCE_SOURCE_INDEX", kIOReturnUnsupported, i, r.source, r.sourceIndex);
-                    shutdown();
-                    return mFailure.result;
-                }
-                // Multiple resources may share a controller, never the same CS.
-                for (size_t j = 0; j < i; ++j) {
-                    if (!strcmp(r.source, mResources.endpoints[j].source) &&
-                        r.endpoint.chipSelect == mResources.endpoints[j].endpoint.chipSelect) {
-                        fail("DUPLICATE_CHIP_SELECT", kIOReturnBadArgument, i, r.source, r.endpoint.chipSelect);
-                        shutdown();
-                        return mFailure.result;
-                    }
-                }
-                IOACPIPlatformDevice* target = resolve(amplifier, r.source);
-                if (!target) {
-                    fail("CONTROLLER_ACPI_PATH_UNRESOLVED_OR_AMBIGUOUS", kIOReturnNotFound, i, r.source);
-                    shutdown();
-                    return mFailure.result;
-                }
-                size_t slot = 0;
-                while (slot < mControllers && mTargets[slot] != target) {
-                    ++slot;
-                }
-                for (size_t j = 0; j < i; ++j) {
-                    if (mSlots[j] == slot && r.endpoint.chipSelect == mResources.endpoints[j].endpoint.chipSelect) {
-                        fail("DUPLICATE_CONTROLLER_CHIP_SELECT", kIOReturnBadArgument, i, r.source, r.endpoint.chipSelect);
-                        target->release();
-                        shutdown();
-                        return mFailure.result;
-                    }
-                }
-                char registryPath[256]{};
-                int length = sizeof(registryPath);
-                auto* plane = IORegistryEntry::getPlane("IOACPIPlane");
-                if (!target->getPath(registryPath, &length, plane) || !canonicalACPIPath(registryPath, mPaths[i], sizeof(mPaths[i]))) {
-                    fail("INVALID_CONTROLLER_ACPI_PATH", kIOReturnBadArgument, i, r.source);
-                    target->release();
-                    shutdown();
-                    return mFailure.result;
-                }
-                mSlots[i] = slot;
-                if (slot == mControllers) {
-                    // Adopt resolver retain, including failure path.
-                    mTargets[slot] = target;
-                    ++mControllers;
-                    auto* pci = findPCI(target, owner, factory == createNativeSPIController);
-                    NativeSPIControllerFailure failure{};
-                    mOwners[slot] = factory(target, pci, owner, failure);
-                    if (pci) {
-                        pci->release();
-                    }
-                    if (!mOwners[slot]) {
-                        ret = failure.result == kIOReturnSuccess ? kIOReturnNotReady : failure.result;
-                        fail(failure.reason, ret, i, r.source, failure.detail);
-                        shutdown();
-                        return ret;
-                    }
-                    mBus[slot] = &mOwners[slot]->controller();
-                } else {
-                    target->release();
-                }
-                if (!format) {
-                    ++mCount;
-                    continue;
-                }
-                // No board write permission is inferred from _CRS or HID.
-                mPorts[i] = new SPIRegisterBus(mBus[slot], r.endpoint);
-                if (!mPorts[i]) {
-                    fail("REGISTER_BUS_ALLOCATION_FAILED", kIOReturnNoMemory, i, r.source);
-                    shutdown();
-                    return mFailure.result;
-                }
-                mRegisters[i] = new core::RegisterMap(*mPorts[i], *format, false);
-                if (!mRegisters[i]) {
-                    fail("REGISTER_MAP_ALLOCATION_FAILED", kIOReturnNoMemory, i, r.source);
-                    shutdown();
-                    return mFailure.result;
-                }
-                ++mCount;
-            }
-            return kIOReturnSuccess;
-        }
-
-      public:
-        // Call before lending register ports to clients. Replaces the read-only
-        // discovery maps only after every endpoint has a verified board/driver.
+        /* Replaces the read-only ports with those of the registered drivers
+         * @registry Registry with the supported silicon drivers
+         * @board Board that permits this machine
+         * @actual Identity of this machine
+         * @deviceHid ACPI _HID of the amplifier device
+         * @allowWrites *false* to keep the ports read-only
+         *
+         * Call it once, before any port is handed out. Nothing changes unless every
+         * amplifier matches the board and has a driver.
+         *
+         * @return *kIOReturnSuccess* on success, an error code otherwise
+         */
         IOReturn configureAuthorized(const platform::AmplifierDriverRegistry& registry, const platform::BoardConfiguration& board,
                                      const platform::BoardIdentity& actual, const char* deviceHid, bool allowWrites = true) {
             if (powerPending()) {
@@ -247,8 +188,7 @@ namespace cirrus::transport {
                     result = fail("DIAGNOSTIC_DRIVER_WRITE_AUTHORIZATION_REJECTED", kIOReturnNotPermitted, i, e.controllerPath);
                     break;
                 }
-                // A shared firmware group needs one consistent silicon contract
-                // across all endpoints. Reject mixed semantics before any GPIO IO.
+                // The amplifiers share the reset pins, so their drivers must agree on the pulse.
                 if (i && reset != definition->firmwareReset) {
                     result = fail("INCONSISTENT_GPIO_RESET_CONTRACT", kIOReturnUnsupported, i);
                     break;
@@ -279,6 +219,11 @@ namespace cirrus::transport {
             mResetSequence = reset;
             return kIOReturnSuccess;
         }
+        /* Pulses the reset pins if the driver asks for it
+         * @source ACPI device of the amplifier
+         *
+         * @return *kIOReturnSuccess* if the reset was sent or none is needed, an error code otherwise
+         */
         IOReturn prepareHardware(IOACPIPlatformDevice* source) {
             if (powerPending()) {
                 return kIOReturnNotReady;
@@ -290,8 +235,8 @@ namespace cirrus::transport {
                 return kIOReturnSuccess;
             }
             const auto& reset = *mResetSequence;
-            if (!source || !reset.property || !*reset.property || !reset.assertionMs || !reset.settleMs || reset.assertionMs > 100 ||
-                reset.settleMs > 100) {
+            if (!source || !reset.property || !*reset.property || !reset.assertionMs || !reset.settleMs ||
+                reset.assertionMs > kMaxResetDelayMs || reset.settleMs > kMaxResetDelayMs) {
                 return fail("INVALID_GPIO_RESET_CONTRACT", kIOReturnBadArgument);
             }
             NativeSPIControllerOwner* gpioOwner = nullptr;
@@ -312,7 +257,7 @@ namespace cirrus::transport {
             if (result == kIOReturnSuccess) {
                 IOSleep(reset.assertionMs);
             }
-            // Best-effort release even if assertion failed partway through a group.
+            // Release the pins even if only some of them were asserted.
             const auto released = gpioOwner->writeGPIOGroup(!reset.assertedLevel);
             if (result == kIOReturnSuccess) {
                 result = released;
@@ -323,6 +268,7 @@ namespace cirrus::transport {
             IOSleep(reset.settleMs);
             return kIOReturnSuccess;
         }
+        /* @return *true* if every controller answers register reads */
         bool accessible() {
             if (!bound() || powerPending()) {
                 return false;
@@ -342,6 +288,10 @@ namespace cirrus::transport {
                 }
             }
         }
+        /* Powers the controllers up again after *suspend*
+         *
+         * @return *kIOReturnSuccess* once all are ready. Call it again while *powerPending* is set.
+         */
         IOReturn resume() {
             mFailure = {};
             for (size_t i = mResumeSlot; i < mControllers; ++i) {
@@ -384,64 +334,107 @@ namespace cirrus::transport {
         }
 
       private:
-        NativeSPIHost(const NativeSPIHost&) = delete;
-        NativeSPIHost& operator=(const NativeSPIHost&) = delete;
-
-      public:
-        NativeSPIHost() = default;
-
-      private:
-        size_t mResumeSlot{0};
-        static IOACPIPlatformDevice* resolve(IOACPIPlatformDevice* device, const char* source) {
-            auto* plane = IORegistryEntry::getPlane("IOACPIPlane");
-            if (!device || !source || !plane) {
-                return nullptr;
+        IOReturn bindImpl(IOACPIPlatformDevice* amplifier, IOService* owner, const core::RegisterMapConfig* format,
+                          NativeSPIControllerFactory factory) {
+            mFailure = {};
+            if (bound() || !amplifier || !owner || !factory || (format && !core::RegisterMap::isValidConfig(*format))) {
+                return fail("INVALID_BIND_ARGUMENT", kIOReturnBadArgument);
             }
-            IORegistryEntry* scope = device;
-            do {
-                char registryPath[256]{}, canonical[256]{}, wanted[256]{};
-                int length = sizeof(registryPath);
-                if (!scope->getPath(registryPath, &length, plane) || !canonicalACPIPath(registryPath, canonical, sizeof(canonical)) ||
-                    !resolveACPIPath(canonical, source, wanted, sizeof(wanted))) {
-                    return nullptr;
+            if (!isACPIDeviceEnabled(uint32_t(amplifier->getDeviceStatus()))) {
+                return fail("ACPI_DEVICE_DISABLED", kIOReturnNotReady);
+            }
+            OSObject* object = nullptr;
+            IOReturn ret = amplifier->evaluateObject("_CRS", &object);
+            auto* data = OSDynamicCast(OSData, object);
+            if (ret != kIOReturnSuccess || !data) {
+                OSSafeReleaseNULL(object);
+                return fail("ACPI_CRS_UNAVAILABLE", ret == kIOReturnSuccess ? kIOReturnNotFound : ret);
+            }
+            auto result = parseACPISPIResources(static_cast<const uint8_t*>(data->getBytesNoCopy()), data->getLength(), mResources);
+            object->release();
+            if (result != ACPISPIResult::Success) {
+                return fail("ACPI_SPI_RESOURCE_REJECTED", kIOReturnUnsupported, 0, nullptr, uint32_t(result));
+            }
+            for (size_t i = 0; i < mResources.count; ++i) {
+                auto& r = mResources.endpoints[i];
+                if (r.sourceIndex != 0) {
+                    fail("UNSUPPORTED_RESOURCE_SOURCE_INDEX", kIOReturnUnsupported, i, r.source, r.sourceIndex);
+                    shutdown();
+                    return mFailure.result;
                 }
-                auto* it = IORegistryIterator::iterateOver(IORegistryEntry::getRegistryRoot(), plane, kIORegistryIterateRecursively);
-                if (!it) {
-                    return nullptr;
-                }
-                IOACPIPlatformDevice* found = nullptr;
-                bool duplicate = false;
-                while (auto* entry = it->getNextObject()) {
-                    auto* candidate = cirrus::support::acpiDeviceCast(entry);
-                    char path[256]{}, normal[256]{};
-                    length = sizeof(path);
-                    if (candidate && candidate->getPath(path, &length, plane) && canonicalACPIPath(path, normal, sizeof(normal)) &&
-                        !strcmp(normal, wanted)) {
-                        if (found) {
-                            duplicate = true;
-                            break;
-                        }
-                        found = candidate;
+                for (size_t j = 0; j < i; ++j) {
+                    if (!strcmp(r.source, mResources.endpoints[j].source) &&
+                        r.endpoint.chipSelect == mResources.endpoints[j].endpoint.chipSelect) {
+                        fail("DUPLICATE_CHIP_SELECT", kIOReturnBadArgument, i, r.source, r.endpoint.chipSelect);
+                        shutdown();
+                        return mFailure.result;
                     }
                 }
-                if (found && !duplicate) {
-                    found->retain();
+                auto* target = resolveACPIDevice(amplifier, r.source);
+                if (!target) {
+                    fail("CONTROLLER_ACPI_PATH_UNRESOLVED_OR_AMBIGUOUS", kIOReturnNotFound, i, r.source);
+                    shutdown();
+                    return mFailure.result;
                 }
-                it->release();
-                if (duplicate) {
-                    return nullptr;
+                size_t slot = 0;
+                while (slot < mControllers && mTargets[slot] != target) {
+                    ++slot;
                 }
-                if (found) {
-                    return found;
+                for (size_t j = 0; j < i; ++j) {
+                    if (mSlots[j] == slot && r.endpoint.chipSelect == mResources.endpoints[j].endpoint.chipSelect) {
+                        fail("DUPLICATE_CONTROLLER_CHIP_SELECT", kIOReturnBadArgument, i, r.source, r.endpoint.chipSelect);
+                        target->release();
+                        shutdown();
+                        return mFailure.result;
+                    }
                 }
-                if (*source == '\\' || *source == '^') {
-                    break;
+                if (!canonicalACPIPath(target, mPaths[i])) {
+                    fail("INVALID_CONTROLLER_ACPI_PATH", kIOReturnBadArgument, i, r.source);
+                    target->release();
+                    shutdown();
+                    return mFailure.result;
                 }
-                scope = scope->getParentEntry(plane);
-            } while (scope);
-            return nullptr;
+                mSlots[i] = slot;
+                if (slot == mControllers) {
+                    mTargets[slot] = target;
+                    ++mControllers;
+                    auto* pci = findPCI(target, owner, factory == createNativeSPIController);
+                    NativeSPIControllerFailure failure{};
+                    mOwners[slot] = factory(target, pci, owner, failure);
+                    if (pci) {
+                        pci->release();
+                    }
+                    if (!mOwners[slot]) {
+                        ret = failure.result == kIOReturnSuccess ? kIOReturnNotReady : failure.result;
+                        fail(failure.reason, ret, i, r.source, failure.detail);
+                        shutdown();
+                        return ret;
+                    }
+                    mBus[slot] = &mOwners[slot]->controller();
+                } else {
+                    target->release();
+                }
+                if (!format) {
+                    ++mCount;
+                    continue;
+                }
+                mPorts[i] = new SPIRegisterBus(mBus[slot], r.endpoint);
+                if (!mPorts[i]) {
+                    fail("REGISTER_BUS_ALLOCATION_FAILED", kIOReturnNoMemory, i, r.source);
+                    shutdown();
+                    return mFailure.result;
+                }
+                mRegisters[i] = new core::RegisterMap(*mPorts[i], *format, false);
+                if (!mRegisters[i]) {
+                    fail("REGISTER_MAP_ALLOCATION_FAILED", kIOReturnNoMemory, i, r.source);
+                    shutdown();
+                    return mFailure.result;
+                }
+                ++mCount;
+            }
+            return kIOReturnSuccess;
         }
-
+        /* @return PCI device behind an ACPI controller, retained for the caller, *nullptr* if there is none or more than one */
         static IOPCIDevice* findPCI(IOACPIPlatformDevice* target, IOService* owner, bool allowWait = true) {
             auto* matching = IOService::serviceMatching("IOPCIDevice");
             auto* it = matching ? IOService::getMatchingServices(matching) : nullptr;
@@ -451,7 +444,8 @@ namespace cirrus::transport {
             unsigned visited = 0, castable = 0;
             IOPCIDevice* found = nullptr;
             bool duplicate = false;
-            char targetPath[256]{}, targetName[256]{};
+            // The acpi-path property holds the registry form of the path, so both forms are needed.
+            char targetPath[kACPIPathBytes]{}, targetName[kACPIPathBytes]{};
             int length = sizeof(targetPath);
             auto* plane = IORegistryEntry::getPlane("IOACPIPlane");
             const bool havePath =
@@ -465,7 +459,7 @@ namespace cirrus::transport {
                 bool matches = pci && pci->getProperty("acpi-device") == target;
                 if (pci && !matches && havePath) {
                     auto* path = OSDynamicCast(OSString, pci->getProperty("acpi-path"));
-                    char canonical[256]{};
+                    char canonical[kACPIPathBytes]{};
                     matches =
                         path && canonicalACPIPath(path->getCStringNoCopy(), canonical, sizeof(canonical)) && !strcmp(canonical, targetName);
                 }
@@ -497,9 +491,7 @@ namespace cirrus::transport {
                                                                              : "NOT_PUBLISHED_OR_UNMATCHED");
             }
             if (allowWait && !found && !duplicate && havePath && !nativeSPIControllerHasACPIContract(target)) {
-                // ACPI nubs can match before PCI enumeration has published the
-                // corresponding service. Wait only for this exact registry path,
-                // with a finite deadline; never substitute another PCI device.
+                // The ACPI device can appear before its PCI device. Wait for that one path only.
                 auto* waitMatching = IOService::serviceMatching("IOPCIDevice");
                 auto* properties = OSDictionary::withCapacity(1);
                 auto* path = OSString::withCString(targetPath);
@@ -509,11 +501,10 @@ namespace cirrus::transport {
                     if (owner) {
                         owner->setProperty("Cirrus_SPI_PCI_Lookup_Status", "WAITING_PUBLICATION");
                     }
-                    auto* service = IOService::waitForMatchingService(waitMatching, 30000000000ULL);
+                    auto* service = IOService::waitForMatchingService(waitMatching, kPCIPublicationTimeoutNs);
                     auto* waitedPCI = cirrus::support::pciDeviceCast(service);
                     if (waitedPCI) {
-                        // Recheck identity and uniqueness after publication rather
-                        // than trusting whichever service woke the wait first.
+                        // Check again that exactly one device matches.
                         auto* validated = findPCI(target, owner, false);
                         if (validated == waitedPCI) {
                             found = validated;
@@ -567,11 +558,11 @@ namespace cirrus::transport {
             }
             return result;
         }
-        // Copy failure context before shutdown clears discovery paths/resources.
-        // No hardware traffic or log allocation occurs during error reporting.
         Failure mFailure{};
         ACPISPIResources mResources{};
         size_t mCount{0}, mControllers{0};
+        // Next controller that *resume* powers up.
+        size_t mResumeSlot{0};
         bool mAuthorized{false};
         bool mWritable{false};
         const platform::FirmwareResetSequence* mResetSequence{nullptr};
@@ -581,6 +572,6 @@ namespace cirrus::transport {
         core::RegisterMap* mRegisters[ACPISPIResources::kMaxEndpoints]{};
         SPIRegisterBus* mPorts[ACPISPIResources::kMaxEndpoints]{};
         size_t mSlots[ACPISPIResources::kMaxEndpoints]{};
-        char mPaths[ACPISPIResources::kMaxEndpoints][256]{};
+        char mPaths[ACPISPIResources::kMaxEndpoints][kACPIPathBytes]{};
     };
 }

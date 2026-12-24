@@ -43,6 +43,8 @@ preamble = r"""
 #include <map>
 #include "Diagnostics/DiagnosticTypes.hpp"
 #include "Diagnostics/AttachmentState.hpp"
+#include "Diagnostics/PropertyPublishing.hpp"
+#include "Service/ServiceTiming.hpp"
 #include "Devices/Amplifiers/CS35L41/Hardware/Registers.hpp"
 #include "Devices/Amplifiers/CS35L41/CS35L41Device.hpp"
 #include "Devices/Amplifiers/CS35L41/Playback.hpp"
@@ -55,6 +57,7 @@ struct OSString {
     void release() { delete this; }
 };
 using namespace cirrus::diagnostics;
+namespace core = cirrus::core;
 using namespace cirrus::devices::amplifiers::cs35l41;
 bool gCirrusDebug = false;
 """
@@ -141,6 +144,7 @@ public:
         return !fail(a,"otp-timeout");
     }
     uint32_t calculateRegistersCRC32(CS35L41Amp&) { return 0; }
+    void publishRegisterChecksum(CS35L41Amp&,const char*,uint32_t) {}
     bool bootArgEnabled(const char* s) {
         return (strcmp(s,"-cirrusnodsp")==0) ? bypass :
                (strcmp(s,"-cirrusro")==0) ? readonly : false;
@@ -171,10 +175,10 @@ public:
     void initializeFirmware(CS35L41Amp& a) {
         ++uploads;
         a.firmwareValidated=a.dspAlive=!fail(a,"upload");
-        a.monitorCount=a.dspAlive?1:0;
+        a.dspMode=a.dspAlive;
         a.haloStateRegister=0x02800398; a.haloHeartbeatRegister=0x0280039C;
         if(a.firmwareValidated && phase=="firmware") {
-            a.dspAlive=false; a.monitorCount=0; stopAfterDebugStage("firmware");
+            a.dspAlive=false; a.dspMode=false; stopAfterDebugStage("firmware");
         }
     }
     bool powerUpAmplifier(CS35L41Amp& a) {
@@ -194,7 +198,7 @@ public:
         return !cleanupError;
     }
     bool stopDSP(CS35L41Amp& a) {
-        ++halts[a.address]; a.dspAlive=false; a.monitorCount=0;
+        ++halts[a.address]; a.dspAlive=false; a.dspMode=false;
         return !haltError;
     }
     void publishDriverVerdict();
@@ -285,11 +289,11 @@ int main() {
         CirrusAudioFixup d;
         d.failStage=stage;
         auto& a=d.mAmplifiers[0];
-        a.initialized=a.firmwareValidated=a.dspAlive=true; a.monitorCount=1;
+        a.initialized=a.firmwareValidated=a.dspAlive=true; a.dspMode=true;
         a.haloStateRegister=0xDEAD; a.diagnosticControlCount=1;
         d.bringUpAmplifiers();
         std::string prefix=std::string(stage)+": ";
-        check(!a.initialized && !a.firmwareValidated && !a.dspAlive && a.monitorCount==0,prefix+"invalidate readiness");
+        check(!a.initialized && !a.firmwareValidated && !a.dspAlive && !a.dspMode,prefix+"invalidate readiness");
         check(a.playbackFaulted,prefix+"latch failure before returning");
         check(d.stops[0]>0 && d.halts[0]>0 && d.muted[0] && !d.powered[0],prefix+"synchronous output/core cleanup");
         check(a.haloStateRegister==0 && a.haloHeartbeatRegister==0 && a.diagnosticControlCount==0,prefix+"invalidate control addresses");
@@ -302,7 +306,7 @@ int main() {
     bypass.bypass=true; bypass.bringUpAmplifiers();
     check(bypass.discoveries==0 && bypass.uploads==0,"explicit bypass skips firmware and coefficient loading");
     for(auto& a:bypass.mAmplifiers) {
-        check(a.initialized && !a.dspAlive && !a.firmwareValidated && a.monitorCount==0,"explicit bypass leaves DSP halted");
+        check(a.initialized && !a.dspAlive && !a.firmwareValidated && !a.dspMode,"explicit bypass leaves DSP halted");
         check(bypass.halts[a.address]>0,"explicit bypass verifies core stop");
     }
     check(bypass.properties["Cirrus_Driver_Verdict"]=="READY_BYPASS_EXPLICIT","explicit bypass verdict");

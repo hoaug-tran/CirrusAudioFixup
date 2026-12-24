@@ -37,7 +37,7 @@ bool CirrusAudioFixup::bindAmplifierDrivers() {
     if (!mPlatformAuthorized || !mPlatformProfile || !mAmplifierCount || mAmplifierCount > kMaxAmplifiers) {
         return false;
     }
-    cirrus::platform::BoardIdentity actual{uint16_t(mPlatformSubsystemId >> 16), uint16_t(mPlatformSubsystemId), mPlatformProfile->acpiHid};
+    const auto actual = cirrus::platform::makeBoardIdentity(mPlatformSubsystemId, mPlatformProfile->acpiHid);
     if (!mNativeSPI.bound()) {
         int length = sizeof(mRuntimeControllerPath);
         if (!mProvider->getPath(mRuntimeControllerPath, &length, gIOServicePlane)) {
@@ -66,8 +66,7 @@ bool CirrusAudioFixup::bindAmplifierDrivers() {
             amp.endpoint = {cirrus::core::BusTransportType::I2C, mRuntimeControllerPath, amp.address};
             mRuntimeBindings[i] = {amp.endpoint, amp.deviceId, uint32_t(amp.channel), 1, amp.name, mPlatformProfile->acpiHid, 2};
         }
-        // The legacy allowlist authorizes only its compiled reference routing,
-        // reset/power and firmware-selection plan. No new board is inferred.
+        // Boards without a configuration of their own use the fixed two-amplifier layout of their profile.
         mRuntimeBoard = {actual, mRuntimeBindings, mAmplifierCount, true, true, true};
     }
     const cirrus::platform::AmplifierDriverContext* contexts[kMaxAmplifiers]{};
@@ -91,10 +90,6 @@ bool CirrusAudioFixup::bindAmplifierDrivers() {
             break;
         }
         if (amp.endpoint.transport == cirrus::core::BusTransportType::I2C) {
-            delete mI2CMaps[i];
-            mI2CMaps[i] = nullptr;
-            delete mI2CBuses[i];
-            mI2CBuses[i] = nullptr;
             amp.registerIO = nullptr;
             if (!mI2CController) {
                 mI2CController = createI2CController();
@@ -103,15 +98,7 @@ bool CirrusAudioFixup::bindAmplifierDrivers() {
                 ret = kIOReturnNoMemory;
                 break;
             }
-            mI2CBuses[i] = new cirrus::transport::I2CRegisterBus(mI2CController, {amp.endpoint.i2cAddress, amp.endpoint.tenBitAddress});
-            if (!mI2CBuses[i]) {
-                ret = kIOReturnNoMemory;
-                break;
-            }
-            mI2CMaps[i] = new cirrus::core::RegisterMap(*mI2CBuses[i], *definition->format(amp.endpoint.transport), true);
-            if (!mI2CMaps[i]) {
-                delete mI2CBuses[i];
-                mI2CBuses[i] = nullptr;
+            if (!openI2CEndpoint(i, amp.endpoint, *definition->format(amp.endpoint.transport), true)) {
                 ret = kIOReturnNoMemory;
                 break;
             }
@@ -155,11 +142,9 @@ bool CirrusAudioFixup::bindAmplifierDrivers() {
         ret = mAmplifierManager.bind(mDriverRegistry, contexts, mAmplifierCount);
         const auto& failure = mAmplifierManager.bindFailure();
         setProperty("Cirrus_Runtime_Bind_Reason", failure.reason);
-        setProperty("Cirrus_Runtime_Bind_Index", uint64_t(uint32_t(failure.index)), 32);
+        cirrus::diagnostics::publishNumber(*this, "Cirrus_Runtime_Bind_Index", failure.index);
         if (ret != kIOReturnSuccess) {
             recordAttachmentFailure("BINDING", failure.reason, ret, uint32_t(failure.index), "AMP_SLOT");
-        }
-        if (ret != kIOReturnSuccess) {
             CIRRUS_ERR("driver binding rejected: index=%lu reason=%s ret=0x%08X", static_cast<unsigned long>(failure.index), failure.reason,
                        ret);
         }
@@ -169,7 +154,7 @@ bool CirrusAudioFixup::bindAmplifierDrivers() {
     for (auto* context : contexts) {
         delete context;
     }
-    setProperty("Cirrus_Runtime_Bind_Return", uint64_t(uint32_t(ret)), 32);
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_Runtime_Bind_Return", ret);
     if (ret != kIOReturnSuccess) {
         CIRRUS_ERR("amplifier runtime bind rejected: profile=%s endpoints=%lu ret=0x%08X", mPlatformProfile->name,
                    static_cast<unsigned long>(mAmplifierCount), ret);
@@ -180,6 +165,29 @@ bool CirrusAudioFixup::bindAmplifierDrivers() {
     return true;
 }
 
+bool CirrusAudioFixup::openI2CEndpoint(size_t slot, const cirrus::core::BusEndpoint& endpoint,
+                                       const cirrus::core::RegisterMapConfig& format, bool allowWrites) {
+    closeI2CEndpoint(slot);
+    mI2CBuses[slot] = new cirrus::transport::I2CRegisterBus(mI2CController, {endpoint.i2cAddress, endpoint.tenBitAddress});
+    if (!mI2CBuses[slot]) {
+        return false;
+    }
+    mI2CMaps[slot] = new cirrus::core::RegisterMap(*mI2CBuses[slot], format, allowWrites);
+    if (!mI2CMaps[slot]) {
+        closeI2CEndpoint(slot);
+        return false;
+    }
+    return true;
+}
+
+void CirrusAudioFixup::closeI2CEndpoint(size_t slot) {
+    // The map borrows the bus.
+    delete mI2CMaps[slot];
+    mI2CMaps[slot] = nullptr;
+    delete mI2CBuses[slot];
+    mI2CBuses[slot] = nullptr;
+}
+
 void CirrusAudioFixup::releaseAmplifierDrivers() {
     const bool wasBound = mAmplifierManager.bound();
     IOReturn ret = mAmplifierManager.unbind();
@@ -188,7 +196,7 @@ void CirrusAudioFixup::releaseAmplifierDrivers() {
         mAttachment.amplifier = "DRIVERS_UNBOUND";
         publishAttachmentStatus();
     }
-    setProperty("Cirrus_Runtime_Release_Return", uint64_t(uint32_t(ret)), 32);
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_Runtime_Release_Return", ret);
     if (ret != kIOReturnSuccess) {
         CIRRUS_ERR("amplifier runtime teardown incomplete: ret=0x%08X; retained failure evidence", ret);
     }
@@ -203,10 +211,7 @@ void CirrusAudioFixup::releaseAmplifierDrivers() {
         if (mI2CMaps[i]) {
             mAmplifiers[i].registerIO = nullptr;
         }
-        delete mI2CMaps[i];
-        mI2CMaps[i] = nullptr;
-        delete mI2CBuses[i];
-        mI2CBuses[i] = nullptr;
+        closeI2CEndpoint(i);
     }
     delete mI2CController;
     mI2CController = nullptr;
@@ -246,6 +251,55 @@ bool CirrusAudioFixup::prepareDiscoveredI2CReset() {
     return ready;
 }
 
+void CirrusAudioFixup::suspendCommunication() {
+    mNativeSPI.suspend();
+    if (mNativeSPI.bound()) {
+        mAttachment.communication = "SUSPENDED";
+    } else if (mI2CController) {
+        mAttachment.communication = "PROVIDER_PM_OWNED";
+    }
+    publishAttachmentStatus();
+    if (mNativeSPI.bound()) {
+        setProperty("Cirrus_SPI_Status", "SUSPENDED");
+    }
+}
+
+bool CirrusAudioFixup::resumeCommunication() {
+    IOReturn ret = mNativeSPI.resume();
+    mResumePending = ret != kIOReturnSuccess && mNativeSPI.powerPending();
+    if (mResumePending) {
+        setProperty("Cirrus_SPI_Status", "WAKE_WAITING_POWER");
+        mAttachment.communication = "WAITING_POWER";
+        publishAttachmentStatus();
+        return false;
+    }
+    if (mNativeSPI.bound()) {
+        cirrus::diagnostics::publishNumber(*this, "Cirrus_SPI_Wake_Return", ret);
+        setProperty("Cirrus_SPI_Status",
+                    ret == kIOReturnSuccess ? (mPlatformAuthorized ? "BOUND_AUTHORIZED" : "BOUND_READ_ONLY") : "WAKE_FAILED");
+        const auto& failure = mNativeSPI.failure();
+        publishSPIFailure();
+        mAttachment.communication = ret == kIOReturnSuccess ? (mPlatformAuthorized ? "READY" : "READ_ONLY") : "FAILED";
+        publishAttachmentStatus();
+        if (ret != kIOReturnSuccess) {
+            recordAttachmentFailure("CONTROLLER_PM", failure.reason, ret, uint32_t(failure.index), "CONTROLLER_SLOT");
+            CIRRUS_ERR("SPI wake blocked: reason=%s controller=%lu detail=0x%08X ret=0x%08X; amplifiers remain suspended", failure.reason,
+                       static_cast<unsigned long>(failure.index), failure.detail, ret);
+        } else if (mPlatformAuthorized && !bootArgEnabled("-cirrusro") && !bootArgStrEquals("-cirrusphase", "probe")) {
+            if (!performPlatformHardwareReset()) {
+                mAttachment.communication = "FAILED";
+                publishAttachmentStatus();
+                CIRRUS_ERR("SPI wake hardware reset failed; amplifiers remain suspended");
+                return false;
+            }
+        }
+    }
+    if (!mNativeSPI.bound()) {
+        return resumeI2CCommunication();
+    }
+    return ret == kIOReturnSuccess;
+}
+
 bool CirrusAudioFixup::resumeI2CCommunication() {
     if (!mProvider) {
         return false;
@@ -268,6 +322,70 @@ bool CirrusAudioFixup::resumeI2CCommunication() {
     return true;
 }
 
+bool CirrusAudioFixup::pulseResetOutput(volatile uint32_t& pin, const cirrus::platform::ResetControllerQuirk& quirk) {
+    // An unmapped register reads as all ones.
+    constexpr uint32_t kUnavailable = 0xFFFFFFFFU;
+    // The interrupt and wake status bits of the AMD GPIO register are cleared by writing 1. Write 0 to keep them.
+    constexpr uint32_t kGpioStatusMask = (1U << 28) | (1U << 29);
+    const uint32_t outputEnable = 1U << quirk.outputEnableBit;
+    const uint32_t outputHigh = 1U << quirk.assertClearBit;
+
+    uint32_t value = pin;
+    setProperty("Cirrus_Platform_Reset_Old", value, 32);
+    if (value == kUnavailable) {
+        return false;
+    }
+    pin = (value & ~(kGpioStatusMask | outputHigh)) | outputEnable;
+    OSSynchronizeIO();
+    const uint32_t verifyLow = pin;
+    setProperty("Cirrus_Platform_Reset_VerifyLow", verifyLow, 32);
+    IOSleep(quirk.settleMs);
+
+    value = pin;
+    if (value == kUnavailable) {
+        return false;
+    }
+    pin = (value & ~kGpioStatusMask) | outputHigh | outputEnable;
+    OSSynchronizeIO();
+    const uint32_t verifyHigh = pin;
+    setProperty("Cirrus_Platform_Reset_VerifyHigh", verifyHigh, 32);
+    return !(verifyLow & outputHigh) && (verifyHigh & outputHigh);
+}
+
+bool CirrusAudioFixup::pulseResetController(const cirrus::platform::ResetControllerQuirk& quirk) {
+    OSDictionary* matching = IOService::nameMatching(quirk.controllerName);
+    if (!matching) {
+        return false;
+    }
+    OSIterator* iterator = IOService::getMatchingServices(matching);
+    matching->release();
+    if (!iterator) {
+        return false;
+    }
+    bool verified = false;
+    // The iterator owns the controller until it is released.
+    auto* controller = OSDynamicCast(IOService, iterator->getNextObject());
+    if (controller && controller->open(this)) {
+        IOMemoryDescriptor* memory = controller->getDeviceMemoryWithIndex(0);
+        const uint64_t requiredBytes = (uint64_t(quirk.registerIndex) + 1) * sizeof(uint32_t);
+        if (memory && memory->getLength() >= quirk.minMemoryLength && memory->getLength() >= requiredBytes &&
+            memory->prepare() == kIOReturnSuccess) {
+            if (IOMemoryMap* map = memory->map()) {
+                const auto address = static_cast<uintptr_t>(map->getVirtualAddress());
+                if (address && address % sizeof(uint32_t) == 0) {
+                    verified = pulseResetOutput(reinterpret_cast<volatile uint32_t*>(address)[quirk.registerIndex], quirk);
+                    CIRRUS_LOG("platform hardware reset quirk %s %s", quirk.controllerName, verified ? "verified" : "not verified");
+                }
+                map->release();
+            }
+            memory->complete();
+        }
+        controller->close(this);
+    }
+    iterator->release();
+    return verified;
+}
+
 bool CirrusAudioFixup::performPlatformHardwareReset() {
     if (bootArgEnabled("-cirrusro") || bootArgStrEquals("-cirrusphase", "probe")) {
         setProperty("Cirrus_Reset_Policy", bootArgEnabled("-cirrusro") ? "SKIPPED_READ_ONLY" : "SKIPPED_PROBE_PHASE");
@@ -281,7 +399,7 @@ bool CirrusAudioFixup::performPlatformHardwareReset() {
     if (mNativeSPI.bound()) {
         setProperty("Cirrus_SPI_Reset_Sequence", "BEGIN");
         const auto result = mNativeSPI.prepareHardware(cirrus::support::acpiDeviceCast(mProvider));
-        setProperty("Cirrus_SPI_Reset_Sequence_Return", uint64_t(uint32_t(result)), 32);
+        cirrus::diagnostics::publishNumber(*this, "Cirrus_SPI_Reset_Sequence_Return", result);
         setProperty("Cirrus_SPI_Reset_Sequence", result == kIOReturnSuccess ? "COMPLETE" : "FAILED");
         if (result != kIOReturnSuccess) {
             recordAttachmentFailure("RESET", mNativeSPI.failure().reason, result);
@@ -291,76 +409,9 @@ bool CirrusAudioFixup::performPlatformHardwareReset() {
     if (mDiscoveredBoard) {
         return prepareDiscoveredI2CReset();
     }
-    const cirrus::platform::ResetControllerQuirk* quirkPtr = mPlatformProfile ? mPlatformProfile->resetQuirk : nullptr;
-    if (quirkPtr) {
-        const cirrus::platform::ResetControllerQuirk& quirk = *quirkPtr;
-        OSDictionary* dict = IOService::nameMatching(quirk.controllerName);
-        if (!dict) {
-            return false;
-        }
-
-        OSIterator* iter = IOService::getMatchingServices(dict);
-        dict->release();
-        if (!iter) {
-            return false;
-        }
-
-        IOService* controller = OSDynamicCast(IOService, iter->getNextObject());
-        if (!controller) {
-            iter->release();
-            return false;
-        }
-
-        bool verified = false;
-        if (controller->open(this)) {
-            IOMemoryDescriptor* bmd = controller->getDeviceMemoryWithIndex(0);
-            const uint64_t requiredBytes = uint64_t(quirk.registerIndex) * 4ULL + 4ULL;
-            if (bmd && bmd->getLength() >= quirk.minMemoryLength && bmd->getLength() >= requiredBytes) {
-                if (bmd->prepare() == kIOReturnSuccess) {
-                    IOMemoryMap* map = bmd->map();
-                    if (map) {
-                        const uintptr_t address = static_cast<uintptr_t>(map->getVirtualAddress());
-                        if (address && (address & 3) == 0) {
-                            volatile UInt32* base = reinterpret_cast<volatile UInt32*>(address);
-                            // Clear pinctrl-amd W1C interrupt/wake status bits before writeback.
-                            constexpr UInt32 kAmdGpioStatusMask = (1U << 28) | (1U << 29);
-                            UInt32 value = base[quirk.registerIndex];
-                            setProperty("Cirrus_Platform_Reset_Old", value, 32);
-                            if (value != 0xFFFFFFFFU) {
-                                value &= ~(kAmdGpioStatusMask | (1U << quirk.assertClearBit));
-                                value |= (1U << quirk.outputEnableBit);
-                                base[quirk.registerIndex] = value;
-                                OSSynchronizeIO();
-                                UInt32 verifyLow = base[quirk.registerIndex];
-                                setProperty("Cirrus_Platform_Reset_VerifyLow", verifyLow, 32);
-
-                                IOSleep(quirk.settleMs);
-
-                                value = base[quirk.registerIndex];
-                                if (value != 0xFFFFFFFFU) {
-                                    value &= ~kAmdGpioStatusMask;
-                                    value |= (1U << quirk.assertClearBit);
-                                    value |= (1U << quirk.outputEnableBit);
-                                    base[quirk.registerIndex] = value;
-                                    OSSynchronizeIO();
-                                    UInt32 verifyHigh = base[quirk.registerIndex];
-                                    setProperty("Cirrus_Platform_Reset_VerifyHigh", verifyHigh, 32);
-
-                                    verified = ((verifyLow & (1U << quirk.assertClearBit)) == 0) &&
-                                               ((verifyHigh & (1U << quirk.assertClearBit)) != 0);
-                                }
-                            }
-                            CIRRUS_LOG("platform hardware reset quirk %s %s", quirk.controllerName, verified ? "verified" : "not verified");
-                        }
-                        map->release();
-                    }
-                    bmd->complete();
-                }
-            }
-            controller->close(this);
-        }
-        iter->release();
-        return verified;
+    const cirrus::platform::ResetControllerQuirk* quirk = mPlatformProfile ? mPlatformProfile->resetQuirk : nullptr;
+    if (quirk) {
+        return pulseResetController(*quirk);
     }
 
     CIRRUS_LOG(
@@ -407,14 +458,8 @@ void CirrusAudioFixup::resolvePlatformProfile() {
     PE_parse_boot_argn("-cirrusssid", &pciSubsystemId, sizeof(pciSubsystemId));
 #endif
     if (!pciSubsystemId) {
-        IOService* controller = getAudioController();
-        if (auto* pci =
-#if defined(KERNEL)
-                controller ? static_cast<IOPCIDevice*>(controller->metaCast("IOPCIDevice")) : nullptr
-#else
-                OSDynamicCast(IOPCIDevice, controller)
-#endif
-        ) {
+        IOService* controller = audioController();
+        if (auto* pci = cirrus::support::pciDeviceCast(controller)) {
             pciSubsystemId =
                 (uint32_t(pci->configRead16(kIOPCIConfigSubSystemVendorID)) << 16) | pci->configRead16(kIOPCIConfigSubSystemID);
         }
@@ -446,7 +491,7 @@ void CirrusAudioFixup::resolvePlatformProfile() {
     }
     if (mDiscoveredBoard && acpiHid) {
         const uint32_t subsystemId = acpi ? acpiSubsystemId : pciSubsystemId;
-        const cirrus::platform::BoardIdentity identity{uint16_t(subsystemId >> 16), uint16_t(subsystemId), acpiHid};
+        const auto identity = cirrus::platform::makeBoardIdentity(subsystemId, acpiHid);
         if (mDiscoveredBoard->configuration.permits(identity)) {
             mPlatformProfile = &mDiscoveredProfile;
         }
@@ -454,7 +499,7 @@ void CirrusAudioFixup::resolvePlatformProfile() {
     mPlatformSubsystemId =
         (mPlatformProfile->identitySource == cirrus::platform::BoardIdentitySource::ACPI && acpi) ? acpiSubsystemId : pciSubsystemId;
     mPlatformAuthorized = cirrus::platform::permitsHardwareInitialization(*mPlatformProfile, mPlatformSubsystemId);
-    setProperty("Cirrus_Platform_ACPI_SSID", uint64_t(acpiSubsystemId), 32);
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_Platform_ACPI_SSID", acpiSubsystemId);
     setProperty("Cirrus_Platform_Identity_Source",
                 (mPlatformProfile->identitySource == cirrus::platform::BoardIdentitySource::ACPI && acpi) ? "ACPI_SUB" : "AUDIO_PCI");
     {
@@ -483,7 +528,7 @@ void CirrusAudioFixup::resolvePlatformProfile() {
         const auto missingReason = candidate ? candidate->missingReason
                                              : (reportedSubsystem ? cirrus::platform::catalog::MissingReason::UnrecognizedSubsystemId
                                                                   : cirrus::platform::catalog::MissingReason::NoSubsystemId);
-        setProperty("Cirrus_Candidate_Subsystem", uint64_t(reportedSubsystem), 32);
+        cirrus::diagnostics::publishNumber(*this, "Cirrus_Candidate_Subsystem", reportedSubsystem);
         setProperty("Cirrus_Candidate_Status", cirrus::platform::catalog::supportLevelName(candidateLevel));
         setProperty("Cirrus_Candidate_Family", cirrus::platform::catalog::familyName(candidateFamily));
         setProperty("Cirrus_Candidate_Amp_Count", uint64_t(candidate ? candidate->ampCount : 0), 32);
@@ -491,7 +536,7 @@ void CirrusAudioFixup::resolvePlatformProfile() {
         setProperty("Cirrus_Candidate_Match_Source", matchSource);
     }
     if (!previousProfile || previousProfile != mPlatformProfile || previousSubsystemId != mPlatformSubsystemId) {
-        setProperty("Cirrus_Platform_PCI_SSID", uint64_t(uint32_t(pciSubsystemId)), 32);
+        cirrus::diagnostics::publishNumber(*this, "Cirrus_Platform_PCI_SSID", pciSubsystemId);
         setProperty("Cirrus_Platform_Authorized", mPlatformAuthorized ? kOSBooleanTrue : kOSBooleanFalse);
         setProperty("Cirrus_Board_Authorized", mPlatformAuthorized ? kOSBooleanTrue : kOSBooleanFalse);
         setProperty("Cirrus_Platform_Profile", mPlatformProfile->name);
@@ -547,12 +592,12 @@ void CirrusAudioFixup::discoverPlatformConfiguration(IOACPIPlatformDevice* acpi,
                                                      const cirrus::platform::AmplifierDriverRegistration& definition) {
     cirrus::transport::ACPIDeviceProperties properties;
     const IOReturn propertyReturn = properties.load(acpi, this);
-    setProperty("Cirrus_Platform_Properties_Return", uint64_t(uint32_t(propertyReturn)), 32);
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_Platform_Properties_Return", propertyReturn);
     setProperty("Cirrus_Platform_Properties_Reason", properties.reason());
     setProperty("Cirrus_Platform_Properties_Source", properties.source());
-    setProperty("Cirrus_Platform_DSD_Validate_Return", uint64_t(uint32_t(properties.validationReturn())), 32);
-    setProperty("Cirrus_Platform_DSD_Evaluate_Return", uint64_t(uint32_t(properties.evaluationReturn())), 32);
-    setProperty("Cirrus_Platform_DSD_Reference_Return", uint64_t(uint32_t(properties.referenceReturn())), 32);
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_Platform_DSD_Validate_Return", properties.validationReturn());
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_Platform_DSD_Evaluate_Return", properties.evaluationReturn());
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_Platform_DSD_Reference_Return", properties.referenceReturn());
     if (gCirrusDebug) {
         cirrus::diagnostics::ACPIObjectEvidence::publish(this, "Cirrus_Platform_DSD", properties.object());
     }
@@ -572,10 +617,7 @@ void CirrusAudioFixup::discoverPlatformConfiguration(IOACPIPlatformDevice* acpi,
             }
         } gpio(mNativeSPI, acpi);
         const cirrus::platform::BoardDiscoveryContext context{
-            {uint16_t(mPlatformSubsystemId >> 16), uint16_t(mPlatformSubsystemId), mPlatformProfile->acpiHid},
-            endpoints,
-            mNativeSPI.count(),
-            source,
+            cirrus::platform::makeBoardIdentity(mPlatformSubsystemId, mPlatformProfile->acpiHid), endpoints, mNativeSPI.count(), source,
             &gpio};
         mDiscoveredBoard = definition.discoverBoard(context, reason);
         adoptDiscoveredBoard(context.identity, "acpi-device-properties");
@@ -621,11 +663,8 @@ bool CirrusAudioFixup::setupCommunication(IOService* provider) {
             resources.setDiagnosticOwner(this);
             setProperty("Cirrus_Platform_Speaker_ID_Source", "ACPI_PROPERTIES_OR_GPIO");
             const cirrus::platform::BoardDiscoveryContext context{
-                {uint16_t(mPlatformSubsystemId >> 16), uint16_t(mPlatformSubsystemId), mPlatformProfile->acpiHid},
-                resources.endpoints,
-                resources.count,
-                nativeProperties,
-                &resources};
+                cirrus::platform::makeBoardIdentity(mPlatformSubsystemId, mPlatformProfile->acpiHid), resources.endpoints, resources.count,
+                nativeProperties, &resources};
             const char* reason = nullptr;
             mDiscoveredBoard = expected->discoverBoard(context, reason);
             setProperty("Cirrus_Platform_Discovery", reason ? reason : "DISCOVERY_NO_REASON");
@@ -656,20 +695,19 @@ bool CirrusAudioFixup::setupCommunication(IOService* provider) {
                                                                              resourceData->getLength(), parsed, &hasI2C)
                                   : cirrus::transport::ACPISPIResult::Malformed;
     if (resourceKind == cirrus::transport::ACPISPIResult::Success &&
-        !mDriverRegistry.prepareBoardMetadata(
-            {uint16_t(mPlatformSubsystemId >> 16), uint16_t(mPlatformSubsystemId), mPlatformProfile->acpiHid}, acpi, this,
-            cirrus::core::BusTransportType::SPI)) {
+        !mDriverRegistry.prepareBoardMetadata(cirrus::platform::makeBoardIdentity(mPlatformSubsystemId, mPlatformProfile->acpiHid), acpi,
+                                              this, cirrus::core::BusTransportType::SPI)) {
         OSSafeReleaseNULL(resources);
         recordAttachmentFailure("PLATFORM", "BOARD_METADATA_REJECTED", kIOReturnUnsupported);
         return false;
     }
 #if defined(KERNEL)
     if (gCirrusDebug) {
-        setProperty("Cirrus_ACPI_CRS_Return", uint64_t(uint32_t(resourceReturn)), 32);
+        cirrus::diagnostics::publishNumber(*this, "Cirrus_ACPI_CRS_Return", resourceReturn);
         setProperty("Cirrus_ACPI_CRS_Object_Type", resources ? resources->getMetaClass()->getClassName() : "NONE");
-        setProperty("Cirrus_ACPI_CRS_Parse_Result", uint64_t(resourceKind), 32);
+        cirrus::diagnostics::publishNumber(*this, "Cirrus_ACPI_CRS_Parse_Result", resourceKind);
         setProperty("Cirrus_ACPI_CRS_Has_I2C", hasI2C ? kOSBooleanTrue : kOSBooleanFalse);
-        if (resourceData && resourceData->getLength() <= 65536) {
+        if (resourceData && resourceData->getLength() <= cirrus::diagnostics::kMaximumPublishedResourceBytes) {
             setProperty("Cirrus_ACPI_CRS_Data", resourceData);
         }
     }
@@ -753,32 +791,25 @@ bool CirrusAudioFixup::setupCommunication(IOService* provider) {
         discoverPlatformConfiguration(acpi, *selected);
     }
     if (ret == kIOReturnSuccess && !selected->diagnosticOnly && mPlatformAuthorized && mPlatformProfile->boardConfiguration) {
-        cirrus::platform::BoardIdentity actual{uint16_t(mPlatformSubsystemId >> 16), uint16_t(mPlatformSubsystemId),
-                                               mPlatformProfile->acpiHid};
+        const auto actual = cirrus::platform::makeBoardIdentity(mPlatformSubsystemId, mPlatformProfile->acpiHid);
         ret = mNativeSPI.configureAuthorized(mDriverRegistry, *mPlatformProfile->boardConfiguration, actual, mPlatformProfile->acpiHid,
                                              !bootArgEnabled("-cirrusro"));
         writable = ret == kIOReturnSuccess && !bootArgEnabled("-cirrusro");
     }
-    // Board acceptance and permission to write are different facts. Read-only
-    // policy must not make a resolved board look unsupported in the dump.
+    // Read-only mode forbids writes, but the board is still reported as recognized.
     setProperty("Cirrus_Board_Authorized",
                 ret == kIOReturnSuccess && mPlatformAuthorized && mPlatformProfile->boardConfiguration ? kOSBooleanTrue : kOSBooleanFalse);
     mPlatformAuthorized = writable;
     setProperty("Cirrus_Platform_Authorized", writable ? kOSBooleanTrue : kOSBooleanFalse);
-    setProperty("Cirrus_SPI_Bind_Return", uint64_t(uint32_t(ret)), 32);
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_SPI_Bind_Return", ret);
     setProperty("Cirrus_SPI_Status", ret == kIOReturnSuccess ? (writable ? "BOUND_AUTHORIZED" : "BOUND_READ_ONLY") : "BIND_FAILED");
     const auto& failure = mNativeSPI.failure();
-    setProperty("Cirrus_SPI_Failure_Reason", failure.reason);
-    setProperty("Cirrus_SPI_Failure_Index", uint64_t(uint32_t(failure.index)), 32);
-    setProperty("Cirrus_SPI_Failure_Source", failure.source);
-    setProperty("Cirrus_SPI_Failure_Detail", uint64_t(uint32_t(failure.detail)), 32);
+    publishSPIFailure();
     mAttachment.communication = controllerReturn == kIOReturnSuccess ? (writable ? "READY" : "READ_ONLY") : "FAILED";
     publishAttachmentStatus();
     if (ret != kIOReturnSuccess) {
         recordAttachmentFailure(controllerReturn == kIOReturnSuccess ? "POLICY" : "COMMUNICATION", failure.reason, ret,
                                 uint32_t(failure.index));
-    }
-    if (ret != kIOReturnSuccess) {
         CIRRUS_ERR("SPI bind rejected: reason=%s index=%lu source=%s detail=0x%08X ret=0x%08X", failure.reason,
                    static_cast<unsigned long>(failure.index), failure.source, failure.detail, ret);
     } else {
@@ -788,22 +819,25 @@ bool CirrusAudioFixup::setupCommunication(IOService* provider) {
     return ret == kIOReturnSuccess;
 }
 
+void CirrusAudioFixup::publishSPIFailure() {
+    const auto& failure = mNativeSPI.failure();
+    setProperty("Cirrus_SPI_Failure_Reason", failure.reason);
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_SPI_Failure_Index", failure.index);
+    setProperty("Cirrus_SPI_Failure_Source", failure.source);
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_SPI_Failure_Detail", failure.detail);
+}
+
 size_t CirrusAudioFixup::detectNativeSPIAmplifiers() {
     mAmplifierCount = 0;
     size_t identitySamples = 0;
     mProbingAmplifiers = true;
-    setProperty("Cirrus_SPI_Resource_Count", uint64_t(uint32_t(mNativeSPI.count())), 32);
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_SPI_Resource_Count", mNativeSPI.count());
     for (size_t i = 0; i < mNativeSPI.count() && i < kMaxAmplifiers; ++i) {
         const auto endpoint = mNativeSPI.endpoint(i);
-        char key[64]{};
-        snprintf(key, sizeof(key), "Cirrus_SPI_%lu_ChipSelect", static_cast<unsigned long>(i));
-        setProperty(key, uint64_t(uint32_t(endpoint.spiChipSelect)), 32);
-        snprintf(key, sizeof(key), "Cirrus_SPI_%lu_Controller", static_cast<unsigned long>(i));
-        setProperty(key, endpoint.controllerPath);
-        snprintf(key, sizeof(key), "Cirrus_SPI_%lu_ClockHz", static_cast<unsigned long>(i));
-        setProperty(key, uint64_t(uint32_t(endpoint.spiClockHz)), 32);
-        snprintf(key, sizeof(key), "Cirrus_SPI_%lu_Mode", static_cast<unsigned long>(i));
-        setProperty(key, uint64_t(uint32_t(endpoint.spiMode)), 32);
+        cirrus::diagnostics::publishIndexedNumber(*this, "SPI", i, "ChipSelect", endpoint.spiChipSelect);
+        cirrus::diagnostics::publishIndexedText(*this, "SPI", i, "Controller", endpoint.controllerPath);
+        cirrus::diagnostics::publishIndexedNumber(*this, "SPI", i, "ClockHz", endpoint.spiClockHz);
+        cirrus::diagnostics::publishIndexedNumber(*this, "SPI", i, "Mode", endpoint.spiMode);
         auto* io = mNativeSPI.registers(i);
         uint32_t identityRegister = 0, identityMask = 0xffffffffU;
         const cirrus::platform::AmplifierDriverRegistration* definition = nullptr;
@@ -838,8 +872,7 @@ size_t CirrusAudioFixup::detectNativeSPIAmplifiers() {
         identityMask = definition->identityMask;
         if (io && definition->prepareIdentity && !bootArgEnabled("-cirrusro") && !bootArgStrEquals("-cirrusphase", "probe")) {
             const auto ready = definition->prepareIdentity(*io);
-            snprintf(key, sizeof(key), "Cirrus_SPI_%lu_Identity_Prepare_Return", static_cast<unsigned long>(i));
-            setProperty(key, uint64_t(uint32_t(ready)), 32);
+            cirrus::diagnostics::publishIndexedNumber(*this, "SPI", i, "Identity_Prepare_Return", ready);
             if (ready != kIOReturnSuccess) {
                 mAttachment.communication = "FAILED";
                 recordAttachmentFailure("COMMUNICATION", "SPI_IDENTITY_PREPARATION_FAILED", ready, uint32_t(i));
@@ -851,13 +884,10 @@ size_t CirrusAudioFixup::detectNativeSPIAmplifiers() {
         const uint32_t rawId = id;
         recordTrace(TRACE_PROBE, uint8_t(i), false, false, identityRegister, readable ? rawId : 0,
                     io ? io->lastError() : kIOReturnNotReady);
-        snprintf(key, sizeof(key), "Cirrus_SPI_%lu_RawDeviceID", static_cast<unsigned long>(i));
-        setProperty(key, uint64_t(uint32_t(rawId)), 32);
+        cirrus::diagnostics::publishIndexedNumber(*this, "SPI", i, "RawDeviceID", rawId);
         id &= identityMask;
-        snprintf(key, sizeof(key), "Cirrus_SPI_%lu_Probe_Return", static_cast<unsigned long>(i));
-        setProperty(key, uint64_t(uint32_t(io ? io->lastError() : kIOReturnNotReady)), 32);
-        snprintf(key, sizeof(key), "Cirrus_SPI_%lu_DeviceID", static_cast<unsigned long>(i));
-        setProperty(key, uint64_t(uint32_t(id)), 32);
+        cirrus::diagnostics::publishIndexedNumber(*this, "SPI", i, "Probe_Return", io ? io->lastError() : kIOReturnNotReady);
+        cirrus::diagnostics::publishIndexedNumber(*this, "SPI", i, "DeviceID", id);
         if (!readable) {
             mAttachment.communication = "FAILED";
             recordAttachmentFailure("COMMUNICATION", "SPI_IDENTITY_TRANSFER_FAILED", io ? io->lastError() : kIOReturnNotReady, uint32_t(i));
@@ -865,7 +895,6 @@ size_t CirrusAudioFixup::detectNativeSPIAmplifiers() {
                        endpoint.controllerPath, endpoint.spiChipSelect, identityRegister, io ? io->lastError() : kIOReturnNotReady);
             continue;
         }
-        // Both manifest and legacy discovery use module-owned identity policy.
         if (id != (configuredBinding ? configuredBinding->siliconId : definition->siliconId)) {
             mAttachment.communication = "READY";
             mAttachment.amplifier = "IDENTITY_MISMATCH";
@@ -873,16 +902,22 @@ size_t CirrusAudioFixup::detectNativeSPIAmplifiers() {
             CIRRUS_ERR("SPI silicon unsupported/mismatched: endpoint=%lu controller=%s CS=%u DEVID=0x%08X; no initialization",
                        static_cast<unsigned long>(i), endpoint.controllerPath, endpoint.spiChipSelect, id);
             if (bootArgEnabled("-cirrusdbg")) {
-                const uint32_t divisors[]{1, 4, 16};
+                // Repeat the read at lower clocks to tell a wrong device from a signal problem.
+                constexpr uint32_t kClockDivisors[] = {1, 4, 16};
+                constexpr unsigned kReadsPerClock = 3, kMaximumErrors = 3;
+                constexpr unsigned kCompleteSampleCount = kReadsPerClock * unsigned(sizeof(kClockDivisors) / sizeof(kClockDivisors[0]));
+                // Limit for all endpoints together.
+                constexpr size_t kMaximumIdentitySamples = 32;
                 unsigned sample = 0, errors = 0;
-                for (auto divisor : divisors) {
+                for (auto divisor : kClockDivisors) {
                     const uint32_t hz = endpoint.spiClockHz / divisor;
-                    for (unsigned repeat = 0; hz && repeat < 3 && identitySamples < 32 && errors < 3; ++repeat) {
+                    for (unsigned repeat = 0;
+                         hz && repeat < kReadsPerClock && identitySamples < kMaximumIdentitySamples && errors < kMaximumErrors; ++repeat) {
                         ++identitySamples;
                         uint32_t observed = 0;
                         const auto result = mNativeSPI.readDiagnostic(i, hz, *definition->format(cirrus::core::BusTransportType::SPI),
                                                                       identityRegister, observed);
-                        char detail[128]{};
+                        char key[cirrus::diagnostics::kPropertyNameBytes]{}, detail[128]{};
                         snprintf(detail, sizeof(detail), "hz=%u reg=0x%08x value=0x%08x ret=0x%08x", hz, identityRegister, observed,
                                  uint32_t(result));
                         snprintf(key, sizeof(key), "Cirrus_SPI_%lu_Identity_Sample_%u", static_cast<unsigned long>(i), sample++);
@@ -892,13 +927,14 @@ size_t CirrusAudioFixup::detectNativeSPIAmplifiers() {
                         }
                         if (result == kIOReturnSuccess &&
                             (observed & identityMask) == (configuredBinding ? configuredBinding->siliconId : definition->siliconId)) {
-                            snprintf(key, sizeof(key), "Cirrus_SPI_%lu_Diagnostic_Match_Hz", static_cast<unsigned long>(i));
-                            setProperty(key, uint64_t(hz), 32);
+                            cirrus::diagnostics::publishIndexedNumber(*this, "SPI", i, "Diagnostic_Match_Hz", hz);
                         }
                     }
                 }
-                snprintf(key, sizeof(key), "Cirrus_SPI_%lu_Identity_Samples_Status", static_cast<unsigned long>(i));
-                setProperty(key, errors >= 3 ? "STOPPED_AFTER_ERRORS" : sample == 9 ? "COMPLETE" : "PARTIAL_LIMIT");
+                cirrus::diagnostics::publishIndexedText(*this, "SPI", i, "Identity_Samples_Status",
+                                                        errors >= kMaximumErrors         ? "STOPPED_AFTER_ERRORS"
+                                                        : sample == kCompleteSampleCount ? "COMPLETE"
+                                                                                         : "PARTIAL_LIMIT");
             }
             continue;
         }
@@ -906,7 +942,7 @@ size_t CirrusAudioFixup::detectNativeSPIAmplifiers() {
         amp = {};
         snprintf(amp.endpointLabel, sizeof(amp.endpointLabel), "spi%u", unsigned(i));
         amp.name = amp.endpointLabel;
-        // SPI chip-select is never an I2C slave address.
+        // Not an I2C device.
         amp.address = 0xff;
         amp.channel = cirrus::core::AudioChannel::MaxChannels;
         amp.registerIO = io;
@@ -928,16 +964,20 @@ size_t CirrusAudioFixup::detectNativeSPIAmplifiers() {
                    endpoint.controllerPath, endpoint.spiChipSelect, endpoint.spiClockHz, endpoint.spiMode, id);
     }
     mProbingAmplifiers = false;
+    publishDiscoveryResult(mPlatformAuthorized ? "DETECTED_AUTHORIZED" : "DETECTED_READ_ONLY");
+    return mAmplifierCount;
+}
+
+void CirrusAudioFixup::publishDiscoveryResult(const char* detected) {
     if (mAmplifierCount) {
-        mAttachment.amplifier = mAmplifierCount == expectedAmplifierCount() ? "DETECTED" : "PARTIAL";
-        mAttachment.communication =
-            !strcmp(mAttachment.latest.stage, "COMMUNICATION") && mAmplifierCount != expectedAmplifierCount() ? "PARTIAL" : "READY";
+        const bool complete = mAmplifierCount == expectedAmplifierCount();
+        mAttachment.amplifier = complete ? "DETECTED" : "PARTIAL";
+        mAttachment.communication = !complete && !strcmp(mAttachment.latest.stage, "COMMUNICATION") ? "PARTIAL" : "READY";
     }
     publishAttachmentStatus();
     publishStatistics();
-    setProperty("Cirrus_Detected_Amplifiers", uint64_t(uint32_t(mAmplifierCount)), 32);
-    setProperty("Cirrus_Amp_Discovery", mAmplifierCount ? (mPlatformAuthorized ? "DETECTED_AUTHORIZED" : "DETECTED_READ_ONLY") : "NONE");
-    return mAmplifierCount;
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_Detected_Amplifiers", mAmplifierCount);
+    setProperty("Cirrus_Amp_Discovery", mAmplifierCount ? detected : "NONE");
 }
 
 void CirrusAudioFixup::teardownCommunication() {
@@ -994,7 +1034,7 @@ void CirrusAudioFixup::bringUpAmplifiers() {
         publishBootCheckpoint(this, "AMPLIFIER_LIFECYCLE_BEGIN");
 #endif
         IOReturn result = mAmplifierManager.bringUp();
-        setProperty("Cirrus_Runtime_BringUp_Return", uint64_t(uint32_t(result)), 32);
+        cirrus::diagnostics::publishNumber(*this, "Cirrus_Runtime_BringUp_Return", result);
 #if defined(KERNEL)
         const auto stage = mAmplifierManager.stage();
         const bool pending = stage == cirrus::core::AmplifierStage::Waiting || stage == cirrus::core::AmplifierStage::DebugHalted;
@@ -1035,9 +1075,30 @@ bool CirrusAudioFixup::stopAfterDebugStage(const char* stage) {
     return true;
 }
 
+bool CirrusAudioFixup::matchI2CIdentity(size_t index, cirrus::core::RegisterMap& map, uint32_t identityRegister, uint32_t identityMask,
+                                        uint32_t siliconId, uint32_t& rawId) {
+    const bool readable = map.read(identityRegister, &rawId);
+    const IOReturn result = map.lastError();
+    recordTrace(TRACE_PROBE, uint8_t(index), false, false, identityRegister, readable ? rawId : 0, result);
+    cirrus::diagnostics::publishIndexedNumber(*this, "I2C", index, "Probe_Return", result);
+    cirrus::diagnostics::publishIndexedNumber(*this, "I2C", index, "RawDeviceID", rawId);
+    cirrus::diagnostics::publishIndexedNumber(*this, "I2C", index, "DeviceID", rawId & identityMask);
+    if (!readable) {
+        mAttachment.communication = result == kIOReturnUnsupported ? "UNSUPPORTED" : "FAILED";
+        recordAttachmentFailure("COMMUNICATION", "I2C_IDENTITY_TRANSFER_FAILED", result, uint32_t(index));
+        return false;
+    }
+    mAttachment.communication = "READY";
+    if ((rawId & identityMask) != siliconId) {
+        mAttachment.amplifier = "IDENTITY_MISMATCH";
+        recordAttachmentFailure("AMPLIFIER", "AMP_IDENTITY_MISMATCH", kIOReturnNotFound, uint32_t(index));
+        return false;
+    }
+    return true;
+}
+
 size_t CirrusAudioFixup::detectConfiguredI2CAmplifiers() {
-    // Live drivers borrow endpoint state/ports. Rediscovery must not replace
-    // them; an unbound rescan releases old discovery ports before opening anew.
+    // Running drivers use the endpoints and ports, so these must not be replaced.
     if (mAmplifierManager.bound()) {
         return mAmplifierCount;
     }
@@ -1061,8 +1122,7 @@ size_t CirrusAudioFixup::detectConfiguredI2CAmplifiers() {
         return 0;
     }
     const bool readOnly = bootArgEnabled("-cirrusro");
-    // Retain the same communication owner from read-only identity discovery
-    // through runtime binding; do not double-open a provider/controller.
+    // The controller stays open for the drivers. The provider must not be opened twice.
     if (!mI2CController) {
         mI2CController = createI2CController();
     }
@@ -1092,26 +1152,7 @@ size_t CirrusAudioFixup::detectConfiguredI2CAmplifiers() {
         cirrus::transport::I2CRegisterBus bus(mI2CController, {endpoint.i2cAddress, endpoint.tenBitAddress});
         cirrus::core::RegisterMap map(bus, *driver->format(cirrus::core::BusTransportType::I2C), false);
         uint32_t id = 0;
-        bool readable = map.read(driver->identityRegister, &id);
-        recordTrace(TRACE_PROBE, uint8_t(i), false, false, driver->identityRegister, readable ? id : 0, map.lastError());
-        char key[64]{};
-        snprintf(key, sizeof(key), "Cirrus_I2C_%lu_Probe_Return", static_cast<unsigned long>(i));
-        setProperty(key, uint64_t(uint32_t(map.lastError())), 32);
-        snprintf(key, sizeof(key), "Cirrus_I2C_%lu_RawDeviceID", static_cast<unsigned long>(i));
-        setProperty(key, uint64_t(uint32_t(id)), 32);
-        snprintf(key, sizeof(key), "Cirrus_I2C_%lu_DeviceID", static_cast<unsigned long>(i));
-        setProperty(key, uint64_t(uint32_t(id & driver->identityMask)), 32);
-        if (!readable) {
-            mAttachment.communication = map.lastError() == kIOReturnUnsupported ? "UNSUPPORTED" : "FAILED";
-            recordAttachmentFailure("COMMUNICATION", "I2C_IDENTITY_TRANSFER_FAILED", map.lastError(), uint32_t(i));
-        } else {
-            mAttachment.communication = "READY";
-        }
-        if (!readable || (id & driver->identityMask) != binding.siliconId) {
-            if (readable) {
-                mAttachment.amplifier = "IDENTITY_MISMATCH";
-                recordAttachmentFailure("AMPLIFIER", "AMP_IDENTITY_MISMATCH", kIOReturnNotFound, uint32_t(i));
-            }
+        if (!matchI2CIdentity(i, map, driver->identityRegister, driver->identityMask, binding.siliconId, id)) {
             CIRRUS_ERR(
                 "I2C identity rejected: endpoint=%lu controller=%s address=0x%X actual=0x%08X expected=0x%08X mask=0x%08X ret=0x%08X",
                 static_cast<unsigned long>(i), endpoint.controllerPath, unsigned(endpoint.i2cAddress), id, binding.siliconId,
@@ -1127,16 +1168,7 @@ size_t CirrusAudioFixup::detectConfiguredI2CAmplifiers() {
         amp.endpointIndex = uint8_t(mAmplifierCount);
         amp.channel = static_cast<cirrus::core::AudioChannel>(binding.channelIndex);
         if (readOnly) {
-            mI2CBuses[mAmplifierCount] =
-                new cirrus::transport::I2CRegisterBus(mI2CController, {endpoint.i2cAddress, endpoint.tenBitAddress});
-            if (!mI2CBuses[mAmplifierCount]) {
-                break;
-            }
-            mI2CMaps[mAmplifierCount] =
-                new cirrus::core::RegisterMap(*mI2CBuses[mAmplifierCount], *driver->format(cirrus::core::BusTransportType::I2C), false);
-            if (!mI2CMaps[mAmplifierCount]) {
-                delete mI2CBuses[mAmplifierCount];
-                mI2CBuses[mAmplifierCount] = nullptr;
+            if (!openI2CEndpoint(mAmplifierCount, endpoint, *driver->format(cirrus::core::BusTransportType::I2C), false)) {
                 break;
             }
             amp.registerIO = mI2CMaps[mAmplifierCount];
@@ -1146,15 +1178,7 @@ size_t CirrusAudioFixup::detectConfiguredI2CAmplifiers() {
         amp.present = true;
         ++mAmplifierCount;
     }
-    if (mAmplifierCount) {
-        mAttachment.amplifier = mAmplifierCount == expectedAmplifierCount() ? "DETECTED" : "PARTIAL";
-        mAttachment.communication =
-            !strcmp(mAttachment.latest.stage, "COMMUNICATION") && mAmplifierCount != expectedAmplifierCount() ? "PARTIAL" : "READY";
-    }
-    publishAttachmentStatus();
-    publishStatistics();
-    setProperty("Cirrus_Detected_Amplifiers", uint64_t(uint32_t(mAmplifierCount)), 32);
-    setProperty("Cirrus_Amp_Discovery", mAmplifierCount ? "DETECTED_CONFIGURED_I2C" : "NONE");
+    publishDiscoveryResult("DETECTED_CONFIGURED_I2C");
     return mAmplifierCount;
 }
 
@@ -1166,10 +1190,7 @@ size_t CirrusAudioFixup::detectAmplifiers() {
         return detectConfiguredI2CAmplifiers();
     }
     for (size_t i = 0; i < kMaxAmplifiers; ++i) {
-        delete mI2CMaps[i];
-        mI2CMaps[i] = nullptr;
-        delete mI2CBuses[i];
-        mI2CBuses[i] = nullptr;
+        closeI2CEndpoint(i);
         mAmplifiers[i] = {};
     }
     mAmplifierCount = 0;
@@ -1199,41 +1220,17 @@ size_t CirrusAudioFixup::detectAmplifiers() {
     if (!mI2CController) {
         return 0;
     }
-    mAmplifierCount = 0;
     mProbingAmplifiers = true;
     for (size_t i = 0; i < profile.endpointCount && mAmplifierCount < kMaxAmplifiers; ++i) {
         const auto& candidate = profile.endpoints[i];
         const size_t index = mAmplifierCount;
-        auto* bus = new cirrus::transport::I2CRegisterBus(mI2CController, {candidate.address, false});
-        if (!bus) {
-            break;
-        }
-        auto* map = new cirrus::core::RegisterMap(*bus, *definition->format(cirrus::core::BusTransportType::I2C), false);
-        if (!map) {
-            delete bus;
+        const cirrus::core::BusEndpoint endpoint{cirrus::core::BusTransportType::I2C, mRuntimeControllerPath, candidate.address};
+        if (!openI2CEndpoint(index, endpoint, *definition->format(cirrus::core::BusTransportType::I2C), false)) {
             break;
         }
         uint32_t id = 0;
-        const bool readable = map->read(definition->identityRegister, &id);
-        recordTrace(TRACE_PROBE, uint8_t(i), false, false, definition->identityRegister, readable ? id : 0, map->lastError());
-        char key[64]{};
-        snprintf(key, sizeof(key), "Cirrus_I2C_%lu_Probe_Return", static_cast<unsigned long>(i));
-        setProperty(key, uint64_t(uint32_t(map->lastError())), 32);
-        snprintf(key, sizeof(key), "Cirrus_I2C_%lu_RawDeviceID", static_cast<unsigned long>(i));
-        setProperty(key, uint64_t(uint32_t(id)), 32);
-        snprintf(key, sizeof(key), "Cirrus_I2C_%lu_DeviceID", static_cast<unsigned long>(i));
-        setProperty(key, uint64_t(uint32_t(id & definition->identityMask)), 32);
-        if (!readable || (id & definition->identityMask) != definition->siliconId) {
-            if (!readable) {
-                mAttachment.communication = map->lastError() == kIOReturnUnsupported ? "UNSUPPORTED" : "FAILED";
-                recordAttachmentFailure("COMMUNICATION", "I2C_IDENTITY_TRANSFER_FAILED", map->lastError(), uint32_t(i));
-            } else {
-                mAttachment.communication = "READY";
-                mAttachment.amplifier = "IDENTITY_MISMATCH";
-                recordAttachmentFailure("AMPLIFIER", "AMP_IDENTITY_MISMATCH", kIOReturnNotFound, uint32_t(i));
-            }
-            delete map;
-            delete bus;
+        if (!matchI2CIdentity(i, *mI2CMaps[index], definition->identityRegister, definition->identityMask, definition->siliconId, id)) {
+            closeI2CEndpoint(index);
             continue;
         }
         auto& amp = mAmplifiers[index];
@@ -1244,25 +1241,27 @@ size_t CirrusAudioFixup::detectAmplifiers() {
         amp.channel = candidate.channel;
         amp.present = true;
         amp.deviceId = id & definition->identityMask;
-        amp.endpoint = {cirrus::core::BusTransportType::I2C, mRuntimeControllerPath, candidate.address};
+        amp.endpoint = endpoint;
         amp.endpointIndex = uint8_t(index);
-        amp.registerIO = map;
-        mI2CMaps[index] = map;
-        mI2CBuses[index] = bus;
+        amp.registerIO = mI2CMaps[index];
         ++mAmplifierCount;
     }
     mProbingAmplifiers = false;
     setProperty("Cirrus_Discovery_Fallback", kOSBooleanFalse);
-    if (mAmplifierCount) {
-        mAttachment.amplifier = mAmplifierCount == expectedAmplifierCount() ? "DETECTED" : "PARTIAL";
-        mAttachment.communication =
-            !strcmp(mAttachment.latest.stage, "COMMUNICATION") && mAmplifierCount != expectedAmplifierCount() ? "PARTIAL" : "READY";
-    }
-    publishAttachmentStatus();
-    publishStatistics();
-    setProperty("Cirrus_Detected_Amplifiers", uint64_t(uint32_t(mAmplifierCount)), 32);
-    setProperty("Cirrus_Amp_Discovery", mAmplifierCount ? "DETECTED" : "NONE");
+    publishDiscoveryResult("DETECTED");
     return mAmplifierCount;
+}
+
+void CirrusAudioFixup::finishTransfer(AmplifierState& amp, TraceSource source, bool isWrite, bool isBulk, uint32_t reg, uint32_t traced,
+                                      uint32_t expected, bool succeeded, IOReturn result) {
+    mLastTransferReturn = result;
+    recordTrace(source, amp.endpointIndex, isWrite, isBulk, reg, traced, result);
+    if (!succeeded && !mCapturingFailureSnapshot) {
+        const auto failure = amp.endpoint.transport == cirrus::core::BusTransportType::SPI ? DIAG_SPI_TRANSFER : DIAG_I2C_TRANSFER;
+        recordDiagnosticFailure(amp, failure, reg, expected, 0, result);
+        // The snapshot reads registers and replaces the result of this transfer.
+        mLastTransferReturn = result;
+    }
 }
 
 bool CirrusAudioFixup::bulkRead(AmplifierState& amp, UInt32 reg, UInt8* data, size_t length, TraceSource source) {
@@ -1273,14 +1272,8 @@ bool CirrusAudioFixup::bulkRead(AmplifierState& amp, UInt32 reg, UInt8* data, si
     const bool ready = communicationReady() && amp.registerIO;
     const bool ok = ready && (source == TRACE_DUMP ? amp.registerIO->bulkReadForDiagnostic(reg, data, length)
                                                    : amp.registerIO->bulkRead(reg, data, length));
-    const IOReturn result = ready ? amp.registerIO->lastError() : kIOReturnNotReady;
-    mLastTransferReturn = result;
-    recordTrace(source, amp.endpointIndex, false, true, reg, uint32_t(length), result);
-    if (!ok && !mCapturingFailureSnapshot) {
-        recordDiagnosticFailure(amp, amp.endpoint.transport == cirrus::core::BusTransportType::SPI ? DIAG_SPI_TRANSFER : DIAG_I2C_TRANSFER,
-                                reg, uint32_t(length), 0, result);
-    }
-    mLastTransferReturn = result;
+    finishTransfer(amp, source, false, true, reg, uint32_t(length), uint32_t(length), ok,
+                   ready ? amp.registerIO->lastError() : kIOReturnNotReady);
     return ok;
 }
 
@@ -1291,14 +1284,8 @@ bool CirrusAudioFixup::bulkWrite(AmplifierState& amp, UInt32 reg, const UInt8* d
     }
     const bool ready = communicationReady() && amp.registerIO;
     const bool ok = ready && amp.registerIO->bulkWrite(reg, data, length);
-    const IOReturn result = ready ? amp.registerIO->lastError() : kIOReturnNotReady;
-    mLastTransferReturn = result;
-    recordTrace(source, amp.endpointIndex, true, true, reg, uint32_t(length), result);
-    if (!ok && !mCapturingFailureSnapshot) {
-        recordDiagnosticFailure(amp, amp.endpoint.transport == cirrus::core::BusTransportType::SPI ? DIAG_SPI_TRANSFER : DIAG_I2C_TRANSFER,
-                                reg, uint32_t(length), 0, result);
-    }
-    mLastTransferReturn = result;
+    finishTransfer(amp, source, true, true, reg, uint32_t(length), uint32_t(length), ok,
+                   ready ? amp.registerIO->lastError() : kIOReturnNotReady);
     return ok;
 }
 
@@ -1309,28 +1296,15 @@ bool CirrusAudioFixup::readRegister(AmplifierState& amp, UInt32 reg, UInt32* val
     }
     const bool ready = communicationReady() && amp.registerIO;
     const bool ok = ready && (source == TRACE_DUMP ? amp.registerIO->readForDiagnostic(reg, value) : amp.registerIO->read(reg, value));
-    const IOReturn result = ready ? amp.registerIO->lastError() : kIOReturnNotReady;
-    mLastTransferReturn = result;
-    recordTrace(source, amp.endpointIndex, false, false, reg, ok ? *value : 0, result);
-    if (!ok && !mCapturingFailureSnapshot) {
-        recordDiagnosticFailure(amp, amp.endpoint.transport == cirrus::core::BusTransportType::SPI ? DIAG_SPI_TRANSFER : DIAG_I2C_TRANSFER,
-                                reg, 4, 0, result);
-    }
-    mLastTransferReturn = result;
+    finishTransfer(amp, source, false, false, reg, ok ? *value : 0, sizeof(*value), ok,
+                   ready ? amp.registerIO->lastError() : kIOReturnNotReady);
     return ok;
 }
 
 bool CirrusAudioFixup::writeRegister(AmplifierState& amp, UInt32 reg, UInt32 value, TraceSource source) {
     const bool ready = communicationReady() && amp.registerIO;
     const bool ok = ready && amp.registerIO->write(reg, value);
-    const IOReturn result = ready ? amp.registerIO->lastError() : kIOReturnNotReady;
-    mLastTransferReturn = result;
-    recordTrace(source, amp.endpointIndex, true, false, reg, value, result);
-    if (!ok && !mCapturingFailureSnapshot) {
-        recordDiagnosticFailure(amp, amp.endpoint.transport == cirrus::core::BusTransportType::SPI ? DIAG_SPI_TRANSFER : DIAG_I2C_TRANSFER,
-                                reg, value, 0, result);
-    }
-    mLastTransferReturn = result;
+    finishTransfer(amp, source, true, false, reg, value, value, ok, ready ? amp.registerIO->lastError() : kIOReturnNotReady);
     return ok;
 }
 
@@ -1387,7 +1361,7 @@ void CirrusAudioFixup::probeAmplifier(AmplifierState& amp) {
     ServiceRegisterIO io(this, amp, TRACE_DUMP);
     cirrus::platform::AmplifierBinding binding{
         amp.endpoint, amp.deviceId, uint32_t(amp.channel), 1, amp.name, mPlatformProfile->acpiHid, 2};
-    cirrus::platform::BoardIdentity actual{uint16_t(mPlatformSubsystemId >> 16), uint16_t(mPlatformSubsystemId), mPlatformProfile->acpiHid};
+    const auto actual = cirrus::platform::makeBoardIdentity(mPlatformSubsystemId, mPlatformProfile->acpiHid);
     cirrus::platform::BoardConfiguration board{actual, &binding, 1, false, false, false};
     cirrus::firmware::FirmwareBundle firmware{};
     cirrus::platform::AmplifierDriverContext context{io,      amp.endpoint, board, actual, 0, firmware, mPlatformProfile->acpiHid,
@@ -1429,8 +1403,8 @@ bool CirrusAudioFixup::preflightI2CIdentity(const cirrus::platform::AmplifierDri
     const bool readable = map.read(definition->identityRegister, &id);
     const auto result = map.lastError();
     recordTrace(TRACE_PROBE, 0, false, false, definition->identityRegister, readable ? id : 0, result);
-    setProperty("Cirrus_I2C_Preflight_Return", uint64_t(uint32_t(result)), 32);
-    setProperty("Cirrus_I2C_Preflight_DeviceID", uint64_t(uint32_t(id)), 32);
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_I2C_Preflight_Return", result);
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_I2C_Preflight_DeviceID", id);
     if (!readable && result == kIOReturnUnsupported) {
         mAttachment.communication = "UNSUPPORTED";
         recordAttachmentFailure("COMMUNICATION", "I2C_ADDRESSED_FUNCTION_UNSUPPORTED", result);

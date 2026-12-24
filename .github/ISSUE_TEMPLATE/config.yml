@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Installation and supported laptops
+  - name: Installation and working laptops
     url: https://github.com/hoaug-tran/CirrusAudioFixup#readme
-    about: Setup, supported laptops, boot arguments and troubleshooting.
+    about: Requirements, setup and troubleshooting.
   - name: No sound, but headphones work
     url: https://github.com/hoaug-tran/CirrusAudioFixup/blob/main/docs/hardware/codec_route.md
     about: The AppleALC layout must send audio to the codec pin that feeds the amplifiers. Check this first.

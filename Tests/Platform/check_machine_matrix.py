@@ -70,8 +70,8 @@ def verify_source_of_truth_inventory() -> None:
     assert ssid_aliases, "No entries parsed from kSubsystemAliases"
 
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    sec_match = re.search(r"### Supported laptops\s*(.*?)\n### ", readme, re.S)
-    assert sec_match, "Supported laptops section missing in README.md"
+    sec_match = re.search(r"## Working laptops\s*(.*?)\n## ", readme, re.S)
+    assert sec_match, "Working laptops section missing in README.md"
     readme_l41: set[tuple[int, int]] = set()
     readme_l56: set[tuple[int, int]] = set()
     for line in sec_match.group(1).splitlines():

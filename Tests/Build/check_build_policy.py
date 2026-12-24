@@ -96,7 +96,7 @@ boot_reference = (ROOT / "docs/diagnostics/boot_arguments.md").read_text(
 source_flags = set(re.findall(r'"(-cirrus[a-z0-9]+)"', driver))
 documented_flags = set(
     re.findall(
-        r"^\| `(-cirrus[a-z0-9]+)(?:=[^`]*)?`", readme + "\n" + boot_reference, re.M
+        r"^- `(-cirrus[a-z0-9]+)(?:=[^`]*)?`", boot_reference, re.M
     )
 )
 assert source_flags == documented_flags, (

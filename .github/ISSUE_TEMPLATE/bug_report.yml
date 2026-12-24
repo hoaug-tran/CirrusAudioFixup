@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Report one problem per issue. If your laptop is not in the [supported list](https://github.com/hoaug-tran/CirrusAudioFixup#supported-laptops), use **Hardware support** instead.
+        Report one problem per issue. If your laptop is not in the [list of working laptops](https://github.com/hoaug-tran/CirrusAudioFixup#working-laptops), use **Hardware support** instead.
 
         For a driver problem:
         1. Work through [Troubleshooting](https://github.com/hoaug-tran/CirrusAudioFixup#troubleshooting).

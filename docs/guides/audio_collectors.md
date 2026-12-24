@@ -1,85 +1,41 @@
-# Audio & Amplifier Evidence Collectors
+# Collecting data in Windows and Linux
 
-This guide describes how to run the automated Windows and Linux data collectors when bringing up a new laptop, comparing factory OEM settings, or reporting an issue.
+Support for a new laptop needs data from both Windows and Linux. Windows has the manufacturer's driver, tuning and calibration. Linux shows the codec route, ACPI tables, and bus and reset wiring.
 
-The collectors gather ACPI tables, codec dumps, bus controllers, amplifier registers, and OEM calibration data without modifying any system settings.
+Download the repository and run the collectors from its folder. They only read data and do not change the system. The archives can contain serial numbers, device names, paths and event logs, so review them before you share them.
 
----
+## Windows
 
-## 1. Windows Collector
-
-Run PowerShell 5.1 or newer **as Administrator** from the repository folder:
-
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\Collectors\Collect-AudioAMP-Windows.ps1
-```
-
-The output folder and ZIP archive will be created in your **Documents** folder (named `AUDIO_AMP_WINDOWS_*`).
-
-### Options
-
-| Parameter | Default | Description |
-| --- | --- | --- |
-| `-OutputRoot <folder>` | Documents | Custom output directory. |
-| `-IncludeDriverFiles` | `false` | Copies matching OEM driver binaries from `DriverStore` (useful for firmware extraction). |
-| `-EventDays <days>` | `3` | Number of days of Windows event logs to capture (1-30). |
-| `-MaxMB <number>` | `24` | Maximum payload collection budget in MiB (8-128). |
-| `-NoZip` | `false` | Keeps the folder without compressing into a `.zip` file. |
-
-To include OEM driver binaries for firmware extraction:
+Install the manufacturer's audio driver first. Then run this in PowerShell as Administrator:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\Collectors\Collect-AudioAMP-Windows.ps1 -IncludeDriverFiles
 ```
 
-### Complete driver packages
+The result is `AUDIO_AMP_WINDOWS_*.zip` in Documents.
 
-`Collect-AudioDriverPackages.ps1` copies the whole driver packages of the installed audio devices, up to 512 MiB. Use it only when a maintainer asks for them. Double-click `Collect-AudioDriverPackages.cmd`, or run the script as Administrator:
+- `-IncludeDriverFiles` also copies the matching driver files, which contain the firmware and tuning.
+- `-OutputRoot <folder>` changes the destination.
+- `-EventDays <1-30>` sets how many days of event logs to read. The default is 3.
+- `-MaxMB <8-128>` limits the size of the collected data. The default is 24 MiB.
+- `-NoZip` leaves the result as a folder.
 
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\Collectors\Collect-AudioDriverPackages.ps1
-```
+If a maintainer asks for the complete driver packages, run `Tools\Collectors\Collect-AudioDriverPackages.cmd`. It copies up to 512 MiB. To see the list without copying anything, run `Collect-AudioDriverPackages.ps1 -PlanOnly`.
 
-Add `-PlanOnly` to list what would be copied without copying it. `status.csv` in the output folder records anything that failed.
+## Linux
 
----
-
-## 2. Linux Collector
-
-Boot any live Linux USB distribution with working sound, then run from the repository folder:
-
-```bash
-sudo bash Tools/Collectors/collect_audio_amp_linux.sh
-```
-
-The output folder and `.tar.gz` archive will be saved in your home directory (named `AUDIO_AMP_LINUX_*`).
-
-### Options
-
-| Flag | Default | Description |
-| --- | --- | --- |
-| `--output <folder>` | `~` | Custom parent output directory. |
-| `--include-firmware` | `false` | Copies matching firmware files from `/lib/firmware/cirrus`. |
-| `--no-acpi` | `false` | Skips collecting raw DSDT and SSDT ACPI tables. |
-| `--max-mb <number>` | `24` | Maximum collection budget in MiB (8-128). |
-| `--trace-seconds <sec>` | `0` | Records live audio regmap activity for the specified duration (0-15s). |
-
-To include matching Linux firmware binaries:
+Use a live USB on which the speakers work, if there is one:
 
 ```bash
 sudo bash Tools/Collectors/collect_audio_amp_linux.sh --include-firmware
 ```
 
----
+The result is `AUDIO_AMP_LINUX_*.tar.gz` in your home directory.
 
-## 3. What Gets Collected
+- `--include-firmware` also copies the matching files from `/lib/firmware/cirrus`.
+- `--output <folder>` changes the destination.
+- `--no-acpi` leaves out the ACPI tables.
+- `--max-mb <8-128>` limits the size of the collected data. The default is 24 MiB.
+- `--trace-seconds <0-15>` records amplifier register traffic while audio is playing. It is off by default.
 
-- **Hardware Devices**: PnP hardware IDs, PCI subsystem IDs, and ACPI device handles (`CSC3551`, `CSC3556`, `CLSA0100`).
-- **Bus & Controller Info**: SPI and I2C controller identities, clock frequencies, chip select pins, and GPIO reset lines.
-- **Audio Codec Dumps**: ALSA `/proc/asound/card*/codec#*` descriptions and active pin connections.
-- **Amplifier Registers**: Regmap dumps when exposed by the operating system kernel.
-- **OEM Calibration**: Measured DC resistance (R0) and ambient temperature from the `CirrusSmartAmpCalibrationData` or HP `SmartAmpCalibrationData` EFI variables when present.
-
-Archives can contain device names, paths, event logs and hardware identifiers. Review them before posting them publicly.
-
-[Back to main guide](../../README.md#collect-windows-or-linux-data)
+Both collectors list anything missing or skipped in `status.json`.

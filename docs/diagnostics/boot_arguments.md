@@ -1,127 +1,79 @@
-# Boot Arguments Reference
+# Boot arguments
 
-Supported laptops need no CirrusAudioFixup boot argument with AppleHDA or SimpleHDA. Third-party HDA drivers need `-cirrushda`. The rest is for troubleshooting and development.
+Add boot arguments to `boot-args` under `NVRAM -> Add -> 7C436110-AB2A-4BBB-A880-FE41995C9F82` in `config.plist`. The supported laptops need none of them with AppleHDA or SimpleHDA.
 
-Add arguments to your OpenCore configuration under `NVRAM -> Add -> 7C436110-AB2A-4BBB-A880-FE41995C9F82 -> boot-args`.
+## Everyday use
 
-> [!NOTE]
-> To report a problem, add only `-cirrusdbg`. An unlisted laptop does not need `-cirrusro`: the driver does not reset or initialize amplifiers on a board it does not support, and `-cirrusro` replaces the `UNSUPPORTED_PLATFORM` verdict with `READ_ONLY`.
+- `-cirrushda`: follow the speaker output of an HDA driver that does not use AppleHDA, such as `NMXAudio`, `VoodooHDA` or `HDAUniversal`. Without it the speakers stay muted with these drivers.
+- `-cirrusdbg`: log in detail in a Release build. Use it when you report a problem.
+- `-cirrusoff`: keep the driver from attaching, to find out whether it causes a boot problem.
 
----
+## Debugging
 
-## Core Arguments
+- `-cirrusro`: identify the amplifiers and read their registers, without a reset, register writes or playback. The verdict becomes `READ_ONLY`, which hides `UNSUPPORTED_PLATFORM` on an unlisted laptop.
+- `-cirrusdelay=<ms>`: how long to wait before the read-only snapshot. The default is `100`.
+- `-cirrusnodsp`: play through the CS35L41 without its DSP. This also removes the DSP speaker protection.
+- `-cirrusphase=<name>`: stop the startup after a [phase](#startup-phases).
+- `-cirrusdiag`: take additional CS35L41 register snapshots and checksums during startup.
+- `-cirruscompact`: leave register names out of CS35L41 register dumps.
+- `-cirrusdumptrace`: record bus transfers and publish them as `Cirrus_Trace_Dump`.
+- `-cirruslegacyprobe`: allow reads at fixed I2C addresses on a laptop without a profile. It does not allow writes.
+- `-cirrusirq`: receive protection faults by interrupt on profiles that define one. Experimental; the driver polls by default.
 
-| Argument | Description |
-| --- | --- |
-| `-cirrushda` | Follow the speaker route of a third-party HDA driver: `NMXAudio`, `VoodooHDA` 3.7.0x LE/BL, `WTLAudio`, `VoodooHDA-SOF`, `HDAUniversal` or another `IOAudioFamily` driver. `AppleHDA` + `AppleALC` and `SimpleHDA` do not need it. |
-| `-cirrusdbg` | Turn on detailed logs in a Release build. Debug builds always have them. If `dmesg` shows none, install [DebugEnhancer](https://github.com/acidanthera/DebugEnhancer) and add `-dbgenhdbg`. |
-| `-cirrusoff` | Keep the driver from attaching. Use it to rule the driver out as the cause of a boot problem. |
-| `-cirrusro` | Read-only mode: identify the amplifiers and read their registers without a reset, register writes or playback. |
-| `-cirrusnodsp` | CS35L41 only: skip the DSP firmware and play through the DAC directly. This also removes the DSP speaker protection. |
+### Startup phases
 
----
+The CS35L41 accepts `probe`, `otp`, `errata`, `clock`, `asp`, `gpio`, `platform`, `firmware` and `dsp`, in this order. The CS35L56 accepts `probe`, `firmware` and `dsp`. `firmware` stops after the firmware and tuning are loaded, and `dsp` after the DSP has started.
 
-## Diagnostics & Probing
+## Identity
 
-| Argument | Description |
-| --- | --- |
-| `-cirrusphase=<name>` | Halts startup after a specific stage for debugging. See [debug phases](#valid-debug-phases). |
-| `-cirrusdelay=<ms>` | Snapshot delay in milliseconds for read-only inspection (default: `100`). |
-| `-cirrusdiag` | Enables additional register snapshots and CRC checks during CS35L41 initialization. |
-| `-cirruscompact` | Omits register names in CS35L41 snapshots for more compact log output. |
-| `-cirrusdumptrace` | Publishes `Cirrus_Trace_Dump` in the read-only IORegistry snapshot. |
-| `-cirruslegacyprobe` | Permits read-only fixed-address probing outside automatic profile policy. Does not authorize writes. |
-| `-cirrusirq` | Experimental GPIO84 protection interrupt delivery (polling remains default). |
+These replace a detected value. A wrong one selects the tuning of another laptop, which can damage the speakers.
 
-### Valid Debug Phases
+- `-cirrusssid=<id>`: subsystem ID, for example `0x103C89C6`. Without `0x` the number is read as decimal.
+- `-cirrusspkid=<0-255>`: speaker ID of both CS35L41 channels.
+- `-cirrusspkidl=<0-255>`: speaker ID of the left CS35L41, instead of `-cirrusspkid`.
+- `-cirrusspkidr=<0-255>`: speaker ID of the right CS35L41, instead of `-cirrusspkid`.
 
-When using `-cirrusphase=<name>`, execution stops after the specified phase:
+## Calibration
 
-- `probe`: Silicon device ID readout _(CS35L41, CS35L56)_.
-- `otp`: One-Time-Programmable trim readout _(CS35L41)_.
-- `errata`: Silicon errata patches _(CS35L41)_.
-- `clock`: PLL and clock tree setup _(CS35L41)_.
-- `asp`: Audio Serial Port configuration _(CS35L41)_.
-- `gpio`: GPIO pin functions _(CS35L41)_.
-- `platform`: Board profile resolution _(CS35L41)_.
-- `firmware`: Stops after uploading WMFW/coefficients and applying calibration (before DSP bring-up on CS35L41, before ready verification on CS35L56).
-- `dsp`: Halts DSP core immediately after boot checks _(CS35L41, CS35L56)_.
+The manufacturer measures each speaker and stores the result in an EFI variable, which the driver reads. If a CS35L41 laptop does not provide the variable, `Cirrus_Calibration_Status_<channel>` is `NOT_AVAILABLE` and the driver plays with the speaker tuning alone. You do not need to do anything.
 
----
+If you have the factory values of your own laptop, you can pass them to the CS35L41. They are used only if the variable is missing. The CS35L56 only uses the EFI variable.
 
-## Hardware Identity & Calibration Overrides
-
-| Argument | Description |
-| --- | --- |
-| `-cirrusssid=<value>` | Overrides detected subsystem ID for resource lookup (e.g., `0x103C89C6`; use the `0x` prefix for hex because `PE_parse_boot_argn` parses bare numbers as decimal). |
-| `-cirrusspkid=<value>` | Overrides speaker ID (0-255) for all channels when selecting CS35L41 firmware. |
-| `-cirrusspkidl=<value>` | Overrides speaker ID for the left channel only on CS35L41 (takes precedence over shared ID). |
-| `-cirrusspkidr=<value>` | Overrides speaker ID for the right channel only on CS35L41 (takes precedence over shared ID). |
-| `-cirrusnocal` | Skips measured calibration injection on CS35L41 while keeping DSP firmware and speaker tuning. |
-| `-cirruscalr0=<value>` | Shared fallback measured DC resistance ($R_0$, `1-65535`) on CS35L41 when EFI calibration is missing. |
-| `-cirruscalr0l=<value>` | Left channel measured $R_0$ fallback on CS35L41 (takes precedence over `-cirruscalr0`). |
-| `-cirruscalr0r=<value>` | Right channel measured $R_0$ fallback on CS35L41 (takes precedence over `-cirruscalr0`). |
-| `-cirruscalstatus=<value>` | Calibration status byte (`0-255`) for manual CS35L41 calibration (default: `1`). |
-| `-cirruscalambient=<value>` | Ambient temperature in °C (`-128` to `127`); mandatory when supplying manual $R_0$ on CS35L41. |
+- `-cirruscalr0=<1-65535>`: resistance of both speakers.
+- `-cirruscalr0l=<1-65535>`: resistance of the left speaker, instead of `-cirruscalr0`.
+- `-cirruscalr0r=<1-65535>`: resistance of the right speaker, instead of `-cirruscalr0`.
+- `-cirruscalambient=<-128..127>`: temperature in °C during the measurement. Required with a resistance; without it the status is `INVALID_BOOT_ARG_DATA`.
+- `-cirruscalstatus=<0-255>`: calibration status. The default is `1`, which means valid.
+- `-cirrusnocal`: ignore the calibration and keep the firmware and speaker tuning.
 
 > [!WARNING]
-> Calibration values must match the physical speaker impedance in firmware units. Never copy measured resistance values from another machine.
+> The resistance is in units of the DSP firmware, not in ohms. Do not measure it yourself, and do not copy it from another laptop.
 
-### Manual Speaker Calibration (Missing EFI Calibration)
+### Read the factory values
 
-Some laptops do not expose the `CirrusSmartAmpCalibrationData` (or `SmartAmpCalibrationData`) EFI variable in macOS NVRAM, causing `Cirrus_Calibration_Status_<channel>` to report `NOT_AVAILABLE`.
+Linux prints `cal_r` and `cal_ambient` for each amplifier when its driver loads:
 
-- **Default behavior (CS35L41):** No boot arguments are required. CirrusAudioFixup continues operating with embedded DSP firmware and speaker tuning without calibration overrides.
-- **Manual override (CS35L41 only):** If you have extracted unit-specific factory calibration values from your own machine, supply them via boot arguments (both decimal and `0x` hex are accepted by macOS):
+```bash
+sudo dmesg | grep -iE 'cs35l41|cal_r|cal_ambient'
+```
 
-    ```text
-    -cirruscalr0l=<left_r0> -cirruscalr0r=<right_r0> -cirruscalambient=<ambient_temp>
-    ```
+You can also read the EFI variable. HP uses the second name:
 
-    - `-cirruscalr0l=<value>` / `-cirruscalr0r=<value>`: Left and right speaker DC resistance ($R_0$, `1-65535`) in raw Cirrus DSP firmware units (or `-cirruscalr0=<value>` as a shared fallback).
-    - `-cirruscalambient=<value>`: Ambient temperature in °C (`-128` to `127`) recorded during calibration. **Mandatory** when supplying manual $R_0$; omitting it or providing out-of-range values fails calibration with `INVALID_BOOT_ARG_DATA`.
-    - `-cirruscalstatus=<value>`: Optional status byte (`0-255`, defaults to `1`).
-    - The DSP checksum (`CAL_CHECKSUM = R0 + 1`) is computed automatically by the driver.
+```bash
+xxd /sys/firmware/efi/efivars/CirrusSmartAmpCalibrationData-02f9af02-7734-4233-b43d-93fe5aa35db3
+xxd /sys/firmware/efi/efivars/SmartAmpCalibrationData-53559579-8753-4f5c-9130-e82acfb8d893
+```
 
-#### How to Extract and Decode Calibration Values from Your Machine
+In Windows, the [collector](../guides/audio_collectors.md#windows) saves the variable.
 
-Do **not** estimate `R0` from a multimeter reading in Ohms: `CAL_R` uses Cirrus DSP fixed-point firmware units whose Ohm scaling depends on the amplifier's boost and current-sense gain in the tuning `.bin`. Always extract the factory values from your own machine:
+Skip the first 4 bytes of the Linux file, which are EFI attributes. The data starts with its size and the number of records, 4 bytes each. Every record has 20 bytes, with the left speaker first, and all numbers are little-endian:
 
-1. **From Linux (`dmesg` or `efivars`):**
-    - Check kernel logs (`dmesg | grep -iE 'cs35l41|cal_r|cal_ambient'`), which print the decoded `cal_r` and `cal_ambient` directly, or dump the raw EFI variable. For example:
-        ```bash
-        xxd /sys/firmware/efi/efivars/CirrusSmartAmpCalibrationData-02f9af02-7734-4233-b43d-93fe5aa35db3
-        # or on HP laptops:
-        xxd /sys/firmware/efi/efivars/SmartAmpCalibrationData-53559579-8753-4f5c-9130-e82acfb8d893
-        ```
-        _(Note: Linux `/sys/firmware/efi/efivars/*` files start with a 4-byte EFI attribute header; skip those first 4 bytes before decoding.)_
-2. **From Windows:**
-    - Run `Tools/Collectors/Collect-AudioAMP-Windows.ps1` to capture the EFI calibration variable and Cirrus driver registry keys.
-3. **Decoding the raw EFI calibration blob (Cirrus ABI):**
-    - Bytes `0..3`: total payload size (`uint32` little-endian).
-    - Bytes `4..7`: record count (`uint32` little-endian).
-    - Each 20-byte record starts at byte `8 + 20 * index` (`index = 0` for Left, `1` for Right):
+| Offset | Size | Content |
+| --- | --- | --- |
+| 0 | 8 | Amplifier ID, `0` for any |
+| 8 | 8 | Time of the measurement, `0` for an unused record |
+| 16 | 1 | Temperature, signed |
+| 17 | 1 | Status |
+| 18 | 2 | Resistance |
 
-        | Record Offset | Type | Field | Mapping to Boot Argument |
-        | --- | --- | --- | --- |
-        | `+0..+7` | `uint64` LE | `calTarget` | Silicon UID (`0` = wildcard) |
-        | `+8..+15` | `uint64` LE | `calTime` | Calibration timestamp (`0` = unused slot) |
-        | `+16` | `int8` | `calAmbient` | `-cirruscalambient=<dec>` |
-        | `+17` | `uint8` | `calStatus` | `-cirruscalstatus=<dec>` (`1` = valid) |
-        | `+18..+19` | `uint16` LE | `calR` | `-cirruscalr0l=<dec>` / `-cirruscalr0r=<dec>` |
-
-    - **Example:** If bytes `+16..+19` of record 0 are `17 01 D6 16`:
-        - `calAmbient` = `0x17` = `23` (°C)
-        - `calStatus` = `0x01` = `1`
-        - `calR` = little-endian `0x16D6` = `(0x16 × 256) + 0xD6` = **`5846`**
-        - Resulting boot-args: `-cirruscalr0l=5846 -cirruscalr0r=<right_r0> -cirruscalambient=23`
-
-- **CS35L56 note:** Manual calibration boot-argument overrides are not supported on CS35L56. CS35L56 reads calibration strictly from the `CirrusSmartAmpCalibrationData` EFI variable.
-
----
-
-## Removed Arguments
-
-- `-cirrusprobe`: Removed in 1.1.0. Use `-cirrusro` to read the hardware without starting it and `-cirrusdbg` for logs.
-
-[Back to main guide](../../README.md#installation)
+For example, `17 01 D6 16` at offset 16 is a temperature of 23 °C, status 1 and a resistance of `0x16D6`, or 5846. For the left speaker this gives `-cirruscalr0l=5846 -cirruscalambient=23`.

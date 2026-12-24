@@ -11,8 +11,6 @@ This driver controls amplifier power and speaker output. A wrong register value 
 - [Releases](#releases)
 - [License and attribution](#license-and-attribution)
 
----
-
 ## Report a problem or ask for a laptop
 
 Use the [issue forms](https://github.com/hoaug-tran/CirrusAudioFixup/issues/new/choose).
@@ -23,7 +21,7 @@ Use the [issue forms](https://github.com/hoaug-tran/CirrusAudioFixup/issues/new/
 
 If headphones work and the speakers do not, check the [codec route](docs/hardware/codec_route.md) first. The AppleALC layout is a common cause.
 
-Archives can contain serial numbers, paths and event logs. Review them before posting, and never attach a whole EFI folder.
+Review the archives before you post them, because they can contain serial numbers. Never attach a whole EFI folder.
 
 ## Set up and send a change
 
@@ -64,7 +62,7 @@ Start with the Windows and Linux archives from that laptop. You need its subsyst
     Run it again without `--validate-only` to write the files.
 
 3. Check the board data in `Devices/Amplifiers/CS35L41/Board/` or `Devices/Amplifiers/CS35L56/Board/`. Add it if it is missing and name its source.
-4. Add the laptop to [supported laptops](README.md#supported-laptops). The tests compare this table with the embedded firmware.
+4. Add the laptop to [working laptops](README.md#working-laptops). The tests compare this table with the embedded firmware.
 5. Update the hardware catalog and check it:
 
     ```bash
@@ -73,75 +71,39 @@ Start with the Windows and Linux archives from that laptop. You need its subsyst
     ```
 
 6. Add the laptop to `Tests/Platform/check_machine_matrix.py` and `Tests/Platform/check_all_machines_e2e.py`, then run all tests.
-7. Describe the codec route in [codec_route.md](docs/hardware/codec_route.md) and add a line to CHANGELOG.
-8. Test the built kext on the laptop. It is listed as working only after that.
+7. Test the built kext on the laptop. It is listed as working only after that.
+8. Add the tested layout to [known routes](docs/hardware/codec_route.md#known-routes) and a line to CHANGELOG.
 
 The [firmware catalog](docs/firmware/README.md) already contains the files published in `linux-firmware`, but a file in the catalog does not enable a laptop.
 
----
-
 ## Code conventions
 
-### C++ and the kernel
+### C++
 
-- **Standard**: C++17.
-- **Constraints**:
-    - No C++ exceptions (`-fno-exceptions`).
-    - No RTTI (`-fno-rtti`).
-    - No STL containers in kernel code (`std::vector`, `std::map`, etc. are forbidden in kernel space; use IOKit collections or fixed-size structures).
-    - Use `#pragma once` for all internal header files.
-    - Use IOKit allocation and ownership rules: pair `IOMalloc` with `IOFree`, and release reference-counted objects with `release()`.
+The kext is C++17 without exceptions, RTTI or STL containers. Use IOKit collections or fixed-size structures, pair `IOMalloc` with `IOFree`, and `release()` what you retain. Headers use `#pragma once`.
 
-### Style and naming
+- Types, enum values and file names: `PascalCase`, such as `AmplifierState` in a `.hpp` or `.cpp` file.
+- Functions, local variables and public fields: `lowerCamelCase`, such as `stopPlayback`.
+- Private members: `mPowerAvailable`. Constants: `kMaxAmplifiers`. Macros: `CIRRUS_LOG`.
+- Namespaces: lowercase, such as `cirrus::platform`.
+- Acronyms keep their capitals: `I2CController`, `WMFWParser`.
 
-| Element | Convention | Example |
-| --- | --- | --- |
-| **Classes / Structs** | `PascalCase` | `AmplifierState`, `CS35L41Device` |
-| **Methods / Functions** | `lowerCamelCase` | `synchronizeHdaStream()`, `stopPlayback()` |
-| **Member Variables** | `m` + `PascalCase` | `mPowerAvailable`, `mProbeTimer` |
-| **Constants** | `k` + `PascalCase` | `kMaxAmplifiers`, `kRegPowerControl1` |
-| **Enum types / values** | `PascalCase` | `AmplifierModel::CS35L41`, `AmplifierStage::Ready` |
-| **Namespaces** | `lowercase` | `cirrus::devices::amplifiers::cs35l41` |
-| **Macros** | `UPPER_SNAKE_CASE` | `CIRRUS_LOG`, `CIRRUS_ERR` |
+Python and shell files use `snake_case`, PowerShell scripts use `Verb-Noun`.
 
-### Source layout and naming
+### Where code belongs
 
-Use PascalCase `.hpp` / `.cpp` filenames describing the main type or narrowly
-scoped responsibility. Keep acronym spelling consistent: `I2C`, `SPI`, `ACPI`,
-`HDA`, `WMFW`, `CS35L41`. Public record fields and local variables use
-lowerCamelCase; private class state uses `mPascalCase`. Name functions for their
-operation: `bringUpAmplifiers`, `synchronizeHdaStream`, `stopPlayback`.
-Avoid vague names such as `Real` or `FixupAdapter`. Small related types may share
-one header.
+- `Core/`: register and amplifier interfaces that do not depend on a bus or chip.
+- `Transport/`: I2C and SPI transfers. `SPI/Intel/` and `SPI/AMD/` hold the native controllers.
+- `Platform/`: ACPI resources, board identity and the HDA integration.
+- `Runtime/`: `AmplifierDriverRegistry` picks the amplifier driver, and `AmplifierManager` owns the drivers and keeps the channels in step.
+- `Devices/Amplifiers/<Model>/`: registers, errata, firmware and power sequences of one chip. Board data goes in its `Board/` directory.
+- `Firmware/`: firmware catalog, EFI calibration and the WMFW parser and uploader.
+- `Service/`: the IOService, including attachment, power management and the playback monitor.
+- `Diagnostics/` and `Support/`: published properties, logging and small helpers.
 
-| Directory | Responsibility | Examples |
-| --- | --- | --- |
-| `Core/` | Bus-independent register and amplifier contracts | `RegisterIO`, `RegisterMap`, `BusEndpoint`, `AmplifierLifecycle` |
-| `Transport/` | Bus/provider transactions and controller ownership | `I2CController`, `I2CRegisterBus`, `VoodooI2CProvider`, `NativeSPIHost` |
-| `Transport/SPI/Intel/`, `Transport/SPI/AMD/` | Documented controller families | `IntelLPSSSPIController`, `AMDSPIController` |
-| `Platform/` | ACPI resources, board identity and HDA integration | `BoardConfiguration`, `BoardDiscovery`, `AudioEventSource` |
-| `Runtime/` | Registered driver selection and owned amplifier coordination | `AmplifierDriverRegistry`, `AmplifierManager` |
-| `Service/` | IOService lifecycle, attachment, power and runtime observation | `CirrusAudioFixup` |
-| `Devices/Amplifiers/<Model>/` | Silicon registers, framing, errata, lifecycle and resources | `CS35L41DriverFactory`, `CS35L41SPIRegisterIO` |
-| `Firmware/` | Shared firmware catalog selection, calibration parsing and format-specific uploaders (`WMFW/`) | `FirmwareCatalog`, `EFICalibration`, `WMFWParser`, `WMFWMemoryMapper`, `WMFWUploader` |
-| `Diagnostics/`, `Support/` | Transfer evidence, property publishing and small kernel utilities | `DiagnosticTypes`, `PropertyPublishing`, `Logging`, `Delay` |
+Shared code must not depend on the name or registers of one amplifier. Constructors, destructors and factories do not access the hardware. Shut the amplifiers down before you release their drivers, and keep the first failure if the cleanup fails too.
 
-Shared code must not depend on the name or register layout of one amplifier. A
-firmware parser keeps the name of its format, such as WMFW. `AmplifierModel` names
-the speaker amplifier, not the Realtek codec. `AmplifierManager` and the amplifier
-drivers own the lifecycle; `AmplifierDevice` only has register helpers.
-
-Outside the kext sources, `Tests/` holds the host tests and fixtures, `Tools/` the build, collection, import and release tools, and `docs/` the guides.
-
-In an amplifier namespace, `RuntimeState` holds silicon, firmware and playback state, and `InstanceState` adds the endpoint and resource bindings. Board data belongs in that amplifier's `Board/` directory. Python and shell files use snake_case, PowerShell scripts use Verb-Noun. Add new `.cpp` files to the Xcode project.
-
-### Driver boundaries
-
-Keep silicon registers, firmware and lifecycle in the amplifier module. Keep controller ownership, framing and PM in transport modules. The service supplies discovery, verified board bindings and serialized runtime coordination.
-
-Factories and destructors perform no hardware I/O. Shutdown completes before drivers and their borrowed register ports are released. Preserve the original failure when cleanup also fails.
-
-Keep published boot arguments, IORegistry properties and provider ABI stable unless the change includes a migration. IOKit entry classes retain the names used by their metaclasses and personalities.
+Boot arguments, `Cirrus_*` properties, IOKit class names and the VoodooI2C request layout are public. If you change one, say so in the changelog. Add new `.cpp` files to the Xcode project.
 
 ### Documentation and comments
 
@@ -159,9 +121,8 @@ Keep published boot arguments, IORegistry properties and provider ABI stable unl
 
 - In `.cpp` files comment only on what needs attention: ownership, thread context, hardware ordering, errata or failure behavior. Use `TODO` only for unfinished work.
 - Put comments on their own lines above the relevant code. Keep source and revision references next to hardware constants, and keep upstream attribution intact.
-- Do not leave commented-out code, fix history, progress notes or comments that repeat the statement. Use the same plain wording in documentation; keep changelog entries in CHANGELOG.md.
-
----
+- Do not leave commented-out code, fix history, progress notes or comments that repeat the code.
+- In the documentation, explain each thing in one place and link to it. Describe what the driver does now, and call something tested only if someone has tested it.
 
 ## Tests and builds
 

@@ -1,178 +1,116 @@
-# Audio Diagnostics & Troubleshooting on macOS
+# Diagnostics
 
-This guide explains how to inspect the driver state, capture live logs, and diagnose issues on macOS.
-
-> [!NOTE]
-> Routine driver messages require a **Debug** build or booting a **Release** build with the `-cirrusdbg` boot argument.
-
----
-
-## 1. Quick Inspection Commands
-
-Run these commands in Terminal to check whether the kext is loaded and communicating:
+The driver publishes its state in the I/O Registry:
 
 ```bash
-# Check macOS version build
-sw_vers
-
-# Check if CirrusAudioFixup is registered in IORegistry
 ioreg -lw0 -p IOService -r -c CirrusAudioFixup
-
-# Check loaded kernel extensions
-kmutil showloaded | grep -Ei 'Cirrus|AppleALC|SimpleHDA|NMXAudio|VoodooHDA|HDAUniversal|Lilu|VoodooI2C'
-
-# Inspect the HDA controller and audio output status (or the host HDA kext service)
-ioreg -lw0 -p IOService -r -c AppleHDAController
-system_profiler SPAudioDataType
 ```
 
-### What to Look For
+If this prints nothing, the driver did not attach. Check that it is loaded, together with Lilu and, on I2C laptops, VoodooI2C:
 
-- **`CirrusAudioFixup` service present**: Confirms the kext matched your hardware and attached.
-- **`Cirrus_Driver_Verdict`**: Should show `READY_DSP` during normal operation (or `READ_ONLY` when `-cirrusro` is set).
-- **`Cirrus_Bus`**: Confirms the transport bus (`I2C` or `SPI`).
-- **`Cirrus_Detected_Amplifiers`**: Shows the count of active amplifiers (usually `2`).
-- **`Cirrus_Audio_Driver`** / **`Cirrus_Audio_Event_Mode`** / **`Cirrus_Playback_Route_Policy`**: Reports the detected host HDA driver (`APPLE_HDA`, `HDA_UNIVERSAL`, `VOODOO_HDA`, `NMX_AUDIO`, `GENERIC_IOAUDIO`), observation mode (`IOAUDIO_FAMILY_EVENTS` for live hooks or `IOAUDIO_REGISTRY_SYNC` for embedded/aliased `IOAudioFamily`), and route gate decision (`SPEAKER_OUTPUT_SELECTED`). Non-AppleHDA drivers report `ALT_AUDIO_DRIVER_OPT_IN_REQUIRED` until `-cirrushda` is added to `boot-args`, and conflicting multi-speaker engines fail closed with `AMBIGUOUS_SPEAKER_ENGINE`.
+```bash
+kmutil showloaded | grep -Ei 'Cirrus|Lilu|AppleALC|VoodooI2C'
+```
 
-### Checking Support Status for Unlisted Laptops
+Start with these properties:
 
-If your laptop is not yet supported (`Cirrus_Driver_Verdict` shows `UNSUPPORTED_PLATFORM`), CirrusAudioFixup still checks its built-in hardware catalog and publishes `Cirrus_Candidate_*` fields in IORegistry. These fields are **informational only** (they never enable an unverified laptop) and help you and the maintainers see what is missing to add support:
+- `Cirrus_Driver_Verdict`: the overall state, see [driver verdicts](#driver-verdicts).
+- `Cirrus_Attach_First_Reason`: why the driver could not attach. It is absent or `NONE` when nothing went wrong.
+- `Cirrus_Diag_FirstFailure_<channel>`: the first [failure](#failure-codes) of an amplifier. Later errors are often a consequence of this one.
+- `Cirrus_Playback_Verdict_<channel>`: the [playback state](#playback-verdicts) of a CS35L41.
+- `Cirrus_Playback_Route_Policy`: whether the HDA driver has selected the speakers, see [HDA route](#hda-route).
+- `Cirrus_Calibration_Status_<channel>`: whether factory calibration was found for a CS35L41.
 
-| Property | What it tells you |
+The channel is `left` or `right` on older Lenovo models, and `i2c0`, `i2c1`, `spi0` or `spi1` on the others. For the CS35L56, playback and calibration are in `Cirrus_CS35L56_<index>_State` and `Cirrus_CS35L56_<index>_Calibration`.
+
+## Driver verdicts
+
+| Verdict | Meaning |
 | --- | --- |
-| `Cirrus_Candidate_Subsystem` | Your laptop's detected subsystem ID (for example `0x103C8A28`; add `-x` to `ioreg` to print numbers in hexadecimal). |
-| `Cirrus_Candidate_Status` | Current support level: `PRODUCTION_SUPPORTED` (supported now), `TECHNICALLY_SUPPORTABLE_NO_EMBEDDED_FW` (recognized 2-amp I2C model with upstream firmware available; needs firmware import and hardware testing), `RECOGNIZED_CANDIDATE` (known model, see `Cirrus_Candidate_Missing`), or `UNKNOWN_HARDWARE` (not in catalog yet). |
-| `Cirrus_Candidate_Family` | Expected Cirrus amplifier chip (`CS35L41`, `CS35L56`, or `UNKNOWN`). |
-| `Cirrus_Candidate_Amp_Count` | Expected number of physical amplifiers (`2`, `4`, or `0` if unknown). |
-| `Cirrus_Candidate_Missing` | Why the laptop is not enabled yet (for example, `MISSING_EMBEDDED_FW_AND_HW_VALIDATION`, `SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW`, or `UNSUPPORTED_QUAD_AMP`). Shows `NONE` on supported laptops. |
-| `Cirrus_Candidate_Match_Source` | Where the subsystem ID came from (`PRIMARY`, `PCI_FALLBACK`, `ACPI_FALLBACK`, or `NONE`). |
+| `READY_DSP` | The amplifiers have started and their firmware is running. |
+| `READY_DRIVERS` | The amplifiers have started, but do not all report the same state. |
+| `READY_BYPASS_EXPLICIT` | The CS35L41 DSP is bypassed by `-cirrusnodsp`, without its speaker protection. |
+| `READY_DSP_OUTPUT_DISABLED_CALIBRATION` | The CS35L56 firmware is running, but the output stays off because no valid EFI calibration was found. |
+| `OUTPUT_DISABLED_DSP_UNVERIFIED` | The firmware could not be verified, so the output stays off. |
+| `WAITING_CONTROLLER_RESOURCES`, `WAITING_FOR_RESOURCES` | The I2C or SPI controller, or another resource, is not ready yet. |
+| `WAITING_BOARD_IDENTITY`, `WAITING_FOR_CODEC_IDENTITY` | The subsystem ID is not available yet. |
+| `UNSUPPORTED_PLATFORM` | The laptop is not supported, see [unlisted laptops](#unlisted-laptops). |
+| `INCOMPLETE_TOPOLOGY` | Not all amplifiers were found. |
+| `COMMUNICATION_FAILED` | I2C or SPI communication failed at startup or after wake. |
+| `STARTUP_FAILED`, `FAILED_INIT` | The driver or an amplifier could not be started. Check the first failure. |
+| `FAULT_LATCHED` | An amplifier reported a fault, and its output stays off. |
+| `SUSPENDED` | The amplifiers are off for sleep. |
+| `READ_ONLY` | `-cirrusro` is set. |
+| `DEBUG_PHASE_HALTED` | `-cirrusphase` stopped the startup. |
 
----
+A waiting verdict is normal for a moment during boot.
 
-## 2. Retained Logs and Live Messages
+## Playback verdicts
 
-All messages from this driver are prefixed with `CirrusAudioFixup:`.
+| Verdict | Meaning |
+| --- | --- |
+| `SAFE_IDLE_VERIFIED` | The amplifier is muted and powered down. |
+| `ACTIVE_REGISTERS_VERIFIED_ROUTE_UNCONFIRMED` | The amplifier is playing. If you hear nothing, check the [codec route](../hardware/codec_route.md). |
+| `CLEANUP_UNVERIFIED` | The amplifier did not reach its idle state after playback. |
+| `FAULT_LATCHED_OUTPUT_DISABLED` | The output is off because of a fault. |
 
-### Save Driver Logs (dmesg)
+## Failure codes
 
-Save the kernel log to the Desktop:
+These are the common ones. [`FailureNames.hpp`](../../CirrusAudioFixup/Diagnostics/FailureNames.hpp) has the full list.
 
-```bash
-sudo dmesg > ~/Desktop/cirrus-dmesg.txt
-```
+| Code | What to check |
+| --- | --- |
+| `PROVIDER_MISSING` | The I2C or SPI controller was not found. On I2C, check [VoodooI2C](../hardware/i2c_provider.md). |
+| `I2C_TRANSFER`, `SPI_TRANSFER` | A transfer failed. Report it with the collector archive. |
+| `RESET_GPIO`, `RESET_WRITE` | The amplifier could not be reset. Check for ACPI patches that change its GPIO. |
+| `DEVICE_ID` | The chip is not a supported CS35L41 or CS35L56 revision. |
+| `OTP_TIMEOUT`, `OTP_BOOT_ERROR` | The amplifier did not finish its internal startup after a reset. |
+| `FIRMWARE_MISSING` | The kext has no firmware for this subsystem ID and speaker ID. |
+| `FIRMWARE_PARSE`, `COEFFICIENT_PARSE` | The embedded firmware or tuning could not be read. |
+| `DSP_BOOT`, `DSP_MAILBOX` | The DSP did not start or did not answer a command. |
+| `HDA_STREAM_FORMAT` | The output format is not supported. Select 48,000 Hz. |
+| `PLL_UNLOCKED`, `POWER_UP_TIMEOUT` | The amplifier gets no usable audio clock. Select 48,000 Hz and check the [codec route](../hardware/codec_route.md). |
+| `AMP_PROTECTION` | The amplifier detected a condition such as a short circuit or overheating. Stop playback and report it. |
+| `PLAYBACK_INVARIANT` | The registers did not match the expected playback state. |
 
-> [!TIP]
-> If `dmesg` contains no driver logs (Apple suppresses routine kernel `IOLog` messages on modern macOS), install **[DebugEnhancer](https://github.com/acidanthera/DebugEnhancer)** and add the boot argument `-dbgenhdbg`.
+## HDA route
 
-### Stream Live Logs
+`Cirrus_Audio_Driver` names the HDA driver that was found. The amplifiers play only while `Cirrus_Playback_Route_Policy` is `SPEAKER_OUTPUT_SELECTED`.
 
-To watch driver events and errors in real-time in Terminal:
+- `ALT_AUDIO_DRIVER_OPT_IN_REQUIRED`: the HDA driver needs [`-cirrushda`](boot_arguments.md#everyday-use).
+- `AMBIGUOUS_SPEAKER_ENGINE`: the HDA driver offers more than one speaker output, and the driver cannot tell which one feeds the amplifiers.
 
-```bash
-sudo log stream --level debug --style syslog \
-  --predicate 'process == "kernel" AND eventMessage CONTAINS[c] "CirrusAudioFixup"'
-```
+The driver accepts 48 kHz streams with 16, 20 or 24 bits, in stereo or in the four-channel format `0x0033`. macOS converts music with other sample rates, as long as the output itself is set to 48,000 Hz.
 
-### View Historical Logs
+## Unlisted laptops
 
-To query messages recorded during the last hour:
+`Cirrus_Candidate_*` shows what the built-in hardware catalog knows about a laptop. An entry in the catalog does not enable it.
 
-```bash
-sudo log show --last 1h --style syslog --info --debug \
-  --predicate 'process == "kernel" AND eventMessage CONTAINS[c] "CirrusAudioFixup"'
-```
+- `Cirrus_Candidate_Subsystem`: the detected subsystem ID. Add `-x` to `ioreg` to print it in hexadecimal.
+- `Cirrus_Candidate_Status`: the support level.
+    - `PRODUCTION_SUPPORTED`: supported.
+    - `TECHNICALLY_SUPPORTABLE_NO_EMBEDDED_FW`: the board data and firmware are known, but support has to be added and tested.
+    - `RECOGNIZED_CANDIDATE`: known to Linux, but something is missing or not supported.
+    - `UNKNOWN_HARDWARE`: not in the catalog.
+- `Cirrus_Candidate_Missing`: what is missing, for example `UNSUPPORTED_QUAD_AMP`.
+- `Cirrus_Candidate_Family` and `Cirrus_Candidate_Amp_Count`: the expected amplifier and how many there are.
 
----
+`python3 Tools/Hardware/onboard_board.py --inspect <SSID>` prints the same information without macOS, for example with `103C:8A28`.
 
-## 3. Automated Report Collection
+## Logs
 
-The collector gathers system details, IORegistry, unified logs and crash reports into one ZIP on your Desktop. Run it while the problem is happening:
+A Release build logs errors only. Add `-cirrusdbg` for detailed messages, then collect everything while the problem is happening:
 
 ```bash
 sudo bash Tools/Collectors/collect_macos.sh
 ```
 
-When diagnosing a local build, pass the path to the `.kext` bundle to verify its binary metadata:
+This saves `cirrus-evidence.XXXXXX.zip` to your Desktop. It contains the full I/O Registry, including the serial number and hardware UUID, so review it before posting. When you test your own build, add the path of the kext to include its build information.
+
+To read the messages directly:
 
 ```bash
-sudo bash Tools/Collectors/collect_macos.sh build/Local-Release/CirrusAudioFixup.kext
+sudo dmesg | grep CirrusAudioFixup
 ```
 
-The archive is saved as `~/Desktop/cirrus-evidence.XXXXXX.zip`. It contains the full IORegistry, which includes the serial number and hardware UUID, so review it before posting it publicly.
-
----
-
-## 4. Driver and Playback Verdicts
-
-### Driver Verdicts
-
-| Verdict | Status | Description |
-| --- | --- | --- |
-| `READY_DSP` | **Working** | Amplifiers initialized successfully with validated firmware and active DSP protection. |
-| `READY_DRIVERS` | **Working** | Registered amplifier drivers initialized and are ready for playback coordination. |
-| `READ_ONLY` | **Inspection** | `-cirrusro` is set. Remove it to use the speakers. |
-| `READY_BYPASS_EXPLICIT` | **Warning** | Running in direct DAC bypass mode (`-cirrusnodsp`, CS35L41 only). Speaker protection is off. |
-| `READY_DSP_OUTPUT_DISABLED_CALIBRATION` | **Warning** | CS35L56 DSP initialized, but EFI calibration is unavailable so output remains disabled. |
-| `OUTPUT_DISABLED_DSP_UNVERIFIED` | **Error** | DSP firmware was not validated; speaker output remains disabled. |
-| `WAITING_BOARD_IDENTITY` | **Pending** | Waiting for HDA/PCI board subsystem identity to become available. |
-| `WAITING_CONTROLLER_RESOURCES` | **Pending** | Waiting for I2C or SPI controller resources before bring-up. |
-| `WAITING_FOR_RESOURCES` | **Pending** | Waiting for deferred communication or board resources before retry. |
-| `WAITING_FOR_CODEC_IDENTITY` | **Pending** | Waiting for AppleALC / AppleHDA to publish the codec subsystem ID. |
-| `COMMUNICATION_FAILED` | **Error** | Bus controller communication or wake reinitialization failed. |
-| `INCOMPLETE_TOPOLOGY` | **Error** | One or more expected amplifier endpoints could not be discovered on the bus. |
-| `UNSUPPORTED_PLATFORM` | **Error** | The board subsystem ID does not match any authorized hardware profile. |
-| `DEBUG_PHASE_HALTED` | **Debug** | Initialization stopped early due to the `-cirrusphase` argument. |
-| `STARTUP_FAILED` | **Error** | Service or amplifier-manager startup failed before driver bring-up completed. |
-| `FAILED_INIT` | **Error** | General initialization failure during amplifier setup. |
-| `FAULT_LATCHED` | **Error** | A protection fault or bus communication failure occurred; driver halted to protect hardware. |
-| `SUSPENDED` | **Power** | Amplifiers are powered down in low-power sleep state. |
-
-### Playback Verdicts
-
-| Verdict | Status | Description |
-| --- | --- | --- |
-| `SAFE_IDLE_VERIFIED` | **Idle** | Speakers are quiet; idle registers confirmed. |
-| `ACTIVE_REGISTERS_VERIFIED_ROUTE_UNCONFIRMED` | **Active** | Amplifiers unmuted and streaming; verify audible output with a listening test. |
-| `CLEANUP_UNVERIFIED` | **Warning** | Post-playback shutdown did not reach the expected idle state. |
-| `FAULT_LATCHED_OUTPUT_DISABLED` | **Error** | Playback disabled due to a recorded amplifier or power fault. |
-
----
-
-## 5. Failure Codes
-
-When an attachment or runtime failure occurs, `Cirrus_Attach_First_Reason` (service attachment) or `Cirrus_Diag_FirstFailure_<channel>` (per-amplifier diagnostics; CS35L56 also reports per-channel state under `Cirrus_CS35L56_<index>_State` and `Cirrus_CS35L56_<index>_Calibration`) records the primary cause. Common diagnostic codes are listed below (see `CirrusAudioFixup/Diagnostics/FailureNames.hpp` for the complete list):
-
-| Code | Meaning | Recommended Action |
-| --- | --- | --- |
-| `PROVIDER_MISSING` | Required SPI or I2C communication provider was not found. | Check ACPI tables, controller drivers, and VoodooI2C installation. |
-| `I2C_TRANSFER` / `SPI_TRANSFER` | Low-level bus read/write failed. | Check bus wiring, ACPI resources, clock rates, and pull-up configuration. |
-| `RESET_GPIO` / `RESET_WRITE` | Amplifier hardware reset pulse failed. | Check GPIO controller pin ownership and reset pin index in ACPI. |
-| `DEVICE_ID` | Readout ID did not match a supported Cirrus chip (`0x35A40` or `0x35A56`). | Verify chip model; unsupported revisions (e.g., CS35L41 A0) are rejected. |
-| `OTP_BOOT_ERROR` / `OTP_TIMEOUT` | OTP memory trim readout failed. | Inspect hardware supply voltages and power sequencing. |
-| `FIRMWARE_MISSING` | No matching WMFW or BIN tuning files found in kext. | Check subsystem ID and speaker ID; verify resources in `FirmwareData.inc` / `FirmwareCatalog.inc`. |
-| `FIRMWARE_PARSE` / `COEFFICIENT_PARSE` | WMFW header, memory map, or BIN data corrupted. | File issue with original Linux/Windows firmware dump. |
-| `DSP_BOOT` / `DSP_MAILBOX` | DSP core did not boot or mailbox command timed out. | Check clock delivery (ASP bit clock) and boost power supply. |
-| `PLL_UNLOCKED` | Audio PLL lost lock on the incoming stream clock. | Verify the host HDA output format is set to **48 kHz** (stereo or supported 4-channel format). |
-| `AMP_PROTECTION` | Silicon protection triggered (overcurrent, overtemperature). | Stop playback immediately; check speaker impedance and tuning coefficients. |
-| `PLAYBACK_INVARIANT` | Register readback did not match active playback state. | Review unified logs for transfer errors during unmute. |
-
----
-
-## 6. Common Issues
-
-### No Sound or Distorted Audio: Verify 48 kHz Format
-
-Cirrus smart amplifiers require a **48 kHz** hardware clock on the serial audio bus. If macOS defaults to 44.1 kHz, audio will not play or will distort:
-
-1. Open **Audio MIDI Setup** (`/Applications/Utilities/Audio MIDI Setup.app`).
-2. Select **Internal Speakers** and set **Format** to **48,000 Hz** (2 ch 16-bit or 24-bit).
-
-### Non-AppleHDA Audio Driver Blocked (`ALT_AUDIO_DRIVER_OPT_IN_REQUIRED`)
-
-When running standalone macOS 26+ HDA kexts (such as `NMXAudio`, `VoodooHDA` LE/BL, `WTLAudio`, `VoodooHDA-SOF`, or `HDAUniversal`), `Cirrus_Playback_Route_Policy` reports `ALT_AUDIO_DRIVER_OPT_IN_REQUIRED` by default so third-party route assumptions never unmute speakers unintentionally. Add `-cirrushda` to OpenCore `boot-args` and restart. Native `AppleHDA` + `AppleALC` and `SimpleHDA` do not need `-cirrushda`.
-
-### Sound Differences Compared to Windows
-
-CirrusAudioFixup loads factory amplifier firmware and speaker protection coefficients. On Windows, OEMs often bundle userspace DSP processing (e.g., Waves MaxxAudio, Dolby Atmos, Nahimic) that applies EQ and multiband compression. These effects run on the CPU in Windows and are not part of the amplifier chip. Third-party macOS equalizer apps (such as SoundSource or eqMac) can help tune tonal balance.
-
-[Back to main guide](../../README.md#installation)
+If this prints nothing, install [DebugEnhancer](https://github.com/acidanthera/DebugEnhancer), add `-dbgenhdbg` and restart.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Evidence-driven onboarding helper for Level 2 CS35L41/CS35L56 hardware candidates."""
+"""List, inspect and stage laptops from the hardware catalog that could be supported."""
 
 from __future__ import annotations
 

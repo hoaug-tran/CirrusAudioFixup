@@ -32,7 +32,7 @@ body:
     attributes:
       label: Before submitting
       options:
-        - label: My laptop is not in the supported list, and I found no open or closed request for it.
+        - label: My laptop is not in the list of working laptops, and I found no open or closed request for it.
           required: true
         - label: I attached archives from both Windows and Linux, collected on this laptop.
           required: true

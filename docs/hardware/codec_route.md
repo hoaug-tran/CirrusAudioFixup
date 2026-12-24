@@ -19,9 +19,9 @@ This guide covers AppleHDA with AppleALC, including SimpleHDA. Other HDA drivers
 
 Notes on individual laptops:
 
-- **Alienware x17 R2** (ALC289): no confirmed route. The amplifiers start, but the tester in [#12](https://github.com/hoaug-tran/CirrusAudioFixup/issues/12) had no bass with layouts 11, 13, 33, 87 and 99, or with layout 87 and the verbs below. Layout 93 sends audio to pins `0x14` and `0x17` and has not been reported on yet.
-- **Legion 7 16IAX7** (ALC287): confirmed with `NMXAudio` and `-cirrushda` on macOS 26, using the output `Realtek (0x0287) (Internal Analog)`. Layout 11 routes pin `0x17` but has not been tested on this laptop.
-- **ThinkBook 16P G5 IRX**: layout 13 gives no speaker output. Layout 11 has no microphone input on this laptop, so the internal microphone needs a separate driver.
+- **Alienware x17 R2** (ALC289): no known layout gives bass ([#12](https://github.com/hoaug-tran/CirrusAudioFixup/issues/12)).
+- **Legion 7 16IAX7** (ALC287): use `NMXAudio` with `-cirrushda` on macOS 26 and select the output `Realtek (0x0287) (Internal Analog)`.
+- **ThinkBook 16P G5 IRX**: layout 11 has no microphone input, so the internal microphone needs a separate driver.
 
 ## Check the current layout
 

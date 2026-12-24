@@ -52,7 +52,7 @@ Start with the Windows and Linux archives from that laptop. You need its subsyst
     python3 Tools/Hardware/onboard_board.py --inspect 17AA:386F
     ```
 
-2. Validate and import the firmware. Add `--spkid <id>` if the tuning belongs to one speaker ID, or `--generic-speaker` if it does not:
+2. Validate and import the firmware. Files from `linux-firmware` are already in the [firmware catalog](docs/firmware/README.md). Add `--spkid <id>` if the tuning belongs to one speaker ID, or `--generic-speaker` if it does not:
 
     ```bash
     python3 Tools/Firmware/import_firmware.py --codec cs35l41 --ssid 17AA386F --wmfw <file.wmfw> \
@@ -73,8 +73,6 @@ Start with the Windows and Linux archives from that laptop. You need its subsyst
 6. Add the laptop to `Tests/Platform/check_machine_matrix.py` and `Tests/Platform/check_all_machines_e2e.py`, then run all tests.
 7. Test the built kext on the laptop. It is listed as working only after that.
 8. Add the tested layout to [known routes](docs/hardware/codec_route.md#known-routes) and a line to CHANGELOG.
-
-The [firmware catalog](docs/firmware/README.md) already contains the files published in `linux-firmware`, but a file in the catalog does not enable a laptop.
 
 ## Code conventions
 
@@ -122,7 +120,7 @@ Boot arguments, `Cirrus_*` properties, IOKit class names and the VoodooI2C reque
 - In `.cpp` files comment only on what needs attention: ownership, thread context, hardware ordering, errata or failure behavior. Use `TODO` only for unfinished work.
 - Put comments on their own lines above the relevant code. Keep source and revision references next to hardware constants, and keep upstream attribution intact.
 - Do not leave commented-out code, fix history, progress notes or comments that repeat the code.
-- In the documentation, explain each thing in one place and link to it. Describe what the driver does now, and call something tested only if someone has tested it.
+- In the documentation, explain each thing in one place and link to it. Describe what the driver does now.
 
 ## Tests and builds
 

@@ -84,12 +84,12 @@ The driver accepts 48 kHz streams with 16, 20 or 24 bits, in stereo or in the fo
 
 ## Unlisted laptops
 
-`Cirrus_Candidate_*` shows what the built-in hardware catalog knows about a laptop. An entry in the catalog does not enable it.
+`Cirrus_Candidate_*` shows what the built-in hardware catalog knows about a laptop.
 
 - `Cirrus_Candidate_Subsystem`: the detected subsystem ID. Add `-x` to `ioreg` to print it in hexadecimal.
 - `Cirrus_Candidate_Status`: the support level.
     - `PRODUCTION_SUPPORTED`: supported.
-    - `TECHNICALLY_SUPPORTABLE_NO_EMBEDDED_FW`: the board data and firmware are known, but support has to be added and tested.
+    - `TECHNICALLY_SUPPORTABLE_NO_EMBEDDED_FW`: the board data and firmware are known, but the driver does not support it yet.
     - `RECOGNIZED_CANDIDATE`: known to Linux, but something is missing or not supported.
     - `UNKNOWN_HARDWARE`: not in the catalog.
 - `Cirrus_Candidate_Missing`: what is missing, for example `UNSUPPORTED_QUAD_AMP`.

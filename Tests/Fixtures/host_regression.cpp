@@ -23,29 +23,35 @@ int main() {
     using cirrus::devices::amplifiers::cs35l41::selectFirmwareResource;
 #if defined(__unix__) || defined(__APPLE__)
     {
-        // Anonymous virtual storage touches only the metadata pages. The last
-        // string must fit the declared region even when its offset nears 4 GiB.
+        // Anonymous virtual storage touches only the pages in use. The last string
+        // must fit the declared region even when its offset nears 4 GiB.
+        using namespace cirrus::firmware::wmfw;
         constexpr size_t bytes = UINT32_MAX;
         constexpr size_t mappingBytes = bytes + 4097;
-        auto* metadata = static_cast<uint8_t*>(mmap(nullptr, mappingBytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0));
-        assert(metadata != MAP_FAILED);
+        auto* file = static_cast<uint8_t*>(mmap(nullptr, mappingBytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0));
+        assert(file != MAP_FAILED);
         auto put = [&](size_t offset, uint32_t value) {
             for (unsigned i = 0; i < 4; ++i) {
-                metadata[offset + i] = uint8_t(value >> (8 * i));
+                file[offset + i] = uint8_t(value >> (8 * i));
             }
         };
-        constexpr size_t lastHeader = 0xFFFFFFD0ULL;
-        put(12, 2);
-        put(20, uint32_t(lastHeader - 24));
-        put(lastHeader + 4, uint32_t(bytes - lastHeader - 8));
+        constexpr size_t region = kFirmwareHeaderBytes + kRegionHeaderBytes;
+        constexpr size_t regionBytes = bytes - region;
+        constexpr size_t lastHeader = regionBytes - 47;
+        memcpy(file, cs35l41_dsp1_spk_prot_17aa3847_wmfw, kFirmwareHeaderBytes);
+        put(kFirmwareHeaderBytes, uint32_t(RegionType::AlgorithmData) << kRegionTypeShift);
+        put(kFirmwareHeaderBytes + kRegionLengthOffset, uint32_t(regionBytes));
+        put(region + 12, 2);
+        put(region + 20, uint32_t(lastHeader - 24));
+        put(region + lastHeader + 4, uint32_t(regionBytes - lastHeader - 8));
         auto image = new FirmwareImage{};
-        assert(WMFWParser::parseWMFWAlgorithmData(metadata, bytes, image, 2));
+        assert(WMFWParser::parseWMFW(file, bytes, image));
         assert(image->wmfwControlCount == 2);
         *image = {};
-        metadata[lastHeader + 8] = 40;
-        assert(!WMFWParser::parseWMFWAlgorithmData(metadata, bytes, image, 2));
+        file[region + lastHeader + 8] = 40;
+        assert(!WMFWParser::parseWMFW(file, bytes, image));
         delete image;
-        assert(munmap(metadata, mappingBytes) == 0);
+        assert(munmap(file, mappingBytes) == 0);
     }
 #endif
     {

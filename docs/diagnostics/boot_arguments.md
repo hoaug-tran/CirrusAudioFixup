@@ -35,7 +35,7 @@ These replace a detected value. A wrong one selects the tuning of another laptop
 
 ## Calibration
 
-The manufacturer measures each speaker and stores the result in an EFI variable, which the driver reads. If a CS35L41 laptop does not provide the variable, `Cirrus_Calibration_Status_<channel>` is `NOT_AVAILABLE` and the driver plays with the speaker tuning alone. You do not need to do anything.
+The manufacturer measures each speaker and stores the result in an EFI variable, which the driver reads. If a CS35L41 laptop does not provide the variable, `Cirrus_Calibration_Status_<channel>` is `NOT_AVAILABLE` and the driver plays with the speaker tuning alone.
 
 If you have the factory values of your own laptop, you can pass them to the CS35L41. They are used only if the variable is missing. The CS35L56 only uses the EFI variable.
 

@@ -2,7 +2,12 @@
 
 On I2C laptops the amplifiers share one ACPI device but answer at different addresses. CirrusAudioFixup reaches them through the `VoodooI2CTransfer` function of `VoodooI2CDeviceNub`, which takes the address as a parameter.
 
-The function is proposed for VoodooI2C in [VoodooI2C/VoodooI2C#601](https://github.com/VoodooI2C/VoodooI2C/pull/601). Until it is part of an official release, use a build from [hoaug-tran/VoodooI2C](https://github.com/hoaug-tran/VoodooI2C). The version number does not tell you whether a build has the function. If it is missing, the driver reports `I2C_ADDRESSED_FUNCTION_UNSUPPORTED`.
+CirrusAudioFixup 1.2.2 and later need this function. It is merged into VoodooI2C in [VoodooI2C/VoodooI2C#601](https://github.com/VoodooI2C/VoodooI2C/pull/601), but VoodooI2C 2.9.1 and older do not have it. The next VoodooI2C release will include it. Until then, use one of these builds:
+
+- the [VoodooI2C build from GitHub Actions](https://github.com/VoodooI2C/VoodooI2C/actions/runs/49455138626); sign in to GitHub to download it
+- a build from [hoaug-tran/VoodooI2C](https://github.com/hoaug-tran/VoodooI2C/actions)
+
+Without the function the driver reports `I2C_ADDRESSED_FUNCTION_UNSUPPORTED`.
 
 ## Setup
 

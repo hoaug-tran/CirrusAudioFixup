@@ -112,7 +112,7 @@ def parse_local_production_sources() -> dict:
     assert l41_aliases, "No entries parsed from kSubsystemAliases"
 
     readme = README_MD.read_text(encoding="utf-8")
-    sec_match = re.search(r"## Working laptops\s*(.*?)\n## ", readme, re.S)
+    sec_match = re.search(r"### Working laptops\s*(.*?)\n##", readme, re.S)
     assert sec_match
     readme_models: dict[int, dict] = {}
     for line in sec_match.group(1).splitlines():

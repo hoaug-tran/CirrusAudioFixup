@@ -1,101 +1,216 @@
-// Intel community GPIO output engine. Register facts: Linux v6.12
-// pinctrl-intel.c (Intel Corporation) and pinctrl-alderlake.c (Andy Shevchenko).
-// Only TX state is changed on an already configured host-owned GPIO output.
+// Intel GPIO community registers, see pinctrl-intel.c in Linux v6.12.
 #pragma once
+#include "Support/BitUtils.hpp"
+#include "Transport/GPIO/ResetPulse.hpp"
 #include "Transport/SPI/SPIController.hpp"
 #include <string.h>
 
 namespace cirrus::transport::intel {
+    namespace gpio_registers {
+        inline constexpr uint32_t kRevision = 0x00;
+        inline constexpr uint32_t kPadBase = 0x0c;
+        // Smallest community that can hold the registers read here.
+        inline constexpr size_t kMinimumBytes = 0x200;
+        // Revisions with four configuration words per pad. Newer ones are not supported.
+        inline constexpr uint32_t kFirstRevision = 0x92;
+        inline constexpr uint32_t kEndRevision = 0x110;
+        inline constexpr uint32_t kPadBytes = 16;
+
+        // Each pad has four ownership bits. Zero means that the host owns the pad.
+        inline constexpr uint32_t kOwnershipBits = 4;
+        inline constexpr uint32_t kPadsPerOwnershipWord = 8;
+        inline constexpr uint32_t kLockStride = 8;
+
+        // PADCFG0 bits.
+        inline constexpr uint32_t kTxState = 1U << 0;
+        inline constexpr uint32_t kRxState = 1U << 1;
+        inline constexpr uint32_t kTxDisable = 1U << 8;
+        inline constexpr uint32_t kRxDisable = 1U << 9;
+        inline constexpr uint32_t kModeMask = 0xfU << 10;
+        inline constexpr uint32_t kInterruptRoutes = 0xfU << 17;
+
+        // A register of a powered-down or missing device reads as all ones.
+        inline constexpr uint32_t kUnavailable = 0xffffffffU;
+    }
+
+    /* Register position of one pad
+     * @memoryIndex Index of the ACPI memory resource of its community
+     * @group Index of the pad group within the community
+     * @ownershipWord Index of the ownership register
+     * @pad Index of the pad within the community
+     * @bit Index of the pad within its group
+     * @ownershipBase Offset of the first ownership register
+     * @lockTxBase Offset of the first PADCFGLOCKTX register
+     */
     struct IntelGPIOPad {
         uint8_t memoryIndex, group, ownershipWord;
         uint16_t pad, bit;
-        uint16_t ownershipBase{0xa0};
-        uint16_t lockTxBase{0x114};
+        uint16_t ownershipBase, lockTxBase;
     };
-    inline bool lookupIntelGPIOPad(const char* hid, uint16_t gpio, IntelGPIOPad& output) {
-        if (!hid) {
-            return false;
-        }
-        // GPIO numbering includes holes; pad numbering does not. Memory indices
-        // follow the controller's ACPI resources, never fixed physical addresses.
-        struct Group {
-            uint16_t gpio, pin, count, communityBase;
-            uint8_t memory, group, ownershipWord;
-        };
-        // Linux v6.12 pinctrl-tigerlake.c: tgllp_soc_data and tgllp_communities
-        static constexpr Group tigerLakeLP[] = {
+
+    /* Consecutive GPIO numbers that share one pad group
+     * @gpio First GPIO number. The numbering has gaps between groups.
+     * @pin Number of the first pad on the chip, without gaps
+     * @count Number of pads
+     * @communityBase Number of the first pad of the community
+     * @memory Index of the ACPI memory resource
+     * @group Index of the group within the community
+     * @ownershipWord Index of the first ownership register of the group
+     */
+    struct IntelGPIOGroup {
+        uint16_t gpio, pin, count, communityBase;
+        uint8_t memory, group, ownershipWord;
+    };
+    struct IntelGPIOLayout {
+        const IntelGPIOGroup* groups;
+        size_t count;
+        uint16_t ownershipBase, lockTxBase;
+    };
+
+    /* @return Pad layout of a GPIO controller, *nullptr* if the ACPI ID is not supported */
+    inline const IntelGPIOLayout* findIntelGPIOLayout(const char* hid) {
+        // tgllp_communities in pinctrl-tigerlake.c, Linux v6.12.
+        static constexpr IntelGPIOGroup tigerLakeLP[] = {
             {0, 0, 26, 0, 0, 0, 0},       {32, 26, 16, 0, 0, 1, 4},     {64, 42, 25, 0, 0, 2, 6},     {96, 67, 8, 67, 1, 0, 0},
             {128, 75, 24, 67, 1, 1, 1},   {160, 99, 21, 67, 1, 2, 4},   {192, 120, 24, 67, 1, 3, 7},  {224, 144, 27, 67, 1, 4, 10},
             {256, 171, 24, 171, 2, 0, 0}, {288, 195, 25, 171, 2, 1, 3}, {320, 226, 25, 171, 2, 3, 8}, {352, 260, 8, 260, 3, 0, 0},
         };
-        static constexpr Group alderLake[] = {
+        // pinctrl-alderlake.c, Linux v6.12.
+        static constexpr IntelGPIOGroup alderLake[] = {
             {0, 0, 25, 0, 0, 0, 0},       {32, 25, 23, 0, 0, 1, 4},     {64, 48, 12, 0, 0, 2, 7},     {96, 60, 27, 0, 0, 3, 9},
             {128, 87, 8, 0, 0, 4, 13},    {160, 95, 24, 95, 1, 0, 0},   {192, 119, 8, 95, 1, 1, 3},   {224, 127, 24, 95, 1, 2, 4},
             {256, 160, 16, 151, 2, 1, 2}, {288, 176, 24, 151, 2, 2, 4}, {320, 200, 8, 200, 3, 0, 0},  {352, 208, 23, 200, 3, 1, 1},
             {384, 231, 15, 200, 3, 2, 4}, {416, 246, 24, 200, 3, 3, 6}, {448, 270, 25, 270, 4, 0, 0},
         };
-        // Linux 7be4bc52fd9e, pinctrl-meteorlake.c: mtlp_community*_gpps
-        // and MTL_P_PAD_OWN. Each group rounds up to eight pads per ownership word.
-        static constexpr Group meteorLakeP[] = {
+        // mtlp_community*_gpps in pinctrl-meteorlake.c, Linux commit 7be4bc52fd9e.
+        static constexpr IntelGPIOGroup meteorLakeP[] = {
             {0, 0, 5, 0, 0, 0, 0},         {32, 5, 24, 0, 0, 1, 1},      {64, 29, 24, 0, 0, 2, 4},     {96, 53, 25, 53, 1, 0, 0},
             {128, 78, 25, 53, 1, 1, 4},    {160, 103, 26, 103, 2, 0, 0}, {192, 129, 26, 103, 2, 1, 4}, {224, 155, 15, 103, 2, 2, 8},
             {256, 170, 14, 103, 2, 3, 10}, {288, 184, 8, 184, 3, 0, 0},  {320, 192, 12, 184, 3, 1, 1}, {352, 204, 25, 204, 4, 0, 0},
             {384, 229, 25, 204, 4, 1, 4},  {416, 254, 32, 204, 4, 2, 8}, {448, 286, 3, 204, 4, 3, 12},
         };
-        const bool tiger = !strcmp(hid, "INTC1055") || !strcmp(hid, "INT34C5");
-        const bool meteor = !strcmp(hid, "INTC1083") || !strcmp(hid, "INTC105E");
-        if (!tiger && !meteor && strcmp(hid, "INTC1056") && strcmp(hid, "INTC1085")) {
-            return false;
+        static constexpr IntelGPIOLayout tigerLakeLayout{tigerLakeLP, support::arraySize(tigerLakeLP), 0x20, 0x84};
+        static constexpr IntelGPIOLayout alderLakeLayout{alderLake, support::arraySize(alderLake), 0xa0, 0x114};
+        static constexpr IntelGPIOLayout meteorLakeLayout{meteorLakeP, support::arraySize(meteorLakeP), 0xb0, 0x114};
+        static constexpr struct {
+            const char* hid;
+            const IntelGPIOLayout& layout;
+        } controllers[] = {
+            {"INTC1055", tigerLakeLayout}, {"INT34C5", tigerLakeLayout},   {"INTC1056", alderLakeLayout},
+            {"INTC1085", alderLakeLayout}, {"INTC1083", meteorLakeLayout}, {"INTC105E", meteorLakeLayout},
+        };
+        for (const auto& controller : controllers) {
+            if (hid && !strcmp(hid, controller.hid)) {
+                return &controller.layout;
+            }
         }
-        const auto* groups = tiger ? tigerLakeLP : meteor ? meteorLakeP : alderLake;
-        const size_t count = tiger    ? sizeof(tigerLakeLP) / sizeof(*tigerLakeLP)
-                             : meteor ? sizeof(meteorLakeP) / sizeof(*meteorLakeP)
-                                      : sizeof(alderLake) / sizeof(*alderLake);
-        for (size_t i = 0; i < count; ++i) {
-            const auto& g = groups[i];
-            if (gpio >= g.gpio && gpio - g.gpio < g.count) {
-                const uint16_t bit = gpio - g.gpio;
-                output = {g.memory, g.group, uint8_t(g.ownershipWord + bit / 8), uint16_t(g.pin + bit - g.communityBase), bit};
-                output.ownershipBase = tiger ? 0x20 : meteor ? 0xb0 : 0xa0;
-                output.lockTxBase = tiger ? 0x84 : 0x114;
+        return nullptr;
+    }
+    inline bool supportsGPIO(const char* hid) { return findIntelGPIOLayout(hid) != nullptr; }
+
+    /* Finds the registers of a pin
+     * @hid ACPI _HID of the GPIO controller
+     * @gpio Pin number from the ACPI resource
+     *
+     * @return *true* on success, *false* if the controller or the pin is not known
+     */
+    inline bool lookupIntelGPIOPad(const char* hid, uint16_t gpio, IntelGPIOPad& output) {
+        const auto* layout = findIntelGPIOLayout(hid);
+        for (size_t i = 0; layout && i < layout->count; ++i) {
+            const auto& group = layout->groups[i];
+            if (gpio >= group.gpio && gpio - group.gpio < group.count) {
+                const uint16_t bit = gpio - group.gpio;
+                output = {group.memory,
+                          group.group,
+                          uint8_t(group.ownershipWord + bit / gpio_registers::kPadsPerOwnershipWord),
+                          uint16_t(group.pin + bit - group.communityBase),
+                          bit,
+                          layout->ownershipBase,
+                          layout->lockTxBase};
                 return true;
             }
         }
         return false;
     }
+
+    /* 32-bit register access to one GPIO community. Offsets are in bytes and already checked by the caller. */
     class IntelGPIOWindow {
       public:
         virtual ~IntelGPIOWindow() = default;
         virtual uint32_t read32(uint32_t offset) = 0;
         virtual void write32(uint32_t offset, uint32_t value) = 0;
     };
+    /* @return *true* if the ownership register of *pad* is inside a window of *bytes* bytes */
+    inline bool isPadWindowValid(const IntelGPIOPad& pad, size_t bytes) {
+        return bytes >= gpio_registers::kMinimumBytes && pad.bit < 32 &&
+               uint32_t(pad.ownershipBase) + (uint32_t(pad.ownershipWord) + 1) * sizeof(uint32_t) <= bytes;
+    }
+
+    /* Finds the configuration register of a pad
+     * @revision Receives the revision register
+     * @padBase Receives the offset of the first configuration register
+     * @offset Receives the offset of PADCFG0 of *pad*
+     *
+     * @return *true* on success, *false* if the community layout is not supported or the pad is outside of the window
+     */
+    inline bool locatePadConfig(IntelGPIOWindow& window, size_t bytes, const IntelGPIOPad& pad, uint32_t& revision, uint32_t& padBase,
+                                uint32_t& offset) {
+        revision = window.read32(gpio_registers::kRevision);
+        padBase = window.read32(gpio_registers::kPadBase);
+        const uint32_t version = revision >> 16;
+        if (revision == gpio_registers::kUnavailable || version < gpio_registers::kFirstRevision ||
+            version >= gpio_registers::kEndRevision || !padBase || (padBase & 3) || padBase > bytes ||
+            uint64_t(pad.pad) * gpio_registers::kPadBytes + sizeof(uint32_t) > bytes - padBase) {
+            return false;
+        }
+        offset = padBase + uint32_t(pad.pad) * gpio_registers::kPadBytes;
+        return true;
+    }
+    inline uint32_t readPadOwnership(IntelGPIOWindow& window, const IntelGPIOPad& pad) {
+        return window.read32(pad.ownershipBase + uint32_t(pad.ownershipWord) * sizeof(uint32_t));
+    }
+    inline bool isHostOwned(uint32_t ownership, const IntelGPIOPad& pad) {
+        const uint32_t shift = (pad.bit % gpio_registers::kPadsPerOwnershipWord) * gpio_registers::kOwnershipBits;
+        return !(ownership & (support::genMask(gpio_registers::kOwnershipBits - 1, 0) << shift));
+    }
+
+    /* Drives a pad that the firmware already configured as a host-owned GPIO output
+     *
+     * Only the output state bit is written. Mode, direction, locks and interrupt
+     * routing stay as they are.
+     */
     class IntelGPIOOutput final : public SPIChipSelect {
       public:
         ~IntelGPIOOutput() override = default;
+        /* Last register values, published for diagnostics
+         * @reason State of the pad, "READY" if it can be driven
+         * @padbar Offset of the first configuration register
+         * @config PADCFG0 before the last write
+         * @written Last value written to PADCFG0
+         */
         struct Evidence {
             const char* reason{"UNBOUND"};
             uint32_t revision{0}, padbar{0}, ownership{0}, lockTx{0}, config{0}, offset{0}, written{0}, readback{0};
             uint32_t logical0Written{0}, logical0Readback{0}, logical1Written{0}, logical1Readback{0};
         };
         const Evidence& evidence() const { return mEvidence; }
+        /* Attaches to a pad without changing it
+         * @window Registers of the community, borrowed until *unbind*
+         * @bytes Size of the window
+         * @activeLow *true* if a low level is the active state
+         *
+         * @return *kIOReturnSuccess* if the pad can be driven, an error code otherwise
+         */
         IOReturn bind(IntelGPIOWindow& window, size_t bytes, const IntelGPIOPad& pad, bool activeLow) {
-            if (mWindow || bytes < 0x200 || pad.bit >= 32 || uint32_t(pad.lockTxBase) + 4 + uint32_t(pad.group) * 8 > bytes ||
-                uint32_t(pad.ownershipBase) + 4 + uint32_t(pad.ownershipWord) * 4 > bytes) {
+            if (mWindow || !isPadWindowValid(pad, bytes) || lockOffset(pad) + sizeof(uint32_t) > bytes) {
                 return kIOReturnBadArgument;
             }
-            const uint32_t revision = window.read32(0);
-            const uint32_t padbar = window.read32(0x0c);
-            mEvidence.revision = revision;
-            mEvidence.padbar = padbar;
             mEvidence.reason = "LAYOUT_OR_MAP_REJECTED";
-            // Alder Lake's and Tiger Lake's debounce-capable layout has four DWORDs per pad.
-            if (revision == 0xffffffffU || revision >> 16 < 0x92 || revision >> 16 >= 0x110 || !padbar || (padbar & 3) || padbar > bytes ||
-                uint64_t(pad.pad) * 16 + 4 > bytes - padbar) {
+            if (!locatePadConfig(window, bytes, pad, mEvidence.revision, mEvidence.padbar, mOffset)) {
                 return kIOReturnUnsupported;
             }
             mWindow = &window;
             mPad = pad;
-            mOffset = padbar + uint32_t(pad.pad) * 16;
             mEvidence.offset = mOffset;
             mActiveLow = activeLow;
             const auto result = validate();
@@ -104,21 +219,25 @@ namespace cirrus::transport::intel {
             }
             return result;
         }
+        /* Checks that the pad is still an unlocked, host-owned GPIO output
+         *
+         * @return *kIOReturnSuccess* if so, *kIOReturnNotPermitted* if not, *kIOReturnNoDevice* if the registers cannot be read
+         */
         IOReturn validate() const {
             if (!mWindow) {
                 return kIOReturnNotReady;
             }
-            const uint32_t own = mWindow->read32(mPad.ownershipBase + uint32_t(mPad.ownershipWord) * 4);
-            const uint32_t lockTx = mWindow->read32(uint32_t(mPad.lockTxBase) + uint32_t(mPad.group) * 8);
+            const uint32_t own = readPadOwnership(*mWindow, mPad);
+            const uint32_t lockTx = mWindow->read32(lockOffset(mPad));
             const uint32_t config = mWindow->read32(mOffset);
             mEvidence.ownership = own;
             mEvidence.lockTx = lockTx;
             mEvidence.config = config;
-            if (own == 0xffffffffU || lockTx == 0xffffffffU || config == 0xffffffffU) {
+            if (own == gpio_registers::kUnavailable || lockTx == gpio_registers::kUnavailable || config == gpio_registers::kUnavailable) {
                 mEvidence.reason = "REGISTER_UNAVAILABLE";
                 return kIOReturnNoDevice;
             }
-            if (own & (0xfU << ((mPad.bit % 8) * 4))) {
+            if (!isHostOwned(own, mPad)) {
                 mEvidence.reason = "PAD_NOT_HOST_OWNED";
                 return kIOReturnNotPermitted;
             }
@@ -126,24 +245,28 @@ namespace cirrus::transport::intel {
                 mEvidence.reason = "PAD_TX_LOCKED";
                 return kIOReturnNotPermitted;
             }
-            if (config & ((0xfU << 10) | (1U << 8) | (0xfU << 17))) {
+            if (config & (gpio_registers::kModeMask | gpio_registers::kTxDisable | gpio_registers::kInterruptRoutes)) {
                 mEvidence.reason = "PAD_NOT_GPIO_OUTPUT";
                 return kIOReturnNotPermitted;
             }
             mEvidence.reason = "READY";
             return kIOReturnSuccess;
         }
+        /* Drives the pad and reads it back
+         *
+         * @return *kIOReturnSuccess* on success, *kIOReturnIOError* if the value did not stick, or an error from *validate*
+         */
         IOReturn setActive(bool active) override {
             const auto result = validate();
             if (result != kIOReturnSuccess) {
                 return result;
             }
             const uint32_t before = mWindow->read32(mOffset);
-            if (before == 0xffffffffU) {
+            if (before == gpio_registers::kUnavailable) {
                 mEvidence.reason = "REGISTER_UNAVAILABLE";
                 return kIOReturnNoDevice;
             }
-            const uint32_t after = (before & ~1U) | uint32_t(active != mActiveLow);
+            const uint32_t after = (before & ~gpio_registers::kTxState) | (active != mActiveLow ? gpio_registers::kTxState : 0);
             mEvidence.written = after;
             mWindow->write32(mOffset, after);
             mEvidence.readback = mWindow->read32(mOffset);
@@ -154,7 +277,8 @@ namespace cirrus::transport::intel {
                 mEvidence.logical0Written = after;
                 mEvidence.logical0Readback = mEvidence.readback;
             }
-            if ((mEvidence.readback & ~2U) != (after & ~2U)) {
+            // The input state bit follows the pin and may change at any time.
+            if ((mEvidence.readback & ~gpio_registers::kRxState) != (after & ~gpio_registers::kRxState)) {
                 mEvidence.reason = "PAD_WRITE_READBACK_FAILED";
                 return kIOReturnIOError;
             }
@@ -163,6 +287,8 @@ namespace cirrus::transport::intel {
         void unbind() { mWindow = nullptr; }
 
       private:
+        static uint32_t lockOffset(const IntelGPIOPad& pad) { return pad.lockTxBase + uint32_t(pad.group) * gpio_registers::kLockStride; }
+
         mutable Evidence mEvidence{};
         IntelGPIOWindow* mWindow{nullptr};
         IntelGPIOPad mPad{};
@@ -170,6 +296,15 @@ namespace cirrus::transport::intel {
         bool mActiveLow{true};
     };
 
+    /* Pulses a reset pin and leaves it released
+     * @activeLow *true* if a low level asserts the reset
+     * @delay Called with a time in milliseconds
+     * @reason Receives the result code published in the I/O Registry
+     *
+     * The pin is released even if the assertion failed.
+     *
+     * @return *true* if both levels were read back correctly
+     */
     template <class Delay>
     bool pulseGPIOReset(IntelGPIOWindow& window, size_t bytes, const IntelGPIOPad& pad, bool activeLow, Delay delay, const char*& reason) {
         IntelGPIOOutput output;
@@ -180,12 +315,11 @@ namespace cirrus::transport::intel {
         const auto assertRes = output.setActive(true);
         const char* assertReason = output.evidence().reason;
         if (assertRes == kIOReturnSuccess) {
-            delay(2);
+            delay(kResetAssertMs);
         }
-        // Best-effort release even if assertion/readback failed so reset is not left held.
         const auto releaseRes = output.setActive(false);
         if (assertRes == kIOReturnSuccess && releaseRes == kIOReturnSuccess) {
-            delay(2);
+            delay(kResetSettleMs);
             reason = "RESET_PULSE_COMPLETE";
             return true;
         }

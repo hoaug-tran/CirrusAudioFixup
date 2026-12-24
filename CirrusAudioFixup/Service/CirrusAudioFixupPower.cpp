@@ -10,7 +10,7 @@ bool CirrusAudioFixup::setupPowerManagement(IOService* provider) {
     mPowerStates[1].outputPowerCharacter = kIOPMPowerOn;
     mPowerStates[1].inputPowerRequirement = kIOPMPowerOn;
     const IOReturn result = registerPowerDriver(this, mPowerStates, 2);
-    setProperty("Cirrus_PM_Registration_Return", uint64_t(uint32_t(result)), 32);
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_PM_Registration_Return", result);
     if (result != kIOReturnSuccess) {
         CIRRUS_ERR("PM_REGISTRATION_FAILED operation=registerPowerDriver return=0x%08X; service will stop", result);
     }
@@ -84,7 +84,7 @@ void CirrusAudioFixup::handlePowerChange(bool powered) {
         mNeedsReinitialization = false;
         mPowerAvailable = powered;
 
-        setProperty("Cirrus_PM_Powered", uint64_t(uint32_t(powered ? 1 : 0)), 32);
+        cirrus::diagnostics::publishNumber(*this, "Cirrus_PM_Powered", powered);
         return;
     }
 
@@ -104,12 +104,12 @@ void CirrusAudioFixup::handlePowerChange(bool powered) {
             if (stage == cirrus::core::AmplifierStage::Ready || stage == cirrus::core::AmplifierStage::Playing) {
                 if (mNativeSPI.bound() && !mNativeSPI.accessible()) {
                     CIRRUS_LOG("SPI controller already powered down on suspend; deferring amplifier reset and re-init to wake");
-                    setProperty("Cirrus_Runtime_Suspend_Return", uint64_t(uint32_t(kIOReturnSuccess)), 32);
+                    cirrus::diagnostics::publishNumber(*this, "Cirrus_Runtime_Suspend_Return", kIOReturnSuccess);
                     mAmplifierManager.powerLost();
                     releaseAmplifierDrivers();
                 } else {
                     IOReturn ret = mAmplifierManager.suspend();
-                    setProperty("Cirrus_Runtime_Suspend_Return", uint64_t(uint32_t(ret)), 32);
+                    cirrus::diagnostics::publishNumber(*this, "Cirrus_Runtime_Suspend_Return", ret);
                     if (ret != kIOReturnSuccess) {
                         if (mNativeSPI.bound() && !mNativeSPI.accessible()) {
                             CIRRUS_LOG(
@@ -131,30 +131,27 @@ void CirrusAudioFixup::handlePowerChange(bool powered) {
         mWakeFailed = false;
         mPowerAvailable = false;
         clearHdaCache();
-        mHdaState.streamActive = mHdaState.observed = mHdaState.converterPrepared = false;
-        mHdaState.lastDescriptor = 0xFF;
-        mHdaState.lastStreamTag = 0;
-        mHdaState.lastFormat = 0;
-        setProperty("Cirrus_PM_Powered", uint64_t(uint32_t(0)), 32);
+        mHdaState.clearStream();
+        cirrus::diagnostics::publishNumber(*this, "Cirrus_PM_Powered", 0);
     } else {
         if (mStartupPending) {
             mPowerAvailable = true;
-            setProperty("Cirrus_PM_Powered", uint64_t(uint32_t(1)), 32);
+            cirrus::diagnostics::publishNumber(*this, "Cirrus_PM_Powered", 1);
             if (mProbeTimer) {
-                mProbeTimer->setTimeoutMS(10);
+                mProbeTimer->setTimeoutMS(cirrus::service::kPowerPollMs);
             }
             return;
         }
         if (!resumeCommunication()) {
             if (mResumePending && mProbeTimer) {
-                mProbeTimer->setTimeoutMS(10);
+                mProbeTimer->setTimeoutMS(cirrus::service::kPowerPollMs);
                 return;
             }
             mWakeFailed = true;
             if (mNativeSPI.bound()) {
                 setProperty("Cirrus_SPI_Status", "WAKE_CONTROLLER_NOT_READY");
             }
-            setProperty("Cirrus_PM_Powered", uint64_t(uint32_t(0)), 32);
+            cirrus::diagnostics::publishNumber(*this, "Cirrus_PM_Powered", 0);
             publishDriverVerdict();
             return;
         }
@@ -162,12 +159,12 @@ void CirrusAudioFixup::handlePowerChange(bool powered) {
         mPowerAvailable = true;
         mNeedsReinitialization = !bootArgEnabled("-cirrusro");
         mHdaState.topologyLogged = false;
-        setProperty("Cirrus_PM_Powered", uint64_t(uint32_t(1)), 32);
+        cirrus::diagnostics::publishNumber(*this, "Cirrus_PM_Powered", 1);
 
         if (mNeedsReinitialization) {
             if (mAmplifierManager.bound() && mAmplifierManager.stage() == cirrus::core::AmplifierStage::Suspended) {
                 IOReturn ret = mAmplifierManager.resume();
-                setProperty("Cirrus_Runtime_Resume_Return", uint64_t(uint32_t(ret)), 32);
+                cirrus::diagnostics::publishNumber(*this, "Cirrus_Runtime_Resume_Return", ret);
                 if (ret != kIOReturnSuccess) {
                     CIRRUS_ERR("AMP resume not ready: stage=%u ret=0x%08X; playback blocked", unsigned(mAmplifierManager.stage()), ret);
                 }
@@ -180,7 +177,7 @@ void CirrusAudioFixup::handlePowerChange(bool powered) {
             mAmpInterrupt->enable();
         }
         if (mProbeTimer) {
-            mProbeTimer->setTimeoutMS(50);
+            mProbeTimer->setTimeoutMS(cirrus::service::kFirstMonitorDelayMs);
         }
     }
     publishDriverVerdict();

@@ -1,10 +1,13 @@
-// VoodooI2C publishes its backing ACPI device; endpoint and _DSD data stay owned
-// here until driver discovery has copied the immutable board configuration.
 #pragma once
 #include "Platform/ACPI/ACPIGPIOAccess.hpp"
 #include "Platform/ACPI/ACPII2CResources.hpp"
 #include "Platform/ACPI/ACPIPlatformProperties.hpp"
 namespace cirrus::transport {
+    /* ACPI data of an I2C amplifier, used while its board is being discovered
+     *
+     * *load* reads the _CRS and _DSD of the ACPI device behind a VoodooI2C device nub.
+     * The endpoints point to a path stored here, so discovery must copy what it keeps.
+     */
     class I2CPlatformResources final : public platform::BoardDiscoveryContext::GPIOAccess {
         IOACPIPlatformDevice* mACPI{nullptr};
         IOService* mOwner{nullptr};
@@ -12,7 +15,7 @@ namespace cirrus::transport {
         IOReturn mCRSReturn{kIOReturnNotReady};
         const char* mCRSObjectType{"NONE"};
         bool mResetExecuted{false};
-        char mPath[256]{};
+        char mPath[kACPIPathBytes]{};
 
       public:
         ~I2CPlatformResources() override {
@@ -28,21 +31,14 @@ namespace cirrus::transport {
             return readACPIGPIOInput(mACPI, resource, pin, low, mOwner, value);
         }
         bool read(const char* property, size_t index, uint32_t& value) override {
-            auto* tuples = OSDynamicCast(OSArray, properties.get(property));
-            if (!tuples || tuples->getCount() % 4 || index >= tuples->getCount() / 4) {
+            auto* values = OSDynamicCast(OSArray, properties.get(property));
+            ACPIGPIOReference reference;
+            if (index >= countGPIOReferences(values) ||
+                !readGPIOReference(values, unsigned(index) * ACPIGPIOReference::kFields, reference)) {
                 return false;
             }
-            const unsigned i = unsigned(index * 4);
-            auto* resource = OSDynamicCast(OSNumber, tuples->getObject(i + 1));
-            auto* pin = OSDynamicCast(OSNumber, tuples->getObject(i + 2));
-            auto* low = OSDynamicCast(OSNumber, tuples->getObject(i + 3));
-            if (!resource || !pin || !low || resource->unsigned64BitValue() > UINT32_MAX || pin->unsigned64BitValue() > UINT32_MAX ||
-                low->unsigned64BitValue() > 1) {
-                return false;
-            }
-            auto* source = resolveACPIReference(mACPI, tuples->getObject(i));
-            const bool result = readACPIGPIOInput(source, resource->unsigned32BitValue(), pin->unsigned32BitValue(),
-                                                  low->unsigned32BitValue() != 0, mOwner, value);
+            auto* source = resolveACPIReference(mACPI, values->getObject(unsigned(index) * ACPIGPIOReference::kFields));
+            const bool result = readACPIGPIOInput(source, reference.resource, reference.pin, reference.activeLow, mOwner, value);
             OSSafeReleaseNULL(source);
             return result;
         }
@@ -55,24 +51,17 @@ namespace cirrus::transport {
                 mResetExecuted = pulseACPIGPIOReset(mACPI, uint32_t(resourceIndex), 0, true, mOwner);
                 return mResetExecuted;
             }
-            auto* tuples = OSDynamicCast(OSArray, properties.get(property));
-            if (!tuples || !tuples->getCount() || tuples->getCount() % 4 || tuples->getCount() > 64) {
-                return false;
-            }
-            // Current discovery supports one shared reset; reject distinct tuples
-            // before changing hardware rather than partially resetting a group.
+            auto* values = OSDynamicCast(OSArray, properties.get(property));
+            const unsigned references = countGPIOReferences(values);
+            // All amplifiers must share one reset line. Check every reference before touching the hardware.
             IOACPIPlatformDevice* source = nullptr;
-            uint32_t resource = 0, pin = 0;
-            bool low = false;
-            for (unsigned i = 0; i < tuples->getCount(); i += 4) {
-                auto* r = OSDynamicCast(OSNumber, tuples->getObject(i + 1));
-                auto* p = OSDynamicCast(OSNumber, tuples->getObject(i + 2));
-                auto* l = OSDynamicCast(OSNumber, tuples->getObject(i + 3));
-                auto* candidate = resolveACPIReference(mACPI, tuples->getObject(i));
-                const bool valid = candidate && r && p && l && r->unsigned64BitValue() <= UINT32_MAX &&
-                                   p->unsigned64BitValue() <= UINT32_MAX && l->unsigned64BitValue() <= 1 &&
-                                   (!source || (source == candidate && resource == r->unsigned32BitValue() &&
-                                                pin == p->unsigned32BitValue() && low == (l->unsigned32BitValue() != 0)));
+            ACPIGPIOReference shared;
+            for (unsigned i = 0; i < references; ++i) {
+                ACPIGPIOReference reference;
+                auto* candidate = resolveACPIReference(mACPI, values->getObject(i * ACPIGPIOReference::kFields));
+                const bool valid = candidate && readGPIOReference(values, i * ACPIGPIOReference::kFields, reference) &&
+                                   (!source || (source == candidate && shared.resource == reference.resource &&
+                                                shared.pin == reference.pin && shared.activeLow == reference.activeLow));
                 if (!valid) {
                     OSSafeReleaseNULL(candidate);
                     OSSafeReleaseNULL(source);
@@ -80,21 +69,27 @@ namespace cirrus::transport {
                 }
                 if (!source) {
                     source = candidate;
-                    resource = r->unsigned32BitValue();
-                    pin = p->unsigned32BitValue();
-                    low = l->unsigned32BitValue() != 0;
+                    shared = reference;
                 } else {
                     candidate->release();
                 }
             }
-            const bool result = pulseACPIGPIOReset(source, resource, pin, low, mOwner);
-            mResetExecuted = result;
-            OSSafeReleaseNULL(source);
-            return result;
+            if (!source) {
+                return false;
+            }
+            mResetExecuted = pulseACPIGPIOReset(source, shared.resource, shared.pin, shared.activeLow, mOwner);
+            source->release();
+            return mResetExecuted;
         }
         core::BusEndpoint endpoints[ACPII2CResources::kCapacity]{};
         size_t count{0};
         ACPIDeviceProperties properties;
+        /* Reads the resources of an I2C device
+         * @provider VoodooI2C device nub
+         * @reason Receives the result code published in the I/O Registry
+         *
+         * @return *true* if the nub matches one of the I2C resources and _DSD is usable or absent
+         */
         bool load(IOService* provider, const char*& reason) {
             count = 0;
             mResetExecuted = false;

@@ -1,4 +1,3 @@
-// B0 non-secure HDA resources; no authorization for related silicon or boards.
 #pragma once
 #include "Devices/Amplifiers/CS35L56/Hardware/Registers.hpp"
 #include "Devices/Amplifiers/CS35L56/Resources/FirmwareData.hpp"
@@ -6,6 +5,7 @@
 #include "Firmware/FirmwareCatalog.hpp"
 
 namespace cirrus::devices::amplifiers::cs35l56 {
+    // One linux-firmware system name. Entries without a numeric subsystem ID are not runtimeEligible.
     struct FirmwareCatalogEntry {
         const char* systemName;
         FirmwareResource resource;
@@ -17,6 +17,10 @@ namespace cirrus::devices::amplifiers::cs35l56 {
     extern const FirmwareCatalogEntry cs35l56FirmwareCatalog[];
     extern const size_t cs35l56FirmwareCatalogCount;
 
+    /* Reads the DSP firmware version that a resource was built for
+     *
+     * @return The version, or 0 for a production resource, which accepts any supported version
+     */
     inline uint32_t requiredFirmwareVersion(const FirmwareResource* resource) {
         for (size_t i = 0; i < cs35l56FirmwareCatalogCount; ++i) {
             if (&cs35l56FirmwareCatalog[i].resource == resource) {
@@ -26,8 +30,16 @@ namespace cirrus::devices::amplifiers::cs35l56 {
         return 0;
     }
 
-    // Callers retain the existing restricted-device and firmware-version gates.
-    // A production board with an unmatched speaker cannot fall through to Linux.
+    /* Selects firmware for a CS35L56 board
+     * @vendor   PCI subsystem vendor ID
+     * @device   PCI subsystem device ID
+     * @speaker  Speaker ID, or UINT32_MAX if the board has none
+     * @revision Value of the revision register; only B0 is supported
+     *
+     * The caller must also reject restricted devices and check the firmware version.
+     *
+     * @return The resource, or *nullptr* if the silicon or board has none, or the match is ambiguous
+     */
     inline const FirmwareResource* resolveFirmwareResource(uint16_t vendor, uint16_t device, uint32_t speaker, uint32_t revision) {
         if ((revision & registers::kRevisionIdMask) != registers::kRevisionB0) {
             return nullptr;

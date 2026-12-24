@@ -16,7 +16,6 @@ bool CirrusSPIPowerClient::init(OSDictionary* properties) {
 }
 
 void CirrusSPIPowerClient::free() {
-    // The owner must cancelAndStop before dropping its allocation reference.
     if (mEvidenceLock) {
         IOLockFree(mEvidenceLock);
         mEvidenceLock = nullptr;
@@ -80,7 +79,7 @@ void CirrusSPIPowerClient::cancelAndStop(bool pmInitialized) {
         mSnapshot.cancelledUs = value.uptimeUs;
     }
     IOLockUnlock(mEvidenceLock);
-    // Never hold the evidence lock across the callback drain.
+    // PMstop waits for the callbacks, which take the lock.
     if (!alreadyCancelled && pmInitialized) {
         PMstop();
     }

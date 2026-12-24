@@ -1,16 +1,21 @@
-// Decode a raw ACPI _CRS ResourceTemplate without executing AML or accessing
-// hardware. Output owns its source paths; failed parses leave output unchanged.
-// Layout reference: ACPICA amlresrc.h / rsserial.c (ACPI serial bus descriptor).
 #pragma once
+#include "Platform/ACPI/ACPIResourceTemplate.hpp"
 #include "Transport/SPI/SPIController.hpp"
+#include <string.h>
 
 namespace cirrus::transport {
 
+    /* One SpiSerialBus resource
+     * @endpoint Chip select, clock and SPI mode
+     * @sourceIndex ResourceSourceIndex field
+     * @shared *true* if the firmware marked the connection as shared
+     * @source ACPI path of the SPI controller, as written in the resource
+     */
     struct ACPISPIResource {
         SPIEndpoint endpoint{};
         uint8_t sourceIndex{0};
         bool shared{false};
-        char source[128]{};
+        char source[acpi::kResourceSourceBytes]{};
     };
 
     struct ACPISPIResources {
@@ -19,42 +24,95 @@ namespace cirrus::transport {
         size_t count{0};
     };
 
+    // The numeric value is published in Cirrus_SPI_Failure_Detail.
     enum class ACPISPIResult { Success, NoSPI, Malformed, Unsupported, TooManyEndpoints };
 
+    namespace acpi::spi {
+        inline constexpr size_t kSpeed = serial_bus::kTypeData;
+        inline constexpr size_t kWordBits = serial_bus::kTypeData + 4;
+        inline constexpr size_t kClockPhase = serial_bus::kTypeData + 5;
+        inline constexpr size_t kClockPolarity = serial_bus::kTypeData + 6;
+        inline constexpr size_t kChipSelect = serial_bus::kTypeData + 7;
+        inline constexpr size_t kTypeDataBytes = 9;
+    }
+
+    /* Decodes one SPI descriptor
+     *
+     * Only a 4-wire, 8-bit device with an active-low chip select is supported.
+     *
+     * @return *Success* or the reason why the descriptor was rejected
+     */
+    inline ACPISPIResult parseSPIDescriptor(const acpi::ResourceDescriptor& descriptor, ACPISPIResources& output) {
+        namespace serial = acpi::serial_bus;
+        const auto* d = descriptor.data;
+        const size_t dataBytes = acpi::readLE16(d + serial::kTypeDataLength);
+        const size_t available = descriptor.size - serial::kTypeData;
+        if (dataBytes < acpi::spi::kTypeDataBytes || dataBytes > available || available - dataBytes < 2) {
+            return ACPISPIResult::Malformed;
+        }
+        const uint8_t revision = d[serial::kRevision], flags = d[serial::kFlags];
+        if ((revision != 1 && revision != 2) || d[serial::kTypeRevision] != 1) {
+            return ACPISPIResult::Unsupported;
+        }
+        // Bit 0 of the flags is slave mode. The type flags select 3-wire mode and an active-high chip select.
+        if ((flags & ~uint8_t(serial::kConsumer | serial::kShared)) || !(flags & serial::kConsumer) ||
+            (revision == 1 && (flags & serial::kShared)) || acpi::readLE16(d + serial::kTypeFlags) || d[acpi::spi::kWordBits] != 8) {
+            return ACPISPIResult::Unsupported;
+        }
+        const uint8_t phase = d[acpi::spi::kClockPhase], polarity = d[acpi::spi::kClockPolarity];
+        const uint32_t speed = acpi::readLE32(d + acpi::spi::kSpeed);
+        if (phase > 1 || polarity > 1 || !speed) {
+            return ACPISPIResult::Malformed;
+        }
+        const size_t sourceOffset = serial::kTypeData + dataBytes;
+        const size_t sourceBytes = descriptor.size - sourceOffset;
+        ACPISPIResource resource{};
+        if (sourceBytes > sizeof(resource.source)) {
+            return ACPISPIResult::Unsupported;
+        }
+        if (!acpi::copyResourceSource(d + sourceOffset, sourceBytes, resource.source)) {
+            return ACPISPIResult::Malformed;
+        }
+        if (output.count == ACPISPIResources::kMaxEndpoints) {
+            return ACPISPIResult::TooManyEndpoints;
+        }
+        // Vendor data could change the framing.
+        if (dataBytes != acpi::spi::kTypeDataBytes) {
+            return ACPISPIResult::Unsupported;
+        }
+        resource.endpoint = {acpi::readLE16(d + acpi::spi::kChipSelect), speed, uint8_t((polarity << 1) | phase)};
+        resource.sourceIndex = d[serial::kSourceIndex];
+        resource.shared = (flags & serial::kShared) != 0;
+        output.endpoints[output.count++] = resource;
+        return ACPISPIResult::Success;
+    }
+
+    /* Reads the SPI devices from an evaluated _CRS buffer
+     * @data Resource template
+     * @length Size of the template in bytes
+     * @output Receives the devices in resource order, unchanged unless the template is well formed
+     * @hasI2C Set to *true* if the template also has an I2C device, may be *nullptr*
+     *
+     * @return *Success*, *NoSPI* for a valid template without SPI devices, otherwise the reason of the failure
+     */
     inline ACPISPIResult parseACPISPIResources(const uint8_t* data, size_t length, ACPISPIResources& output, bool* hasI2C = nullptr) {
+        namespace serial = acpi::serial_bus;
         if (!data || !length) {
             return ACPISPIResult::Malformed;
         }
         ACPISPIResources parsed{};
         bool foundI2C = false;
-        auto le16 = [](const uint8_t* p) -> uint16_t { return uint16_t(p[0]) | (uint16_t(p[1]) << 8); };
-        size_t offset = 0;
-        while (offset < length) {
-            const uint8_t tag = data[offset];
-            const bool large = (tag & 0x80) != 0;
-            const size_t header = large ? 3 : 1;
-            if (length - offset < header) {
+        acpi::ResourceDescriptor descriptor;
+        for (size_t offset = 0; offset < length; offset += descriptor.size) {
+            if (!acpi::readDescriptor(data, length, offset, descriptor)) {
                 return ACPISPIResult::Malformed;
             }
-            const size_t payload = large ? le16(data + offset + 1) : (tag & 7);
-            if (payload > length - offset - header) {
-                return ACPISPIResult::Malformed;
+            if (descriptor.isDependentFunction()) {
+                return ACPISPIResult::Unsupported;
             }
-            const size_t total = header + payload;
-            const uint8_t* d = data + offset;
-            if (!large && (tag >> 3) == 15) {
-                if (payload != 1 || offset + total != length) {
+            if (descriptor.isEndTag()) {
+                if (!acpi::isValidEndTag(data, length, descriptor)) {
                     return ACPISPIResult::Malformed;
-                }
-                // Zero checksum means not supplied. Otherwise verify the full template.
-                if (d[1]) {
-                    uint8_t sum = 0;
-                    for (size_t i = 0; i < length; ++i) {
-                        sum = uint8_t(sum + data[i]);
-                    }
-                    if (sum) {
-                        return ACPISPIResult::Malformed;
-                    }
                 }
                 output = parsed;
                 if (hasI2C) {
@@ -62,78 +120,28 @@ namespace cirrus::transport {
                 }
                 return parsed.count ? ACPISPIResult::Success : ACPISPIResult::NoSPI;
             }
-            if (tag == 0x8e) {
-                if (payload < 9) {
+            const auto* d = descriptor.data;
+            if (d[0] != acpi::kSerialBusDescriptor) {
+                continue;
+            }
+            if (descriptor.size < serial::kTypeData) {
+                return ACPISPIResult::Malformed;
+            }
+            if (d[serial::kType] == serial::kTypeI2C) {
+                constexpr size_t kI2CTypeDataBytes = 6;
+                const size_t dataBytes = acpi::readLE16(d + serial::kTypeDataLength);
+                const size_t available = descriptor.size - serial::kTypeData;
+                if (dataBytes < kI2CTypeDataBytes || dataBytes > available || available - dataBytes < 2 || d[descriptor.size - 1]) {
                     return ACPISPIResult::Malformed;
                 }
-                if (d[5] == 1) {
-                    const size_t typeLength = le16(d + 10);
-                    if (typeLength < 6 || typeLength > total - 12 || total - 12 - typeLength < 2) {
-                        return ACPISPIResult::Malformed;
-                    }
-                    const uint8_t* source = d + 12 + typeLength;
-                    const size_t sourceLength = total - 12 - typeLength;
-                    if (sourceLength < 2 || source[sourceLength - 1] != 0) {
-                        return ACPISPIResult::Malformed;
-                    }
-                    foundI2C = true;
-                }
-                if (d[5] == 2) {
-                    // Common header is 12 bytes; SPI type data starts at byte 12.
-                    const size_t typeLength = le16(d + 10);
-                    if (typeLength < 9 || typeLength > total - 12 || total - 12 - typeLength < 2) {
-                        return ACPISPIResult::Malformed;
-                    }
-                    if ((d[3] != 1 && d[3] != 2) || d[9] != 1) {
-                        return ACPISPIResult::Unsupported;
-                    }
-                    // Master controller, consumer, 4-wire, active-low, 8-bit only.
-                    if ((d[6] & ~uint8_t(6)) || !(d[6] & 2) || (d[3] == 1 && (d[6] & 4)) || le16(d + 7) || d[16] != 8) {
-                        return ACPISPIResult::Unsupported;
-                    }
-                    if (d[17] > 1 || d[18] > 1) {
-                        return ACPISPIResult::Malformed;
-                    }
-                    const uint32_t speed = uint32_t(d[12]) | (uint32_t(d[13]) << 8) | (uint32_t(d[14]) << 16) | (uint32_t(d[15]) << 24);
-                    if (!speed) {
-                        return ACPISPIResult::Malformed;
-                    }
-                    const size_t sourceOffset = 12 + typeLength;
-                    const size_t sourceLength = total - sourceOffset;
-                    if (sourceLength > sizeof(parsed.endpoints[0].source)) {
-                        return ACPISPIResult::Unsupported;
-                    }
-                    if (d[total - 1] != 0) {
-                        return ACPISPIResult::Malformed;
-                    }
-                    for (size_t i = sourceOffset; i + 1 < total; ++i) {
-                        if (!d[i] || d[i] < 0x20 || d[i] > 0x7e) {
-                            return ACPISPIResult::Malformed;
-                        }
-                    }
-                    if (parsed.count == ACPISPIResources::kMaxEndpoints) {
-                        return ACPISPIResult::TooManyEndpoints;
-                    }
-                    auto& e = parsed.endpoints[parsed.count++];
-                    e.endpoint = {le16(d + 19), speed, uint8_t((d[18] << 1) | d[17])};
-                    e.sourceIndex = d[4];
-                    e.shared = (d[6] & 4) != 0;
-                    for (size_t i = 0; i < sourceLength; ++i) {
-                        e.source[i] = char(d[sourceOffset + i]);
-                    }
-                    // Vendor bytes cannot silently change the framing contract.
-                    if (typeLength != 9) {
-                        return ACPISPIResult::Unsupported;
-                    }
+                foundI2C = true;
+            } else if (d[serial::kType] == serial::kTypeSPI) {
+                const auto result = parseSPIDescriptor(descriptor, parsed);
+                if (result != ACPISPIResult::Success) {
+                    return result;
                 }
             }
-            // Dependent alternatives require a resource-selection policy, not merging.
-            if (!large && ((tag >> 3) == 6 || (tag >> 3) == 7)) {
-                return ACPISPIResult::Unsupported;
-            }
-            offset += total;
         }
-        // Missing EndTag.
         return ACPISPIResult::Malformed;
     }
 

@@ -19,7 +19,7 @@ fixture = r"""
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
-#define IOLog(...) std::printf(__VA_ARGS__)
+#define CIRRUS_LOG(...) std::printf(__VA_ARGS__)
 using mach_vm_address_t=uintptr_t;
 struct Info {size_t loadIndex=7;} acpiInfo[1];
 struct KernelPatcher {};

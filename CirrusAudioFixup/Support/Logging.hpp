@@ -1,6 +1,3 @@
-// Kernel logging and the host-test logging shim.
-// Routine logging is optional; failures remain visible in both builds.
-// Keep register sweeps behind explicit diagnostic options.
 // See LICENSE for distribution terms.
 #pragma once
 
@@ -17,12 +14,12 @@
 #define IOLog(fmt, ...) printf(fmt, ##__VA_ARGS__)
 #endif
 
+// Set at startup from the build type and the -cirrusdbg boot argument.
 extern bool gCirrusDebug;
 
-// Keep failures visible in either build. Routine messages follow the runtime
-// verbosity flag, so Release can still provide useful evidence with -cirrusdbg.
 #define CIRRUS_LOG_PREFIX "CirrusAudioFixup: "
 
+/* Logs a message if verbose logging is on. Release builds turn it on with -cirrusdbg. */
 #ifndef CIRRUS_LOG
 #define CIRRUS_LOG(fmt, ...)                                                                                                               \
     do {                                                                                                                                   \
@@ -32,6 +29,7 @@ extern bool gCirrusDebug;
     } while (0)
 #endif
 
+/* Logs an error. Always enabled. */
 #ifndef CIRRUS_ERR
 #define CIRRUS_ERR(fmt, ...) IOLog(CIRRUS_LOG_PREFIX "ERROR: " fmt "\n", ##__VA_ARGS__)
 #endif

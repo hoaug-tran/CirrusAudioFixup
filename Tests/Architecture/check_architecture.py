@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Fixtures"))
-from production_source_fixture import service_source
+from production_source_fixture import method, service_source
 import subprocess
 import tempfile
 
@@ -70,7 +70,10 @@ print(
 
 # Execute discovery itself: legacy mode permits reads, never invented devices.
 start = SOURCE.index("size_t CirrusAudioFixup::detectAmplifiers()")
-detect = SOURCE[start : SOURCE.index("\n}", start) + 2]
+detect = SOURCE[start : SOURCE.index("\n}", start) + 2] + "\n".join(
+    method(SOURCE, "CirrusAudioFixup", name)
+    for name in ("matchI2CIdentity", "openI2CEndpoint", "closeI2CEndpoint", "publishDiscoveryResult")
+)
 fixture = (
     r"""
 #include <cassert>
@@ -83,6 +86,8 @@ fixture = (
 #include "Diagnostics/TraceTypes.hpp"
 using namespace cirrus::diagnostics;
 #include "Transport/I2C/I2CRegisterBus.hpp"
+#include "Diagnostics/PropertyPublishing.hpp"
+#include "Service/ServiceTiming.hpp"
 #undef CIRRUS_LOG
 #define CIRRUS_LOG(...) ((void)0)
 #undef CIRRUS_ERR
@@ -135,6 +140,9 @@ public:
     bool bootArgEnabled(const char*){return legacy;}
     template<class... T>void setProperty(T...){}
     size_t detectAmplifiers();
+    void publishDiscoveryResult(const char*);void closeI2CEndpoint(size_t);
+    bool matchI2CIdentity(size_t,cirrus::core::RegisterMap&,uint32_t,uint32_t,uint32_t,uint32_t&);
+    bool openI2CEndpoint(size_t,const cirrus::core::BusEndpoint&,const cirrus::core::RegisterMapConfig&,bool);
 };
 """
     + detect

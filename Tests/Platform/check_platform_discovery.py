@@ -26,6 +26,7 @@ with tempfile.TemporaryDirectory(prefix="cirrus-platform-discovery-") as directo
 #include "Fixture.hpp"
 #include "Diagnostics/ACPIObjectEvidence.hpp"
 #include "Platform/Board/PlatformProfile.hpp"
+#include "Diagnostics/PropertyPublishing.hpp"
 #include "Runtime/AmplifierDriverRegistry.hpp"
 #include "Platform/ACPI/ACPIPlatformProperties.hpp"
 #include "Devices/Amplifiers/CS35L41/Board/CS35L41BoardDiscovery.hpp"

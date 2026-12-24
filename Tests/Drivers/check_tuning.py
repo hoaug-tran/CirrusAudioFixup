@@ -12,7 +12,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 driver = production_source()
-assert "tuning::parse(tuningData, tuningSize, tuning)" in driver
+assert "tuning::parse(tuningData, tuningSize, parameters)" in driver
 assert "tuning::encodeGain(amp.tuningPcmGain)" in driver
 for forbidden in ("OSKextRequestResource(", "vnode_open(", "vn_rdwr("):
     assert forbidden not in driver, "Runtime firmware must remain embedded"

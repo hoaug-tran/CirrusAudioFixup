@@ -44,7 +44,7 @@ inline void OSSynchronizeIO() {}
         r"""
 #pragma once
 #include "IOLib.h"
-constexpr unsigned kIOPMPowerOn=2,kIOPMDeviceUsable=0x8000;
+constexpr unsigned kIOPMPowerStateVersion1=1,kIOPMPowerOn=2,kIOPMDeviceUsable=0x8000;
 struct IOPMPowerState {unsigned version=0,capabilityFlags=0,outputPowerCharacter=0,inputPowerRequirement=0;};
 inline unsigned pmClients=0,pmStops=0;
 inline bool rejectPM=false,denyDomain=false,rejectVote=false;

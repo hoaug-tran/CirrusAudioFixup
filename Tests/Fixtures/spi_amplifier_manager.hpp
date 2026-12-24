@@ -1,5 +1,4 @@
-// Native SPI controller ownership + registered silicon runtime. No board/model
-// special cases. Host IOService serializes calls and joins clients before unbind.
+// Runs NativeSPIHost and AmplifierManager together, in the order the service uses them.
 #pragma once
 #include "Runtime/AmplifierManager.hpp"
 #include "Transport/SPI/NativeSPIHost.hpp"
@@ -14,7 +13,6 @@ namespace cirrus::platform {
         SPIAmplifierManager& operator=(const SPIAmplifierManager&) = delete;
         const AmplifierManager& runtime() const { return mRuntime; }
         bool bound() const { return mRuntime.bound(); }
-        const transport::NativeSPIHost::Failure& transportFailure() const { return mHost.failure(); }
         IOReturn bind(IOACPIPlatformDevice* device, IOService* owner, const AmplifierDriverRegistry& registry,
                       const BoardConfiguration& board, const BoardIdentity& actual, const firmware::FirmwareBundle* firmware, size_t count,
                       void* const* platformContexts = nullptr) {

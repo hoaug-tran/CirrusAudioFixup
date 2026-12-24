@@ -1,415 +1,203 @@
-// Bounded firmware upload plans and transfer verification.
-// Validate the entire region and transaction limits before writing DSP memory.
-// A successful transfer alone does not establish a running DSP or safe playback.
-// See LICENSE for distribution terms.
 #pragma once
+// Firmware upload and transfer verification.
+// A successful transfer does not prove that the DSP runs or that playback is safe.
+// See LICENSE for distribution terms.
 
 #include "Core/RegisterIO.hpp"
 #include "Firmware/WMFW/WMFWParser.hpp"
-#include "Support/Logging.hpp"
-
 #include "Firmware/WMFW/WMFWUploadPlan.hpp"
+#include "Support/Logging.hpp"
+#include "Support/ScopedAllocation.hpp"
+
+namespace cirrus::firmware::wmfw {
+
+    /* Checks that a register range is word aligned and fits in the 32-bit register space
+     * @dspRegister First register address
+     * @size        Range length in bytes
+     *
+     * @return *true* if the range is valid, *false* otherwise
+     */
+    constexpr bool isRegisterRange(uint32_t dspRegister, uint32_t size) {
+        return !(dspRegister & 3) && !(size & 3) && uint64_t(dspRegister) + size <= uint64_t(UINT32_MAX) + 1;
+    }
+
+}
 
 class WMFWUploadPlanner {
   public:
-    static bool generatePlan(uint32_t regionIndex, const MappedRegion& region, const UploadPolicy& policy, UploadPlan& outPlan) {
+    /* Splits one mapped region into register transfers
+     * @region          Region returned by WMFWMemoryMapper
+     * @maxPayloadBytes Transfer limit in bytes, from 4 to *kMaxTransferBytes*
+     * @outPlan         Receives the plan
+     *
+     * An empty region gives an empty plan. The function does not access hardware.
+     *
+     * @return *true* on success, *false* if the region is not DSP memory, is misaligned, leaves
+     * the register space or needs more than *kMaxUploadTransactions* transfers
+     */
+    static bool generatePlan(const MappedRegion& region, uint32_t maxPayloadBytes, UploadPlan& outPlan) {
+        using namespace cirrus::firmware::wmfw;
         outPlan.regionType = region.regionType;
-        outPlan.regionIndex = regionIndex;
         outPlan.transactionCount = 0;
         outPlan.totalSize = 0;
-        outPlan.planCrc = 0xFFFFFFFF;
 
-        uint32_t mappedBase = 0;
-        if (WMFWMemoryMapper::mapPackedAddress(region.regionType, 0, 0, mappedBase) != MappingStatus::OK || policy.maxPayloadBytes < 4 ||
-            policy.maxPayloadBytes > 252 || (region.size && !region.data.begin) || region.data.size < region.size ||
-            (region.dspRegister & 3) || (region.size & 3) || uint64_t(region.dspRegister) + region.size > 0x100000000ULL) {
+        if (!isMemoryRegion(region.regionType) || maxPayloadBytes < 4 || maxPayloadBytes > kMaxTransferBytes ||
+            (region.size && !region.data.begin) || region.data.size < region.size || !isRegisterRange(region.dspRegister, region.size)) {
             return false;
         }
-        if (!region.size) {
-            return true;
-        }
-        uint32_t chunkLimit = policy.maxPayloadBytes & ~uint32_t(3);
-        if ((uint64_t(region.size) + chunkLimit - 1) / chunkLimit > MAX_UPLOAD_TRANSACTIONS) {
+        const uint32_t chunkLimit = maxPayloadBytes & ~uint32_t(3);
+        if ((uint64_t(region.size) + chunkLimit - 1) / chunkLimit > kMaxUploadTransactions) {
             return false;
         }
-
-        uint32_t remaining = region.size;
-        uint32_t currentOffset = 0;
-
-        while (remaining > 0) {
-            if (outPlan.transactionCount >= MAX_UPLOAD_TRANSACTIONS) {
-                CIRRUS_ERR("UPLOAD_PLAN_INVALID: Too many transactions");
-                return false;
-            }
-
-            uint32_t chunkSize = remaining > chunkLimit ? chunkLimit : remaining;
-
-            UploadTransaction& tx = outPlan.transactions[outPlan.transactionCount];
-            tx.firmwareAddress = region.firmwareAddress;
-            tx.payloadOffset = currentOffset;
-            tx.payload = region.data.begin + currentOffset;
-            tx.size = chunkSize;
-
-            tx.dspRegister = region.dspRegister + currentOffset;
-
-            if (policy.alignRegister && (tx.dspRegister % 4 != 0)) {
-                CIRRUS_ERR("UPLOAD_PLAN_INVALID: dspRegister 0x%08X is not 4-byte aligned", tx.dspRegister);
-                return false;
-            }
-            if (policy.alignPayload && (tx.size % 4 != 0)) {
-                CIRRUS_ERR("UPLOAD_PLAN_INVALID: payload size %u is not 4-byte aligned", tx.size);
-                return false;
-            }
-
-            uint32_t crcFields[3] = {tx.dspRegister, tx.firmwareAddress, tx.size};
-            const uint8_t* crcData = (const uint8_t*)crcFields;
-            for (size_t k = 0; k < sizeof(crcFields); k++) {
-                outPlan.planCrc ^= crcData[k];
-                for (size_t j = 0; j < 8; j++) {
-                    outPlan.planCrc = (outPlan.planCrc >> 1) ^ (0xEDB88320 & (-(outPlan.planCrc & 1)));
-                }
-            }
-
-            outPlan.totalSize += tx.size;
-            outPlan.transactionCount++;
-
-            currentOffset += chunkSize;
-            remaining -= chunkSize;
+        while (outPlan.totalSize < region.size) {
+            const uint32_t offset = outPlan.totalSize;
+            const uint32_t remaining = region.size - offset;
+            const uint32_t size = remaining > chunkLimit ? chunkLimit : remaining;
+            outPlan.transactions[outPlan.transactionCount++] = {region.dspRegister + offset, offset, size, region.data.begin + offset};
+            outPlan.totalSize += size;
         }
-
-        if (outPlan.totalSize != region.size) {
-            CIRRUS_ERR("UPLOAD_PLAN_INVALID: Continuity check failed (%u vs %u)", outPlan.totalSize, region.size);
-            return false;
-        }
-
-        outPlan.planCrc = ~outPlan.planCrc;
         return true;
     }
 };
 
-static inline const char* regionTypeName(RegionType t) {
-    switch (t) {
-    case RegionType::PM_PACKED:
-        return "PM_PACKED";
-    case RegionType::XM_PACKED:
-        return "XM_PACKED";
-    case RegionType::YM_PACKED:
-        return "YM_PACKED";
-    case RegionType::XM_UNPACKED:
-        return "XM_UNPACKED";
-    case RegionType::YM_UNPACKED:
-        return "YM_UNPACKED";
-    case RegionType::ALGORITHM_DATA:
-        return "ALGORITHM";
-    case RegionType::METADATA:
-        return "METADATA";
-    case RegionType::NAME_TEXT:
-        return "NAME_TEXT";
-    case RegionType::INFO_TEXT:
-        return "INFO_TEXT";
-    default:
-        return "UNKNOWN";
-    }
-}
-
 class WMFWUploader {
   public:
-    static bool upload(const char* deviceName, cirrus::core::RegisterIO& io, const UploadPlan& plan, UploadStats* outStats = nullptr) {
-        if (outStats) {
-            *outStats = {};
+    /* Writes one plan to DSP memory and verifies it
+     * @deviceName  Name used in log messages
+     * @io          Register access for the target amplifier
+     * @plan        Plan returned by WMFWUploadPlanner
+     * @nativeError Optional; receives the transport error, or *0* if a comparison failed
+     *
+     * XM and YM regions are read back and compared after each write, PM regions are not.
+     * The first failure ends the upload. DSP memory is then partly overwritten and is not
+     * restored, so the caller must keep the output disabled until a new upload succeeds.
+     *
+     * @return *true* if every transfer succeeded and matched, *false* otherwise
+     */
+    static bool upload(const char* deviceName, cirrus::core::RegisterIO& io, const UploadPlan& plan, int32_t* nativeError = nullptr) {
+        if (nativeError) {
+            *nativeError = 0;
         }
-        if (!deviceName || plan.transactionCount > MAX_UPLOAD_TRANSACTIONS) {
+        if (!deviceName || !isConsistent(plan)) {
             return false;
         }
         if (!plan.transactionCount) {
-            return plan.totalSize == 0;
+            return true;
+        }
+        auto transferFailed = [&]() {
+            if (nativeError) {
+                *nativeError = io.lastError();
+            }
+            return false;
+        };
+        const bool verify = plan.regionType != RegionType::PmPacked;
+        uint8_t readback[cirrus::firmware::wmfw::kMaxTransferBytes];
+        for (uint32_t i = 0; i < plan.transactionCount; ++i) {
+            const auto& tx = plan.transactions[i];
+            if (!writeWithRetry(io, tx) || (verify && !io.bulkRead(tx.dspRegister, readback, tx.size))) {
+                return transferFailed();
+            }
+            if (verify && memcmp(tx.payload, readback, tx.size)) {
+                CIRRUS_ERR("Amp %s: firmware readback mismatch at 0x%08X", deviceName, tx.dspRegister);
+                return false;
+            }
+        }
+        return true;
+    }
+
+  private:
+    static constexpr unsigned kWriteAttempts = 2;
+    static constexpr uint32_t kWriteRetryDelayMs = 10;
+
+    static bool isConsistent(const UploadPlan& plan) {
+        using namespace cirrus::firmware::wmfw;
+        if (plan.transactionCount > kMaxUploadTransactions) {
+            return false;
         }
         uint64_t covered = 0;
         for (uint32_t i = 0; i < plan.transactionCount; ++i) {
             const auto& tx = plan.transactions[i];
-            if (!tx.payload || !tx.size || tx.size > 252 || (tx.size & 3) || (tx.dspRegister & 3) || tx.payloadOffset != covered ||
-                uint64_t(tx.dspRegister) + tx.size > 0x100000000ULL ||
-                uint64_t(plan.transactions[0].dspRegister) + covered != tx.dspRegister) {
+            if (!tx.payload || !tx.size || tx.size > kMaxTransferBytes || !isRegisterRange(tx.dspRegister, tx.size) ||
+                tx.payloadOffset != covered || uint64_t(plan.transactions[0].dspRegister) + covered != tx.dspRegister) {
                 return false;
             }
             covered += tx.size;
         }
-        if (covered != plan.totalSize) {
-            return false;
-        }
+        return covered == plan.totalSize;
+    }
 
-        uint32_t totalSize = plan.totalSize;
-
-        bool isPM = (plan.regionType == RegionType::PM_PACKED);
-        uint8_t* backupBuffer = isPM ? nullptr : static_cast<uint8_t*>(IOMallocData(totalSize));
-        uint8_t* verifyBuffer = isPM ? nullptr : static_cast<uint8_t*>(IOMallocData(totalSize));
-        if (!isPM && (!backupBuffer || !verifyBuffer)) {
-            CIRRUS_ERR("Amp %s: Failed to allocate Backup/Verify buffers", deviceName);
-            if (backupBuffer) {
-                IOFreeData(backupBuffer, totalSize);
+    static bool writeWithRetry(cirrus::core::RegisterIO& io, const UploadTransaction& tx) {
+        for (unsigned attempt = 0; attempt < kWriteAttempts; ++attempt) {
+            if (attempt) {
+                IOSleep(kWriteRetryDelayMs);
             }
-            if (verifyBuffer) {
-                IOFreeData(verifyBuffer, totalSize);
-            }
-            return false;
-        }
-
-        auto toMs = [&](uint64_t diff) -> uint32_t {
-            uint64_t nsecs = 0;
-            absolutetime_to_nanoseconds(diff, &nsecs);
-            return (uint32_t)(nsecs / 1000000);
-        };
-
-        if (!isPM) {
-            for (uint32_t i = 0; i < plan.transactionCount; ++i) {
-                const auto& tx = plan.transactions[i];
-                if (!io.bulkRead(tx.dspRegister, backupBuffer + tx.payloadOffset, tx.size)) {
-                    if (outStats) {
-                        outStats->nativeError = io.lastError();
-                    }
-                    IOFreeData(backupBuffer, totalSize);
-                    IOFreeData(verifyBuffer, totalSize);
-                    return false;
-                }
-            }
-        }
-        auto restoreRegion = [&](uint32_t writtenCount) -> bool {
-            if (isPM || !backupBuffer || !verifyBuffer) {
+            if (io.bulkWrite(tx.dspRegister, tx.payload, tx.size)) {
                 return true;
             }
-            bool restored = true;
-            for (uint32_t k = 0; k < writtenCount; ++k) {
-                const auto& tx = plan.transactions[k];
-                bool written = io.bulkWrite(tx.dspRegister, backupBuffer + tx.payloadOffset, tx.size);
-                bool read = io.bulkRead(tx.dspRegister, verifyBuffer + tx.payloadOffset, tx.size);
-                restored =
-                    written && read && !memcmp(backupBuffer + tx.payloadOffset, verifyBuffer + tx.payloadOffset, tx.size) && restored;
-            }
-            if (!restored) {
-                CIRRUS_ERR("Amp %s: WMFW rollback verification failed for %u chunks", deviceName, writtenCount);
-            }
-            return restored;
-        };
-
-        uint64_t t_total_start = mach_absolute_time();
-        uint32_t accWriteMs = 0, accRbMs = 0, accCrcMs = 0, accRetries = 0;
-
-        for (uint32_t i = 0; i < plan.transactionCount; i++) {
-            const UploadTransaction& tx = plan.transactions[i];
-
-            uint64_t t0 = mach_absolute_time();
-            bool writeOk = false;
-            for (int attempt = 1; attempt <= 2; attempt++) {
-                if (io.bulkWrite(tx.dspRegister, tx.payload, tx.size)) {
-                    writeOk = true;
-                    break;
-                }
-                if (attempt < 2) {
-                    accRetries++;
-                    IOSleep(10);
-                }
-            }
-            uint32_t writeMs = toMs(mach_absolute_time() - t0);
-            accWriteMs += writeMs;
-
-            if (!writeOk) {
-                if (outStats) {
-                    outStats->nativeError = io.lastError();
-                }
-                (void)restoreRegion(i + 1);
-                if (backupBuffer) {
-                    IOFreeData(backupBuffer, totalSize);
-                }
-                if (verifyBuffer) {
-                    IOFreeData(verifyBuffer, totalSize);
-                }
-                return false;
-            }
-
-            if (isPM) {
-                continue;
-            }
-
-            t0 = mach_absolute_time();
-            uint8_t* rbSlot = verifyBuffer + tx.payloadOffset;
-            bool readOk = io.bulkRead(tx.dspRegister, rbSlot, tx.size);
-            uint32_t rbMs = toMs(mach_absolute_time() - t0);
-            accRbMs += rbMs;
-
-            if (!readOk) {
-                if (outStats) {
-                    outStats->nativeError = io.lastError();
-                }
-                (void)restoreRegion(i + 1);
-                if (backupBuffer) {
-                    IOFreeData(backupBuffer, totalSize);
-                }
-                if (verifyBuffer) {
-                    IOFreeData(verifyBuffer, totalSize);
-                }
-                return false;
-            }
-
-            t0 = mach_absolute_time();
-            uint32_t payCrc = 0xFFFFFFFF, rbCrc = 0xFFFFFFFF;
-            const uint8_t* paySlice = tx.payload;
-            for (uint32_t b = 0; b < tx.size; b++) {
-                payCrc ^= paySlice[b];
-                rbCrc ^= rbSlot[b];
-                for (int j = 0; j < 8; j++) {
-                    payCrc = (payCrc >> 1) ^ (0xEDB88320 & (-(payCrc & 1)));
-                    rbCrc = (rbCrc >> 1) ^ (0xEDB88320 & (-(rbCrc & 1)));
-                }
-            }
-            payCrc = ~payCrc;
-            rbCrc = ~rbCrc;
-            uint32_t crcMs = toMs(mach_absolute_time() - t0);
-            accCrcMs += crcMs;
-
-            if (payCrc != rbCrc || memcmp(paySlice, rbSlot, tx.size)) {
-                (void)restoreRegion(i + 1);
-                if (backupBuffer) {
-                    IOFreeData(backupBuffer, totalSize);
-                }
-                if (verifyBuffer) {
-                    IOFreeData(verifyBuffer, totalSize);
-                }
-
-                return false;
-            }
         }
-
-        uint32_t totalMs = toMs(mach_absolute_time() - t_total_start);
-
-        if (outStats) {
-            outStats->writeMs = accWriteMs;
-            outStats->readbackMs = accRbMs;
-            outStats->crcMs = accCrcMs;
-            outStats->totalMs = totalMs;
-            outStats->retries = accRetries;
-        }
-
-        if (backupBuffer) {
-            IOFreeData(backupBuffer, totalSize);
-        }
-        if (verifyBuffer) {
-            IOFreeData(verifyBuffer, totalSize);
-        }
-        return true;
+        return false;
     }
 };
 
-struct RegionResult {
-    uint32_t regionIndex;
-    RegionType type;
-    uint32_t bytes;
-    uint32_t transactionCount;
-    bool success;
-    uint32_t planCrc;
-    uint32_t elapsedMs;
-};
-
+/* Outcome of one WMFWUploadScheduler run
+ *
+ * regionCount counts the regions attempted and passCount those verified. nativeError holds
+ * the transport error of the region that stopped the run, kIOReturnNoMemory, or 0.
+ */
 struct UploadSession {
-    RegionResult results[MAX_MAPPED_REGIONS];
     uint32_t regionCount;
     uint32_t passCount;
-    uint32_t totalBytes;
-    uint32_t totalTransactions;
-    uint32_t totalMs;
+    int32_t nativeError;
     bool complete;
-    int32_t nativeError{0};
 };
 
 class WMFWUploadScheduler {
   public:
-    static bool run(const char* deviceName, cirrus::core::RegisterIO& io, MappedImage& mappedImg, UploadSession& session) {
-        // Avoid an aggregate temporary on the kernel stack in Debug builds.
-        memset(static_cast<void*>(&session), 0, sizeof(session));
-        if (mappedImg.regionCount > MAX_MAPPED_REGIONS) {
+    /* Uploads every memory region of an image
+     * @deviceName Name used in log messages
+     * @io         Register access for the target amplifier
+     * @image      Regions returned by WMFWMemoryMapper
+     * @session    Receives the outcome; previous contents are discarded
+     *
+     * All regions are checked before the first write. The run stops at the first failure and
+     * leaves regions uploaded earlier in place.
+     *
+     * @return *true* if at least one region exists and all were uploaded, *false* otherwise
+     */
+    static bool run(const char* deviceName, cirrus::core::RegisterIO& io, const MappedImage& image, UploadSession& session) {
+        using namespace cirrus::firmware::wmfw;
+        session = {};
+        if (image.regionCount > kMaxMappedRegions) {
             return false;
         }
-        uint32_t expectedRegions = 0;
-        UploadPolicy policy{252, true, true};
-        UploadPlan* plan = static_cast<UploadPlan*>(IOMalloc(sizeof(UploadPlan)));
+        cirrus::support::ScopedAllocation<UploadPlan> plan;
         if (!plan) {
+            session.nativeError = kIOReturnNoMemory;
             return false;
         }
+        uint32_t expected = 0;
         bool valid = true;
-        for (uint32_t i = 0; i < mappedImg.regionCount; ++i) {
-            const auto& region = mappedImg.regions[i];
-            if (region.regionType == RegionType::INFO_TEXT || region.regionType == RegionType::NAME_TEXT ||
-                region.regionType == RegionType::METADATA || region.regionType == RegionType::ALGORITHM_DATA) {
-                continue;
-            }
-            if (++expectedRegions > MAX_MAPPED_REGIONS || !WMFWUploadPlanner::generatePlan(i, region, policy, *plan)) {
-                valid = false;
-                break;
+        for (uint32_t i = 0; valid && i < image.regionCount; ++i) {
+            if (isMemoryRegion(image.regions[i].regionType)) {
+                ++expected;
+                valid = WMFWUploadPlanner::generatePlan(image.regions[i], kMaxTransferBytes, *plan);
             }
         }
-        if (!valid || !expectedRegions) {
-            IOFree(plan, sizeof(UploadPlan));
-            return false;
-        }
-
-        uint64_t t_session_start = mach_absolute_time();
-
-        for (uint32_t i = 0; i < mappedImg.regionCount; i++) {
-            const MappedRegion& region = mappedImg.regions[i];
-
-            const char* rname = regionTypeName(region.regionType);
-
-            if (region.regionType == RegionType::INFO_TEXT || region.regionType == RegionType::ALGORITHM_DATA ||
-                region.regionType == RegionType::METADATA || region.regionType == RegionType::NAME_TEXT) {
+        for (uint32_t i = 0; valid && i < image.regionCount; ++i) {
+            const MappedRegion& region = image.regions[i];
+            if (!isMemoryRegion(region.regionType)) {
                 continue;
             }
-
-            bool planOk = WMFWUploadPlanner::generatePlan(i, region, policy, *plan);
-            if (!planOk) {
-                CIRRUS_ERR("Amp %s: Region %u plan FAIL", deviceName, i);
-                RegionResult& res = session.results[session.regionCount++];
-                res = {i, region.regionType, region.size, 0, false, 0, 0};
-                break;
-            }
-
-            uint64_t t0 = mach_absolute_time();
-            UploadStats stats = {};
-            bool ok = WMFWUploader::upload(deviceName, io, *plan, &stats);
-            uint64_t t1 = mach_absolute_time();
-
-            uint64_t nsecs = 0;
-            absolutetime_to_nanoseconds(t1 - t0, &nsecs);
-            uint32_t elapsedMs = (uint32_t)(nsecs / 1000000);
-
-            RegionResult& res = session.results[session.regionCount++];
-            res.regionIndex = i;
-            res.type = region.regionType;
-            res.bytes = plan->totalSize;
-            res.transactionCount = plan->transactionCount;
-            res.success = ok;
-            res.planCrc = plan->planCrc;
-            res.elapsedMs = elapsedMs;
-
-            if (ok) {
-                session.passCount++;
-                session.totalBytes += res.bytes;
-                session.totalTransactions += res.transactionCount;
+            ++session.regionCount;
+            valid = WMFWUploadPlanner::generatePlan(region, kMaxTransferBytes, *plan) &&
+                    WMFWUploader::upload(deviceName, io, *plan, &session.nativeError);
+            if (valid) {
+                ++session.passCount;
             } else {
-                session.nativeError = stats.nativeError;
-                CIRRUS_ERR("Amp %s:   Region %u (%s) FAIL — stopping", deviceName, i, rname);
-                break;
+                CIRRUS_ERR("Amp %s: firmware upload stopped at region %u (type 0x%02X)", deviceName, i, uint32_t(region.regionType));
             }
         }
-        IOFree(plan, sizeof(UploadPlan));
-
-        uint64_t t_ns = 0;
-        absolutetime_to_nanoseconds(mach_absolute_time() - t_session_start, &t_ns);
-        session.totalMs = (uint32_t)(t_ns / 1000000);
-        session.complete = session.regionCount == expectedRegions && session.passCount == expectedRegions;
-
-        if (!session.complete) {
-            CIRRUS_ERR("Amp %s: WMFW UPLOAD INCOMPLETE — %u/%u regions passed", deviceName, session.passCount, session.regionCount);
-        }
-
+        session.complete = valid && expected && session.passCount == expected;
         return session.complete;
     }
 };

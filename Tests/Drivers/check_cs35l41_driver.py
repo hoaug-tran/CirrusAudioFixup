@@ -431,13 +431,13 @@ int main(){
         Fixture f;
         f.bind();
         assert(f.runtime.bringUp() == kIOReturnSuccess);
-        f.port.values[registers::kIrq1Status1Register] = 0x80;
+        f.port.values[registers::kRegIrq1Status1] = 0x80;
         assert(f.runtime.handleInterrupt(0) == kIOReturnNotReady);
         assert(f.runtime.startPlayback() == kIOReturnNotPermitted);
         assert(f.runtime.stage() == core::AmplifierStage::Faulted);
         assert(f.runtime.report(0).faulted);
         // powerLost() resets driver runtime state so the same instance can cleanly re-bringUp after power removal.
-        f.port.values[registers::kIrq1Status1Register] = 0;
+        f.port.values[registers::kRegIrq1Status1] = 0;
         f.runtime.powerLost();
         assert(f.runtime.bringUp() == kIOReturnSuccess && f.runtime.stage() == core::AmplifierStage::Ready);
         assert(!f.runtime.report(0).faulted);
@@ -456,13 +456,13 @@ int main(){
         pm.port.emulatePowerAck = true;
         pm.bind();
         assert(pm.runtime.bringUp() == kIOReturnSuccess);
-        pm.port.values[registers::kIrq1Status1Register] = 0x80;
+        pm.port.values[registers::kRegIrq1Status1] = 0x80;
         assert(pm.runtime.handleInterrupt(0) == kIOReturnNotReady);
         assert(pm.runtime.playbackFaulted(0));
         assert(pm.runtime.suspend() == kIOReturnSuccess);
         // safeShutdown() during suspend must NOT erase faulted while still suspended (checked via report()).
         assert(pm.runtime.report(0).faulted);
-        pm.port.values[registers::kIrq1Status1Register] = 0;
+        pm.port.values[registers::kRegIrq1Status1] = 0;
         assert(pm.runtime.resume() == kIOReturnSuccess && pm.runtime.stage() == core::AmplifierStage::Ready);
         // Clean wake reinitialization clears stale fault and allows fresh playback preparation.
         assert(!pm.runtime.playbackFaulted(0) && !pm.runtime.report(0).faulted);

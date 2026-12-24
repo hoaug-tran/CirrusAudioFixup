@@ -96,12 +96,22 @@ void CirrusAudioFixup::dumpProviderProperties(IOService* provider) {
 }
 
 void CirrusAudioFixup::initTraceBuffer() {
+    mTraceBuffer = static_cast<TraceEntry*>(IOMallocData(sizeof(TraceEntry) * kTraceBufferSize));
+    mTraceLock = mTraceBuffer ? IOLockAlloc() : nullptr;
+    if (!mTraceLock) {
+        CIRRUS_ERR("DIAGNOSTICS_UNAVAILABLE component=trace_buffer return=NO_MEMORY; continuing without transfer history");
+        freeTraceBuffer();
+    }
+}
+
+void CirrusAudioFixup::freeTraceBuffer() {
     if (mTraceLock) {
-        IOLockLock(mTraceLock);
-        mTraceHead = 0;
-        mTraceTail = 0;
-        memset(&mTraceStats, 0, sizeof(mTraceStats));
-        IOLockUnlock(mTraceLock);
+        IOLockFree(mTraceLock);
+        mTraceLock = nullptr;
+    }
+    if (mTraceBuffer) {
+        IOFreeData(mTraceBuffer, sizeof(TraceEntry) * kTraceBufferSize);
+        mTraceBuffer = nullptr;
     }
 }
 
@@ -111,11 +121,7 @@ void CirrusAudioFixup::recordTrace(TraceSource source, uint8_t ampIndex, bool is
         return;
     }
 
-    uint64_t time = 0;
-    clock_get_uptime(&time);
-    uint64_t timeMs = 0;
-    absolutetime_to_nanoseconds(time, &timeMs);
-    timeMs /= 1000000;
+    const uint64_t timeMs = playbackTimeMilliseconds();
 
     IOLockLock(mTraceLock);
 
@@ -179,7 +185,7 @@ void CirrusAudioFixup::publishStatistics() {
     setProperty("Cirrus_Bulk_Fail", stats.bulkFail, 32);
     setProperty("Cirrus_Offline_Return_Count", stats.noackCount, 32);
     setProperty("Cirrus_Timeout_Return_Count", stats.retries, 32);
-    // Retain the legacy property for collectors; Offline is not electrical NACK proof.
+    // Old name of Cirrus_Offline_Return_Count, kept for existing scripts. The count does not prove a NACK on the bus.
     setProperty("Cirrus_NOACK_Count", stats.noackCount, 32);
 }
 
@@ -236,27 +242,20 @@ void CirrusAudioFixup::setDiagnosticStage(AmplifierState& amp, DriverStage stage
     if (previous != stage) {
         CIRRUS_LOG("DIAG_STAGE amp=%s from=%s to=%s", amp.name, stageName(previous), stageName(stage));
     }
-    char property[80];
-    snprintf(property, sizeof(property), "Cirrus_Diag_Stage_%s", amp.name);
-    OSString* value = OSString::withCString(stageName(stage));
-    if (value) {
-        setProperty(property, value);
-        value->release();
-    }
+    cirrus::diagnostics::publishDiagnosticText(*this, "Stage", amp.name, stageName(stage));
 }
 
 void CirrusAudioFixup::markDiagnosticSuccess(AmplifierState& amp, DriverStage stage) {
     amp.diagnostic.stage = stage;
     amp.diagnostic.lastGoodStage = stage;
-    char property[80];
-    snprintf(property, sizeof(property), "Cirrus_Diag_LastGood_%s", amp.name);
-    OSString* value = OSString::withCString(stageName(stage));
-    if (value) {
-        setProperty(property, value);
-        value->release();
-    }
+    cirrus::diagnostics::publishDiagnosticText(*this, "LastGood", amp.name, stageName(stage));
     CIRRUS_LOG("DIAG_PASS amp=%s stage=%s", amp.name, stageName(stage));
     setDiagnosticStage(amp, stage);
+}
+
+namespace {
+    // An unchanged failure is published again after this many repetitions.
+    constexpr uint32_t kRepeatedFailurePublishInterval = 32;
 }
 
 void CirrusAudioFixup::recordDiagnosticFailure(AmplifierState& amp, DiagnosticFailure failure, UInt32 reg, UInt32 expected, UInt32 actual,
@@ -272,17 +271,11 @@ void CirrusAudioFixup::recordDiagnosticFailure(AmplifierState& amp, DiagnosticFa
         diag.firstExpected = expected;
         diag.firstActual = actual;
         diag.firstIOReturn = ioReturn;
-        char key[96];
-        snprintf(key, sizeof(key), "Cirrus_Diag_FirstStage_%s", amp.name);
-        setProperty(key, stageName(diag.firstStage));
-        snprintf(key, sizeof(key), "Cirrus_Diag_FirstReg_%s", amp.name);
-        setProperty(key, reg, 32);
-        snprintf(key, sizeof(key), "Cirrus_Diag_FirstExpected_%s", amp.name);
-        setProperty(key, expected, 32);
-        snprintf(key, sizeof(key), "Cirrus_Diag_FirstActual_%s", amp.name);
-        setProperty(key, actual, 32);
-        snprintf(key, sizeof(key), "Cirrus_Diag_FirstIOReturn_%s", amp.name);
-        setProperty(key, uint64_t(uint32_t(ioReturn)), 32);
+        cirrus::diagnostics::publishDiagnosticText(*this, "FirstStage", amp.name, stageName(diag.firstStage));
+        cirrus::diagnostics::publishDiagnosticNumber(*this, "FirstReg", amp.name, reg);
+        cirrus::diagnostics::publishDiagnosticNumber(*this, "FirstExpected", amp.name, expected);
+        cirrus::diagnostics::publishDiagnosticNumber(*this, "FirstActual", amp.name, actual);
+        cirrus::diagnostics::publishDiagnosticNumber(*this, "FirstIOReturn", amp.name, ioReturn);
     }
     diag.latestFailure = failure;
     if (diag.failureCount != UINT32_MAX) {
@@ -293,32 +286,15 @@ void CirrusAudioFixup::recordDiagnosticFailure(AmplifierState& amp, DiagnosticFa
     diag.actual = actual;
     diag.ioReturn = ioReturn;
 
-    bool publishNow = first || changed || ((diag.failureCount % 32U) == 0);
+    bool publishNow = first || changed || ((diag.failureCount % kRepeatedFailurePublishInterval) == 0);
     if (publishNow) {
-        char property[96];
-        OSString* value = nullptr;
-        snprintf(property, sizeof(property), "Cirrus_Diag_FirstFailure_%s", amp.name);
-        value = OSString::withCString(failureName(diag.firstFailure));
-        if (value) {
-            setProperty(property, value);
-            value->release();
-        }
-        snprintf(property, sizeof(property), "Cirrus_Diag_LatestFailure_%s", amp.name);
-        value = OSString::withCString(failureName(failure));
-        if (value) {
-            setProperty(property, value);
-            value->release();
-        }
-        snprintf(property, sizeof(property), "Cirrus_Diag_FailureCount_%s", amp.name);
-        setProperty(property, diag.failureCount, 32);
-        snprintf(property, sizeof(property), "Cirrus_Diag_FailureReg_%s", amp.name);
-        setProperty(property, reg, 32);
-        snprintf(property, sizeof(property), "Cirrus_Diag_Expected_%s", amp.name);
-        setProperty(property, expected, 32);
-        snprintf(property, sizeof(property), "Cirrus_Diag_Actual_%s", amp.name);
-        setProperty(property, actual, 32);
-        snprintf(property, sizeof(property), "Cirrus_Diag_IOReturn_%s", amp.name);
-        setProperty(property, uint64_t(uint32_t(ioReturn)), 32);
+        cirrus::diagnostics::publishDiagnosticText(*this, "FirstFailure", amp.name, failureName(diag.firstFailure));
+        cirrus::diagnostics::publishDiagnosticText(*this, "LatestFailure", amp.name, failureName(failure));
+        cirrus::diagnostics::publishDiagnosticNumber(*this, "FailureCount", amp.name, diag.failureCount);
+        cirrus::diagnostics::publishDiagnosticNumber(*this, "FailureReg", amp.name, reg);
+        cirrus::diagnostics::publishDiagnosticNumber(*this, "Expected", amp.name, expected);
+        cirrus::diagnostics::publishDiagnosticNumber(*this, "Actual", amp.name, actual);
+        cirrus::diagnostics::publishDiagnosticNumber(*this, "IOReturn", amp.name, ioReturn);
         publishStatistics();
     }
 
@@ -332,7 +308,7 @@ void CirrusAudioFixup::recordDiagnosticFailure(AmplifierState& amp, DiagnosticFa
         char latestTrace[80], firstTrace[80];
         snprintf(latestTrace, sizeof(latestTrace), "Cirrus_Trace_Latest_%s", amp.name);
         snprintf(firstTrace, sizeof(firstTrace), "Cirrus_Trace_First_%s", amp.name);
-        // Freeze transfer history before snapshot reads add diagnostic traffic.
+        // Save the trace first, because the snapshot adds its own reads to it.
         dumpTraceBuffer(latestTrace, first ? firstTrace : nullptr);
         if (captureSnapshot && diag.snapshotFailure != failure) {
             diag.snapshotFailure = failure;
@@ -342,13 +318,34 @@ void CirrusAudioFixup::recordDiagnosticFailure(AmplifierState& amp, DiagnosticFa
 }
 
 bool CirrusAudioFixup::publishRuntimeStatus() {
+    using Snapshot = cirrus::diagnostics::RuntimeDiagnosticSnapshot;
+    const auto snapshotOf = [](const cirrus::core::AmplifierLifecycleStatus& status) {
+        return Snapshot{uint32_t(status.stage),         uint32_t(status.firstFailureStage), uint32_t(status.firstFailure),
+                        uint32_t(status.latestFailure), uint32_t(status.cleanupResult),     status.failures};
+    };
+    const auto publishFields = [this](size_t index, const char* prefix, const Snapshot& snapshot) {
+        const struct {
+            const char* name;
+            uint32_t value;
+        } fields[] = {{"Stage", snapshot.stage},
+                      {"FailureStage", snapshot.failureStage},
+                      {"FirstFailure", snapshot.firstFailure},
+                      {"LatestFailure", snapshot.latestFailure},
+                      {"CleanupReturn", snapshot.cleanup},
+                      {"FailureCount", snapshot.failures}};
+        for (const auto& field : fields) {
+            char name[32]{};
+            snprintf(name, sizeof(name), "%s%s", prefix, field.name);
+            cirrus::diagnostics::publishIndexedNumber(*this, "Runtime", index, name, field.value);
+        }
+    };
     const uint32_t count = uint32_t(mAmplifierManager.count());
     const uint32_t stage = uint32_t(mAmplifierManager.stage());
     bool changed = count != mPublishedRuntimeCount || stage != mPublishedRuntimeStage;
     const uint32_t previousCount = mPublishedRuntimeCount == UINT32_MAX ? 0 : mPublishedRuntimeCount;
     if (changed) {
-        setProperty("Cirrus_Runtime_Stage", uint64_t(stage), 32);
-        setProperty("Cirrus_Runtime_Count", uint64_t(count), 32);
+        cirrus::diagnostics::publishNumber(*this, "Cirrus_Runtime_Stage", stage);
+        cirrus::diagnostics::publishNumber(*this, "Cirrus_Runtime_Count", count);
         mPublishedRuntimeCount = count;
         mPublishedRuntimeStage = stage;
     }
@@ -357,36 +354,18 @@ bool CirrusAudioFixup::publishRuntimeStatus() {
         if (!status) {
             continue;
         }
-        cirrus::diagnostics::RuntimeDiagnosticSnapshot next{uint32_t(status->stage),         uint32_t(status->firstFailureStage),
-                                                            uint32_t(status->firstFailure),  uint32_t(status->latestFailure),
-                                                            uint32_t(status->cleanupResult), status->failures};
+        const auto next = snapshotOf(*status);
         if (!mRuntimePublished[i].update(next)) {
             continue;
         }
         changed = true;
-        char key[64]{};
-        const char* names[] = {"Stage", "FailureStage", "FirstFailure", "LatestFailure", "CleanupReturn", "FailureCount"};
-        const uint32_t values[] = {next.stage, next.failureStage, next.firstFailure, next.latestFailure, next.cleanup, next.failures};
-        for (size_t field = 0; field < 6; ++field) {
-            snprintf(key, sizeof(key), "Cirrus_Runtime_%lu_%s", static_cast<unsigned long>(i), names[field]);
-            setProperty(key, uint64_t(values[field]), 32);
-        }
-        snprintf(key, sizeof(key), "Cirrus_Runtime_%lu_Bound", static_cast<unsigned long>(i));
-        setProperty(key, uint64_t(1), 32);
+        publishFields(i, "", next);
+        cirrus::diagnostics::publishIndexedNumber(*this, "Runtime", i, "Bound", 1);
     }
     for (size_t i = count; i < previousCount; ++i) {
-        char key[64]{};
-        snprintf(key, sizeof(key), "Cirrus_Runtime_%lu_Bound", static_cast<unsigned long>(i));
-        setProperty(key, uint64_t(0), 32);
+        cirrus::diagnostics::publishIndexedNumber(*this, "Runtime", i, "Bound", 0);
         if (const auto* released = mAmplifierManager.releasedStatus(i)) {
-            const char* names[] = {"Stage", "FailureStage", "FirstFailure", "LatestFailure", "CleanupReturn", "FailureCount"};
-            const uint32_t values[] = {uint32_t(released->stage),         uint32_t(released->firstFailureStage),
-                                       uint32_t(released->firstFailure),  uint32_t(released->latestFailure),
-                                       uint32_t(released->cleanupResult), released->failures};
-            for (size_t field = 0; field < 6; ++field) {
-                snprintf(key, sizeof(key), "Cirrus_Runtime_%lu_Released_%s", static_cast<unsigned long>(i), names[field]);
-                setProperty(key, uint64_t(values[field]), 32);
-            }
+            publishFields(i, "Released_", snapshotOf(*released));
         }
         mRuntimePublished[i] = {};
     }
@@ -494,20 +473,19 @@ void CirrusAudioFixup::dumpTraceBuffer(const char* propertyName, const char* mir
 
     CIRRUS_LOG("--- TRACE BUFFER DUMP START ---");
 
-    size_t bufferSize = 128 * 1024;
-    char* dumpBuffer = (char*)IOMallocData(bufferSize);
+    constexpr size_t kDumpBufferBytes = 128 * 1024;
+    char* dumpBuffer = static_cast<char*>(IOMallocData(kDumpBufferBytes));
     if (!dumpBuffer) {
         CIRRUS_ERR("DIAGNOSTICS_UNAVAILABLE component=trace_text return=NO_MEMORY");
         return;
     }
     auto* entries = static_cast<TraceEntry*>(IOMallocData(sizeof(TraceEntry) * kTraceBufferSize));
     if (!entries) {
-        IOFreeData(dumpBuffer, bufferSize);
+        IOFreeData(dumpBuffer, kDumpBufferBytes);
         CIRRUS_ERR("DIAGNOSTICS_UNAVAILABLE component=trace_snapshot return=NO_MEMORY");
         return;
     }
-    // Copy a bounded history while locked; allocate, format and publish outside
-    // the transfer recorder lock. Diagnostic output must not serialize bus work.
+    // Only copy under the lock. Transfers wait for it.
     size_t count = 0;
     IOLockLock(mTraceLock);
     uint32_t cursor = mTraceHead;
@@ -543,9 +521,8 @@ void CirrusAudioFixup::dumpTraceBuffer(const char* propertyName, const char* mir
             break;
         }
 
-        char nativeLabel[16]{};
-        snprintf(nativeLabel, sizeof(nativeLabel), "AMP%u", e.amp);
-        const char* ampStr = nativeLabel;
+        char ampStr[16]{};
+        snprintf(ampStr, sizeof(ampStr), "AMP%u", e.amp);
 
         if (e.isBulk) {
             snprintf(lineBuffer, sizeof(lineBuffer), "[%llu ms][%s][%s] BULK %s 0x%05X len=%u ret=0x%X\n",
@@ -557,7 +534,7 @@ void CirrusAudioFixup::dumpTraceBuffer(const char* propertyName, const char* mir
         }
 
         size_t lineLen = strlen(lineBuffer);
-        if (currentLen + lineLen < bufferSize - 1) {
+        if (currentLen + lineLen < kDumpBufferBytes - 1) {
             memcpy(dumpBuffer + currentLen, lineBuffer, lineLen);
             currentLen += lineLen;
             dumpBuffer[currentLen] = 0;
@@ -575,7 +552,7 @@ void CirrusAudioFixup::dumpTraceBuffer(const char* propertyName, const char* mir
     } else {
         CIRRUS_ERR("DIAGNOSTICS_UNAVAILABLE component=trace_property return=NO_MEMORY");
     }
-    IOFreeData(dumpBuffer, bufferSize);
+    IOFreeData(dumpBuffer, kDumpBufferBytes);
 
     IOFreeData(entries, sizeof(TraceEntry) * kTraceBufferSize);
 }
@@ -609,22 +586,22 @@ void CirrusAudioFixup::recordAttachmentFailure(const char* stage, const char* re
     }
     setProperty("Cirrus_Attach_First_Stage", mAttachment.first.stage);
     setProperty("Cirrus_Attach_First_Reason", mAttachment.first.reason);
-    setProperty("Cirrus_Attach_First_Return", uint64_t(uint32_t(mAttachment.first.result)), 32);
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_Attach_First_Return", mAttachment.first.result);
     setProperty("Cirrus_Attach_First_Index_Kind", mAttachment.first.indexKind);
     setProperty("Cirrus_Attach_Latest_Index_Kind", indexKind);
-    setProperty("Cirrus_Attach_First_Index", uint64_t(uint32_t(mAttachment.first.index)), 32);
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_Attach_First_Index", mAttachment.first.index);
     setProperty("Cirrus_Attach_Latest_Stage", mAttachment.latest.stage);
     setProperty("Cirrus_Attach_Latest_Reason", mAttachment.latest.reason);
-    setProperty("Cirrus_Attach_Latest_Return", uint64_t(uint32_t(result)), 32);
-    setProperty("Cirrus_Attach_Latest_Index", uint64_t(uint32_t(index)), 32);
-    setProperty("Cirrus_Attach_Failure_Count", uint64_t(uint32_t(mAttachment.failureCount)), 32);
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_Attach_Latest_Return", result);
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_Attach_Latest_Index", index);
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_Attach_Failure_Count", mAttachment.failureCount);
     char key[80]{};
     snprintf(key, sizeof(key), "Cirrus_Attach_%s_%u_Stage", indexKind, index);
     setProperty(key, stage);
     snprintf(key, sizeof(key), "Cirrus_Attach_%s_%u_Reason", indexKind, index);
     setProperty(key, reason);
     snprintf(key, sizeof(key), "Cirrus_Attach_%s_%u_Return", indexKind, index);
-    setProperty(key, uint64_t(uint32_t(result)), 32);
+    cirrus::diagnostics::publishNumber(*this, key, result);
     publishAttachmentStatus();
     CIRRUS_ERR("ATTACH_FAIL stage=%s reason=%s index_kind=%s index=%u return=0x%08X profile=%s board=0x%08X comm=%s amp=%s first=%s", stage,
                reason, indexKind, index, result, mPlatformProfile && mPlatformProfile->name ? mPlatformProfile->name : "unknown",
@@ -640,25 +617,25 @@ void CirrusAudioFixup::publishACPIPowerDebugEvidence(const cirrus::transport::AC
     if (!gCirrusDebug || !power.checked) {
         return;
     }
-    setProperty("Cirrus_ACPI_Device_Status", uint64_t(power.deviceStatus), 32);
-    setProperty("Cirrus_ACPI_D0_Return", uint64_t(uint32_t(power.result)), 32);
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_ACPI_Device_Status", power.deviceStatus);
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_ACPI_D0_Return", power.result);
     setProperty("Cirrus_ACPI_PS0_Present", power.hasPS0 ? kOSBooleanTrue : kOSBooleanFalse);
-    setProperty("Cirrus_ACPI_PS0_Validate_Return", uint64_t(uint32_t(power.ps0ValidationReturn)), 32);
-    setProperty("Cirrus_ACPI_PS0_Return", uint64_t(uint32_t(power.ps0Return)), 32);
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_ACPI_PS0_Validate_Return", power.ps0ValidationReturn);
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_ACPI_PS0_Return", power.ps0Return);
     setProperty("Cirrus_ACPI_PR0_Present", power.hasPR0 ? kOSBooleanTrue : kOSBooleanFalse);
     setProperty("Cirrus_ACPI_PSC_Present", power.hasPSC ? kOSBooleanTrue : kOSBooleanFalse);
-    setProperty("Cirrus_ACPI_PSC_Validate_Return", uint64_t(uint32_t(power.pscValidationReturn)), 32);
-    setProperty("Cirrus_ACPI_PSC_Return", uint64_t(uint32_t(power.pscReturn)), 32);
-    setProperty("Cirrus_ACPI_PSC_Value", uint64_t(power.pscValue), 32);
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_ACPI_PSC_Validate_Return", power.pscValidationReturn);
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_ACPI_PSC_Return", power.pscReturn);
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_ACPI_PSC_Value", power.pscValue);
 }
 
 void CirrusAudioFixup::publishI2CResourceDebugEvidence(const cirrus::transport::I2CPlatformResources& resources) {
     if (!gCirrusDebug) {
         return;
     }
-    setProperty("Cirrus_ACPI_CRS_Return", uint64_t(uint32_t(resources.crsReturn())), 32);
+    cirrus::diagnostics::publishNumber(*this, "Cirrus_ACPI_CRS_Return", resources.crsReturn());
     setProperty("Cirrus_ACPI_CRS_Object_Type", resources.crsObjectType() ? resources.crsObjectType() : "NONE");
-    if (resources.crsData() && resources.crsData()->getLength() <= 65536) {
+    if (resources.crsData() && resources.crsData()->getLength() <= cirrus::diagnostics::kMaximumPublishedResourceBytes) {
         setProperty("Cirrus_ACPI_CRS_Data", resources.crsData());
     }
     if (resources.properties.reason()) {

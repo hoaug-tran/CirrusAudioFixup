@@ -6,62 +6,40 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         if (!enabled) {
             return writeRegister(amp, kRegIrq1Mask1, kValAllIrqsMasked, TRACE_PLAYBACK);
         }
-        if (amp.gpio2Function != 2) {
+        if (amp.gpio2Function != kGpio2FunctionInterruptOpenDrain) {
             return false;
         }
         return amp.initialized && !amp.playbackFaulted && checkProtectionStatus(amp) &&
-               updateRegisterBits(amp, kRegGpioPadControl, 0x07000000, 0x02000000, TRACE_PLAYBACK) &&
-               updateRegisterBits(amp, kRegGpio2Control1, 0x80001000, 0x80000000, TRACE_PLAYBACK) &&
+               updateRegisterBits(amp, kRegGpioPadControl, kMaskGpio2Function,
+                                  uint32_t(kGpio2FunctionInterruptOpenDrain) << kShiftGpio2Function, TRACE_PLAYBACK) &&
+               updateRegisterBits(amp, kRegGpio2Control1, kMaskGpioDirectionAndPolarity, kGpioDirectionInput, TRACE_PLAYBACK) &&
                writeRegister(amp, kRegIrq1Mask1, kMaskIrq1ProtectionUnmasked, TRACE_PLAYBACK);
     }
 
     bool CS35L41Driver::checkProtectionStatus(AmplifierState& amp) {
         uint32_t status = 0;
-        if (!readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kIrq1Status1Register, &status, TRACE_PLAYBACK)) {
+        if (!readRegister(amp, registers::kRegIrq1Status1, &status, TRACE_PLAYBACK)) {
             return false;
         }
-        char prop[80];
-        snprintf(prop, sizeof(prop), "Cirrus_Protection_Fault_%s", amp.name);
-        if (status & cirrus::devices::amplifiers::cs35l41::registers::kMaskProtectionFault) {
-            const char* faultReason = "UNKNOWN_FAULT";
-            if (status & 0x00000080) {
-                faultReason = "CRITICAL_OVERTEMPERATURE";
-            } else if (status & 0x80000000) {
-                faultReason = "SPEAKER_SHORT_CIRCUIT";
-            } else if (status & 0x00020000) {
-                faultReason = "BOOST_OVERVOLTAGE";
-            } else if (status & 0x00008000) {
-                faultReason = "BOOST_SHORT_CIRCUIT";
-            } else if (status & 0x00000040) {
-                faultReason = "BOOST_PEAK_CURRENT_LIMIT";
-            } else if (status & 0x00000100) {
-                faultReason = "TEMPERATURE_WARNING";
-            }
-            OSString* faultVal = OSString::withCString(faultReason);
-            if (faultVal) {
-                setProperty(prop, faultVal);
-                faultVal->release();
-            }
-            recordDiagnosticFailure(amp, DIAG_AMP_PROTECTION, cirrus::devices::amplifiers::cs35l41::registers::kIrq1Status1Register, 0,
-                                    status);
-            return false;
+        const uint32_t faults = status & registers::kMaskProtectionFault;
+        if (amp.publishedProtectionFaults != faults) {
+            publish(amp, "Cirrus_Protection_Fault", registers::protectionFaultName(faults));
+            amp.publishedProtectionFaults = faults;
         }
-        OSString* okVal = OSString::withCString("OK");
-        if (okVal) {
-            setProperty(prop, okVal);
-            okVal->release();
+        if (faults) {
+            recordDiagnosticFailure(amp, DIAG_AMP_PROTECTION, registers::kRegIrq1Status1, 0, status);
         }
-        return true;
+        return !faults;
     }
 
     bool CS35L41Driver::stopPlayback(AmplifierState& amp) {
         using namespace registers;
-        if (amp.model != cirrus::core::AmplifierModel::CS35L41) {
+        if (amp.model != core::AmplifierModel::CS35L41) {
             amp.playbackFaulted = true;
             recordDiagnosticFailure(amp, DIAG_PLAYBACK_INVARIANT, 0, 0, 0, kIOReturnNotReady, false);
             return false;
         }
-        // Cancel preparation before cleanup so no later callback can commit it.
+        // Discard a prepared start first, so that it cannot be committed later.
         amp.playbackTransition = {};
         amp.shutdownTransition = {};
         amp.clockWaitAfterCleanup = false;
@@ -76,18 +54,18 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         bool unlocked = !amp.power.internal() && unlockTestKey(amp);
         ok = (amp.power.internal() || unlocked) && ok;
         if (unlocked) {
-            ok = writeRegister(amp, kRegTestExternalBoostCtrl3, 0x00585941, TRACE_PLAYBACK) && ok;
+            ok = writeRegister(amp, kRegTestExternalBoostCtrl3, kValExternalBoostCtrl3Transition, TRACE_PLAYBACK) && ok;
         }
         if (needPdn) {
             ok = writeRegister(amp, kRegIrq1Status1, kMaskIrqPdnDone, TRACE_PLAYBACK) && ok;
         }
         ok = updateRegisterBits(amp, kRegPowerControl1, kMaskGlobalEnable, 0, TRACE_PLAYBACK) && ok;
         if (unlocked) {
-            ok = writeRegister(amp, kRegTestExternalBoostCtrl2, 0x00000009, TRACE_PLAYBACK) && ok;
+            ok = writeRegister(amp, kRegTestExternalBoostCtrl2, kValExternalBoostCtrl2Safe, TRACE_PLAYBACK) && ok;
         }
         bool pdnDone = !needPdn;
         uint32_t irq = 0;
-        for (unsigned i = 0; needPdn && i < 100; ++i) {
+        for (unsigned i = 0; needPdn && i < kPowerTransitionTimeoutMs; ++i) {
             if (!readRegister(amp, kRegIrq1Status1, &irq, TRACE_PLAYBACK)) {
                 break;
             }
@@ -102,11 +80,11 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             recordDiagnosticFailure(amp, DIAG_POWER_DOWN_TIMEOUT, kRegIrq1Status1, kMaskIrqPdnDone, irq);
         }
         if (unlocked) {
-            ok = writeRegister(amp, kRegTestExternalBoostCtrl3, 0x00580941, TRACE_PLAYBACK) && ok;
+            ok = writeRegister(amp, kRegTestExternalBoostCtrl3, kValExternalBoostCtrl3Settled, TRACE_PLAYBACK) && ok;
         }
         if (!amp.power.internal()) {
             ok = lockTestKey(amp) && ok;
-            ok = writeRegister(amp, kRegGpio1Control1, 0x00000001, TRACE_PLAYBACK) && ok;
+            ok = writeRegister(amp, kRegGpio1Control1, kValGpio1SwitchOff, TRACE_PLAYBACK) && ok;
         }
         ok = updateRegisterBits(amp, kRegPowerControl2, kMaskAmpEnable, 0, TRACE_PLAYBACK) && ok;
         if (amp.dspAlive) {
@@ -135,22 +113,13 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 markDiagnosticSuccess(amp, STAGE_SAFE_IDLE);
             }
         }
-        char property[80];
-        snprintf(property, sizeof(property), "Cirrus_Playback_Verdict_%s", amp.name);
-        OSString* verdict = OSString::withCString(!safe                 ? "CLEANUP_UNVERIFIED"
-                                                  : amp.playbackFaulted ? "FAULT_LATCHED_OUTPUT_DISABLED"
-                                                                        : "SAFE_IDLE_VERIFIED");
-        if (verdict) {
-            setProperty(property, verdict);
-            verdict->release();
-        }
+        publish(amp, "Cirrus_Playback_Verdict", shutdownVerdict(safe, amp.playbackFaulted));
         publishDriverVerdict();
         return safe;
     }
 
     bool CS35L41Driver::stopRuntimePlayback(AmplifierState& amp) {
-        using namespace cirrus::devices::amplifiers::cs35l41;
-        if (amp.model != cirrus::core::AmplifierModel::CS35L41) {
+        if (amp.model != core::AmplifierModel::CS35L41) {
             amp.playbackFaulted = true;
             recordDiagnosticFailure(amp, DIAG_PLAYBACK_INVARIANT, 0, 0, 0, kIOReturnNotReady, false);
             return false;
@@ -162,13 +131,10 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             ++amp.cleanupAttempts;
             setDiagnosticStage(amp, STAGE_PLAYBACK_CLEANUP);
         }
-        uint64_t now = 0;
-        absolutetime_to_nanoseconds(mach_absolute_time(), &now);
         DriverRegisterIO io(this, amp, TRACE_PLAYBACK);
-        auto result =
-            Playback::shutdown(io, state, now / 1000000, amp.dspAlive, amp.firmwareIdVersion, playbackTimeMilliseconds, amp.power);
+        auto result = Playback::shutdown(io, state, playbackTimeMilliseconds(), amp.dspAlive, playbackTimeMilliseconds, amp.power);
         if (result == PlaybackProgress::Pending) {
-            // This flag means cleanup is unverified, not that audio is unmuted.
+            // Stays set until the shutdown is verified.
             amp.playbackActive = true;
             return false;
         }
@@ -183,8 +149,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 --amp.pllRecoveryAttempts;
             }
             amp.pllRecoveryPending = true;
-            amp.pllRetryCooldown = 20;
-            recordDiagnosticFailure(amp, DIAG_PLL_UNLOCKED, registers::kRegIrq1RawStatus3, 2, 0);
+            amp.pllRetryCooldown = kPowerUpRetryCooldown;
+            recordDiagnosticFailure(amp, DIAG_PLL_UNLOCKED, registers::kRegIrq1RawStatus3, registers::kMaskPllLock, 0);
         }
         amp.clockWaitAfterCleanup = false;
         if (!safe) {
@@ -196,40 +162,30 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 markDiagnosticSuccess(amp, STAGE_SAFE_IDLE);
             }
         }
-        char property[80];
-        snprintf(property, sizeof(property), "Cirrus_Playback_Verdict_%s", amp.name);
-        OSString* verdict = OSString::withCString(!safe                 ? "CLEANUP_UNVERIFIED"
-                                                  : amp.playbackFaulted ? "FAULT_LATCHED_OUTPUT_DISABLED"
-                                                                        : "SAFE_IDLE_VERIFIED");
-        if (verdict) {
-            setProperty(property, verdict);
-            verdict->release();
-        }
+        publish(amp, "Cirrus_Playback_Verdict", shutdownVerdict(safe, amp.playbackFaulted));
         publishDriverVerdict();
         return safe;
     }
 
-    bool CS35L41Driver::validateCS35L41Playback(AmplifierState& amp, const cirrus::core::PlaybackContext& context) {
+    bool CS35L41Driver::validateCS35L41Playback(AmplifierState& amp, const core::PlaybackContext& context) {
         if (amp.playbackTransition.streamTag != mHdaState.lastStreamTag || amp.playbackTransition.streamFormat != mHdaState.lastFormat ||
             (mAudioEvents && !mAudioEvents->unchanged(context.generation))) {
             return false;
         }
         uint32_t pll = 0;
-        bool readable = checkProtectionStatus(amp) &&
-                        readRegister(amp, cirrus::devices::amplifiers::cs35l41::registers::kRegIrq1RawStatus3, &pll, TRACE_PLAYBACK);
-        if (readable && (pll & 2)) {
+        bool readable = checkProtectionStatus(amp) && readRegister(amp, registers::kRegIrq1RawStatus3, &pll, TRACE_PLAYBACK);
+        if (readable && (pll & registers::kMaskPllLock)) {
             return true;
         }
         amp.playbackFaulted = true;
         if (readable) {
             amp.pllRecoveryPending = true;
-            recordDiagnosticFailure(amp, DIAG_PLL_UNLOCKED, cirrus::devices::amplifiers::cs35l41::registers::kRegIrq1RawStatus3, 2, pll);
+            recordDiagnosticFailure(amp, DIAG_PLL_UNLOCKED, registers::kRegIrq1RawStatus3, registers::kMaskPllLock, pll);
         }
         return false;
     }
 
     IOReturn CS35L41Driver::commitCS35L41Playback(AmplifierState& amp) {
-        using namespace cirrus::devices::amplifiers::cs35l41;
         amp.playbackStartCancelled = false;
         if (!amp.initialized || amp.playbackFaulted) {
             return kIOReturnNotPermitted;
@@ -244,8 +200,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             return kIOReturnNotReady;
         }
         DriverRegisterIO io(this, amp, TRACE_PLAYBACK);
-        uint32_t gain = amp.monitorCount >= 1 ? tuning::encodeGain(amp.tuningPcmGain) : registers::kPlaybackBypassGain;
-        if (!Playback::commit(io, amp.playbackTransition, gain, amp.monitorCount >= 1, amp.power)) {
+        uint32_t gain = amp.dspMode ? tuning::encodeGain(amp.tuningPcmGain) : registers::kPlaybackBypassGain;
+        if (!Playback::commit(io, amp.playbackTransition, gain, amp.dspMode, amp.power)) {
             amp.playbackFaulted = true;
             recordDiagnosticFailure(amp, amp.playbackTransition.failure);
             return kIOReturnNotReady;
@@ -254,15 +210,12 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         amp.pllRecoveryAttempts = 0;
         amp.pllRecoveryPending = false;
         markDiagnosticSuccess(amp, STAGE_PLAYBACK_ACTIVE);
-        char property[80];
-        snprintf(property, sizeof(property), "Cirrus_Playback_PrepareMs_%s", amp.name);
-        setProperty(property, playbackTimeMilliseconds() - amp.playbackTransition.prepareStartedMs, 64);
-        snprintf(property, sizeof(property), "Cirrus_Playback_Verdict_%s", amp.name);
-        setProperty(property, "ACTIVE_REGISTERS_VERIFIED_ROUTE_UNCONFIRMED");
+        publish(amp, "Cirrus_Playback_PrepareMs", playbackTimeMilliseconds() - amp.playbackTransition.prepareStartedMs);
+        publish(amp, "Cirrus_Playback_Verdict", "ACTIVE_REGISTERS_VERIFIED_ROUTE_UNCONFIRMED");
         return kIOReturnSuccess;
     }
 
-    void CS35L41Driver::monitorCS35L41(AmplifierState& amp, const cirrus::core::PlaybackContext& context) {
+    void CS35L41Driver::monitorCS35L41(AmplifierState& amp, const core::PlaybackContext& context) {
         const bool hasAudio = context.hasAudio, eventRoute = context.eventRoute, routePermitsPlayback = context.routePermitsPlayback;
         const bool hdaStreamActive = context.streamActive;
         const uint32_t routeGeneration = context.generation;
@@ -270,29 +223,29 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         if (!amp.present) {
             return;
         }
-        if (amp.model != cirrus::core::AmplifierModel::CS35L41) {
-            // Initialization dispatch is not enough: runtime must also keep
-            // unimplemented chips away from CS35L41 register transactions.
+        if (amp.model != core::AmplifierModel::CS35L41) {
             amp.playbackFaulted = true;
             recordDiagnosticFailure(amp, DIAG_PLAYBACK_INVARIANT, 0, 0, 0, kIOReturnNotReady, false);
             return;
         }
+        const auto failPlayback = [&] {
+            amp.playbackFaulted = true;
+            stopRuntimePlayback(amp);
+        };
         if (amp.shutdownTransition.pending()) {
             stopRuntimePlayback(amp);
             return;
         }
-        // Reprepare when the active stream changes, even without an IOAudio event.
+        // The stream can change without an IOAudio event. Playback has to be prepared again then.
         if (((amp.playbackActive && !amp.playbackFaulted) || amp.playbackTransition.pending()) &&
             (!hasAudio || amp.playbackTransition.generation != routeGeneration ||
              amp.playbackTransition.streamTag != mHdaState.lastStreamTag || amp.playbackTransition.streamFormat != mHdaState.lastFormat)) {
             stopRuntimePlayback(amp);
             return;
         }
-        // A completed output/engine change is normal lifecycle input, not a
-        // hardware fault. Stop immediately instead of waiting for two timer
-        // observations or manufacturing PLL errors while headphones play.
+        // The output moved away from the speakers. This is not a fault, and a lost PLL lock is forgotten.
         if (eventRoute && !routePermitsPlayback) {
-            if (amp.playbackActive && amp.cleanupAttempts < 3) {
+            if (amp.playbackActive && amp.cleanupAttempts < kMaximumCleanupAttempts) {
                 stopRuntimePlayback(amp);
             }
             if (amp.pllRecoveryPending && amp.diagnostic.latestFailure == DIAG_PLL_UNLOCKED && !amp.playbackActive) {
@@ -305,16 +258,14 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             return;
         }
         if (amp.playbackFaulted) {
-            if (amp.playbackActive && amp.cleanupAttempts < 3) {
+            if (amp.playbackActive && amp.cleanupAttempts < kMaximumCleanupAttempts) {
                 stopRuntimePlayback(amp);
             }
-            if (!amp.playbackActive && hasAudio && amp.initialized && amp.pllRecoveryPending && amp.pllRecoveryAttempts < 3 &&
-                amp.diagnostic.latestFailure == DIAG_PLL_UNLOCKED && checkProtectionStatus(amp)) {
-                // The selected speaker route authorizes preparation. Idle PLL
-                // status is not a readiness gate: this hardware can report
-                // unlocked until GLOBAL_EN starts the power-up sequence.
-                // Only the compatibility fallback retains timeout backoff;
-                // event-driven route changes never inherit headphone cooldown.
+            if (!amp.playbackActive && hasAudio && amp.initialized && amp.pllRecoveryPending &&
+                amp.pllRecoveryAttempts < kMaximumPllRecoveryAttempts && amp.diagnostic.latestFailure == DIAG_PLL_UNLOCKED &&
+                checkProtectionStatus(amp)) {
+                // The PLL can stay unlocked until GLOBAL_EN is set, so its idle state does not decide about a
+                // retry. Without route events the retries are spaced out.
                 if (!eventRoute && amp.pllRetryCooldown > 0) {
                     --amp.pllRetryCooldown;
                     return;
@@ -334,13 +285,10 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             return;
         }
 
-        // Preparation already checks status in its chip-specific phases and
-        // the stereo commit revalidates every safety invariant. Avoid the
-        // active-health/logging sweep on each 1 ms preparation callback.
+        // A start in progress is polled every millisecond and checks the other registers itself.
         if (amp.playbackTransition.pending()) {
             if (!amp.initialized || !checkProtectionStatus(amp)) {
-                amp.playbackFaulted = true;
-                stopRuntimePlayback(amp);
+                failPlayback();
                 return;
             }
         } else {
@@ -350,51 +298,24 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             uint32_t mbox2 = 0;
             uint32_t timestamp = 0;
 
-            if (!readRegister(amp, kRegPowerControl1, &pwrCtrl1, TRACE_DUMP)) {
-                amp.playbackFaulted = true;
-                stopRuntimePlayback(amp);
+            if (!readRegister(amp, kRegPowerControl1, &pwrCtrl1, TRACE_DUMP) ||
+                !readRegister(amp, kRegIrq1RawStatus3, &pllLockSts, TRACE_DUMP) ||
+                !readRegister(amp, kRegDspMailbox2, &mbox2, TRACE_DUMP) || !amp.initialized || !checkProtectionStatus(amp) ||
+                (gCirrusDebug && !readRegister(amp, kRegDsp1TimestampCount, &timestamp, TRACE_DUMP))) {
+                failPlayback();
                 return;
             }
-
-            bool pllReadable = readRegister(amp, kRegIrq1RawStatus3, &pllLockSts, TRACE_DUMP);
-            if (!pllReadable) {
-                amp.playbackFaulted = true;
-                stopRuntimePlayback(amp);
-                return;
-            }
-            bool globalEn = (pwrCtrl1 & kMaskGlobalEnable) != 0;
-            bool pllLock = pllReadable && (pllLockSts & kMaskPllLock) != 0;
-
-            if (!readRegister(amp, kRegDspMailbox2, &mbox2, TRACE_DUMP)) {
-                amp.playbackFaulted = true;
-                stopRuntimePlayback(amp);
-                return;
-            }
-
-            if (!amp.initialized) {
-                amp.playbackFaulted = true;
-                stopRuntimePlayback(amp);
-                return;
-            }
-
-            if (!checkProtectionStatus(amp)) {
-                amp.playbackFaulted = true;
-                stopRuntimePlayback(amp);
-                return;
-            }
-
-            if (gCirrusDebug && !readRegister(amp, kRegDsp1TimestampCount, &timestamp, TRACE_DUMP)) {
-                amp.playbackFaulted = true;
-                stopRuntimePlayback(amp);
-                return;
-            }
+            const bool globalEn = (pwrCtrl1 & kMaskGlobalEnable) != 0;
+            const bool pllLock = (pllLockSts & kMaskPllLock) != 0;
 
             if (amp.playbackActive && hasAudio) {
-                const bool dspMode = amp.monitorCount >= 1;
+                const bool dspMode = amp.dspMode;
                 uint32_t pwr2 = 0, core = 0, halo = 0;
                 bool powerReadable = readRegister(amp, kRegPowerControl2, &pwr2, TRACE_PLAYBACK);
-                bool dspHealthy = bootArgEnabled("-cirrusnodsp");
-                if (dspMode) {
+                bool dspHealthy = false;
+                if (!dspMode) {
+                    dspHealthy = bootArgEnabled("-cirrusnodsp");
+                } else {
                     dspHealthy = amp.dspAlive && amp.firmwareValidated && amp.haloStateRegister &&
                                  readRegister(amp, kRegDsp1CcmCoreControl, &core, TRACE_PLAYBACK) &&
                                  readRegister(amp, amp.haloStateRegister, &halo, TRACE_PLAYBACK) &&
@@ -407,20 +328,19 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                                pwr2, pllLock, mbox2, core, halo);
                     if (!pllLock) {
                         recordDiagnosticFailure(amp, DIAG_PLL_UNLOCKED, kRegIrq1RawStatus3, kMaskPllLock, pllLockSts);
-                        amp.pllRetryCooldown = 4;
+                        amp.pllRetryCooldown = kPllRetryCooldown;
                         amp.pllRecoveryPending =
                             globalEn && powerReadable && dspHealthy && (pwr2 & kMaskActivePowerFields) == amp.power.activePower(dspMode);
                     } else {
                         recordDiagnosticFailure(amp, DIAG_PLAYBACK_INVARIANT, kRegPowerControl2, amp.power.activePower(dspMode), pwr2);
                     }
-                    amp.playbackFaulted = true;
-                    stopRuntimePlayback(amp);
+                    failPlayback();
                     return;
                 }
             }
 
             bool playbackTransition = hasAudio != amp.playbackActive;
-            bool heartbeat = (++amp.monitorLogCountdown >= (hasAudio ? 50U : 40U));
+            bool heartbeat = (++amp.monitorLogCountdown >= (hasAudio ? kActiveHeartbeatInterval : kIdleHeartbeatInterval));
             if (gCirrusDebug && (playbackTransition || heartbeat)) {
                 uint32_t aspEnables = 0, spRate = 0, spFmt = 0, dacSrc = 0, ampVol = 0;
                 bool snapshotReadable = readRegister(amp, kRegSerialPortEnables, &aspEnables, TRACE_DUMP) &&
@@ -429,8 +349,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                                         readRegister(amp, kRegDacPcm1Source, &dacSrc, TRACE_DUMP) &&
                                         readRegister(amp, kRegAmplifierDigitalVolumeControl, &ampVol, TRACE_DUMP);
                 if (!snapshotReadable) {
-                    amp.playbackFaulted = true;
-                    stopRuntimePlayback(amp);
+                    failPlayback();
                     return;
                 }
 
@@ -438,7 +357,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                            "hda_sd=%u tag=%u fmt=0x%04X sp_en=0x%08X sp_rate=0x%08X sp_fmt=0x%08X dac_src=0x%08X vol=0x%08X mode=%s",
                            amp.name, globalEn, pllLock, mbox2, amp.lastTimestamp, timestamp, hasAudio, amp.playbackActive,
                            mHdaState.lastDescriptor, mHdaState.lastStreamTag, mHdaState.lastFormat, aspEnables, spRate, spFmt, dacSrc,
-                           ampVol, (amp.monitorCount >= 1) ? "DSP" : "BYPASS");
+                           ampVol, amp.dspMode ? "DSP" : "BYPASS");
                 amp.monitorLogCountdown = 0;
             }
 
@@ -446,10 +365,9 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         }
 
         if (hasAudio && !amp.playbackActive) {
-            using namespace cirrus::devices::amplifiers::cs35l41;
             auto& transition = amp.playbackTransition;
-            const bool dspMode = amp.monitorCount >= 1;
-            if (amp.model != cirrus::core::AmplifierModel::CS35L41 || (!dspMode && !bootArgEnabled("-cirrusnodsp")) ||
+            const bool dspMode = amp.dspMode;
+            if (amp.model != core::AmplifierModel::CS35L41 || (!dspMode && !bootArgEnabled("-cirrusnodsp")) ||
                 (dspMode && (!amp.dspAlive || !amp.firmwareValidated))) {
                 amp.playbackFaulted = true;
                 recordDiagnosticFailure(amp, DIAG_PLAYBACK_INVARIANT);
@@ -469,12 +387,12 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 recordDiagnosticFailure(amp, failure, transition.failureRegister, transition.expected, transition.actual,
                                         mLastTransferReturn);
                 uint32_t retryPllStatus = 0;
-                bool clockWait = failure == DIAG_POWER_UP_TIMEOUT && amp.pllRecoveryAttempts < 3 &&
+                bool clockWait = failure == DIAG_POWER_UP_TIMEOUT && amp.pllRecoveryAttempts < kMaximumPllRecoveryAttempts &&
                                  readRegister(amp, registers::kRegIrq1RawStatus3, &retryPllStatus, TRACE_PLAYBACK) &&
-                                 !(retryPllStatus & 2) && checkProtectionStatus(amp);
+                                 !(retryPllStatus & registers::kMaskPllLock) && checkProtectionStatus(amp);
                 amp.playbackFaulted = true;
                 amp.pllRecoveryPending = failure == DIAG_PLL_UNLOCKED;
-                amp.pllRetryCooldown = 4;
+                amp.pllRetryCooldown = kPllRetryCooldown;
                 amp.clockWaitAfterCleanup = clockWait;
                 stopRuntimePlayback(amp);
             }

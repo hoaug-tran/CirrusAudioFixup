@@ -1,6 +1,3 @@
-// CS35L41 identification, reset and register configuration.
-// The independent CS35L41Driver owns firmware, playback and shutdown.
-// Platform authorization remains with the borrowed host contract.
 // See LICENSE for distribution terms.
 #pragma once
 
@@ -9,19 +6,20 @@
 #include "Devices/Amplifiers/CS35L41/Hardware/OTPMap.hpp"
 #include "Devices/Amplifiers/CS35L41/Hardware/Registers.hpp"
 #include "Devices/Amplifiers/CS35L41/PowerConfiguration.hpp"
+#include "Devices/Amplifiers/CS35L41/SignalRouting.hpp"
 #include "Support/BitUtils.hpp"
+#include "Support/Delay.hpp"
 #include "Support/Logging.hpp"
-#if defined(__APPLE__) && (defined(KERNEL) || defined(_KERNEL) || defined(__KERNEL__))
 #include <IOKit/IOLib.h>
-#else
-inline void IODelay(unsigned) {}
-#endif
 
 namespace cirrus::devices::amplifiers::cs35l41 {
 
-    constexpr uint8_t kI2cAddressLeft = 0x40;
-    constexpr uint8_t kI2cAddressRight = 0x41;
+    constexpr uint8_t kNoI2cAddress = 0xFF;
+    constexpr uint8_t kMaximumSevenBitAddress = 0x7F;
+    constexpr unsigned kSoftwareResetSettleUs = 3000;
+    constexpr uint32_t kOtpBootTimeoutMs = 100;
 
+    /* Register sequences of the CS35L41 that need neither firmware nor the audio route */
     class CS35L41Device final : public core::AmplifierDevice {
       private:
         const char* mName{"unknown"};
@@ -29,26 +27,24 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         uint32_t mDeviceId{0};
         uint32_t mRevisionId{0};
         bool mPresent{false};
-        bool mInitialized{false};
-        bool mDspAlive{false};
 
       public:
+        /* @address 7-bit I2C address */
         CS35L41Device(const char* name, uint8_t address) : mName(name) { mEndpoint.i2cAddress = address; }
         CS35L41Device(const char* name, core::BusEndpoint endpoint) : mName(name), mEndpoint(endpoint) {}
 
         const char* name() const override { return mName; }
         uint8_t address() const override {
-            return mEndpoint.transport == core::BusTransportType::I2C && !mEndpoint.tenBitAddress && mEndpoint.i2cAddress <= 0x7f
+            return mEndpoint.transport == core::BusTransportType::I2C && !mEndpoint.tenBitAddress &&
+                           mEndpoint.i2cAddress <= kMaximumSevenBitAddress
                        ? uint8_t(mEndpoint.i2cAddress)
-                       : 0xff;
+                       : kNoI2cAddress;
         }
         core::BusEndpoint endpoint() const override { return mEndpoint; }
         uint32_t deviceId() const { return mDeviceId; }
         uint32_t revisionId() const { return mRevisionId; }
 
         bool isPresent() const { return mPresent; }
-        bool isInitialized() const { return mInitialized; }
-        bool isDspAlive() const { return mDspAlive; }
 
         bool probe(core::RegisterIO& io) override {
             uint32_t devid = 0;
@@ -72,22 +68,13 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 return core::AmplifierDevice::InitResult::ResetFailed;
             }
 
-            IODelay(3000);
+            support::delayUs(kSoftwareResetSettleUs);
 
-            bool irqMasksOk = true;
-            irqMasksOk = io.write(registers::kRegIrq1Mask1, 0xFFFFFFFF) && irqMasksOk;
-            irqMasksOk = io.write(registers::kRegIrq1Mask2, 0xFFFFFFFF) && irqMasksOk;
-            irqMasksOk = io.write(registers::kRegIrq1Mask3, 0xFFFFFFFF) && irqMasksOk;
-            irqMasksOk = io.write(registers::kRegIrq1Mask4, 0xFFFFFFFF) && irqMasksOk;
-            irqMasksOk = io.write(registers::kRegIrq2Mask1, 0xFFFFFFFF) && irqMasksOk;
-            irqMasksOk = io.write(registers::kRegIrq2Mask2, 0xFFFFFFFF) && irqMasksOk;
-            irqMasksOk = io.write(registers::kRegIrq2Mask3, 0xFFFFFFFF) && irqMasksOk;
-            irqMasksOk = io.write(registers::kRegIrq2Mask4, 0xFFFFFFFF) && irqMasksOk;
-            if (!irqMasksOk) {
+            if (!maskInterrupts(io)) {
                 return core::AmplifierDevice::InitResult::ResetFailed;
             }
 
-            if (!io.pollBit(registers::kRegIrq1Status4, registers::kMaskOtpBootDone, registers::kMaskOtpBootDone, 100)) {
+            if (!io.pollBit(registers::kRegIrq1Status4, registers::kMaskOtpBootDone, registers::kMaskOtpBootDone, kOtpBootTimeoutMs)) {
                 return core::AmplifierDevice::InitResult::BootTimeout;
             }
 
@@ -100,15 +87,36 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 return core::AmplifierDevice::InitResult::BootError;
             }
 
-            mInitialized = true;
             return core::AmplifierDevice::InitResult::Success;
         }
 
+        /* Masks all interrupt sources. Every mask is written, even after a failed write.
+         *
+         * @return *true* if all writes succeeded, *false* otherwise
+         */
+        static bool maskInterrupts(core::RegisterIO& io) {
+            using namespace registers;
+            const uint32_t masks[] = {kRegIrq1Mask1, kRegIrq1Mask2, kRegIrq1Mask3, kRegIrq1Mask4,
+                                      kRegIrq2Mask1, kRegIrq2Mask2, kRegIrq2Mask3, kRegIrq2Mask4};
+            bool ok = true;
+            for (const uint32_t mask : masks) {
+                ok = io.write(mask, kValAllIrqsMasked) && ok;
+            }
+            return ok;
+        }
+
+        /* Selects the serial port bit clock as PLL input and a sample rate of 48 kHz
+         * @locked Receives the current lock status, may be *null*
+         *
+         * The PLL can only lock while the HDA controller drives the bit clock.
+         *
+         * @return *true* if all transfers succeeded, whether or not the PLL is locked
+         */
         bool setupPLL(core::RegisterIO& io, bool* locked) {
             bool ok = true;
-            ok = io.write(registers::kRegPllClockControl, 0x00000430) && ok;
-            ok = io.write(registers::kRegDspClockControl, 0x00000003) && ok;
-            ok = io.write(registers::kRegGlobalClockControl, 0x00000003) && ok;
+            ok = io.write(registers::kRegPllClockControl, registers::kValPllBclkInput) && ok;
+            ok = io.write(registers::kRegDspClockControl, registers::kValDspClockEnable) && ok;
+            ok = io.write(registers::kRegGlobalClockControl, registers::kValGlobalSampleRate48k) && ok;
             if (!ok) {
                 return false;
             }
@@ -123,39 +131,49 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             return true;
         }
 
+        /* Configures the audio serial port and the signal path, with the output muted
+         * @isRight           *true* to play the second slot of the stream, *false* for the first
+         * @firmwareValidated *true* to route the audio through the DSP
+         * @power             Boost converter, which affects the monitored supply
+         *
+         * @return *true* if all transfers succeeded, *false* otherwise
+         */
         bool setupASP(core::RegisterIO& io, bool isRight, bool firmwareValidated,
                       const PowerConfiguration& power = kLegacyPowerConfiguration) {
+            using namespace registers;
+            const SignalRouting routing = signalRouting(firmwareValidated, power);
             bool ok = true;
-            ok = io.write(registers::kRegSerialPortRateControl, 0x00000021) && ok;
-            ok = io.write(registers::kRegSerialPortFormat, 0x20200200) && ok;
-            ok = io.write(registers::kRegSerialPortTxWordLength, 0x00000018) && ok;
-            ok = io.write(registers::kRegSerialPortRxWordLength, 0x00000018) && ok;
-            ok = io.write(registers::kRegAmplifierGainControl, 0x00000000) && ok;
-            ok = io.write(registers::kRegDacPcm1Source, firmwareValidated ? 0x00000032 : 0x00000008) && ok;
-            ok = io.write(registers::kRegAspTx1Source, 0x00000018) && ok;
-            ok = io.write(registers::kRegAspTx2Source, 0x00000019) && ok;
-            ok = io.write(registers::kRegAspTx3Source, firmwareValidated ? 0x00000028 : 0x00000000) && ok;
-            ok = io.write(registers::kRegAspTx4Source, firmwareValidated ? 0x00000029 : 0x00000000) && ok;
-            ok = io.write(registers::kRegDsp1Rx1Source, 0x00000008) && ok;
-            ok = io.write(registers::kRegDsp1Rx2Source, firmwareValidated ? 0x00000008 : 0x00000009) && ok;
-            ok = io.write(registers::kRegDsp1Rx3Source, 0x00000018) && ok;
-            ok = io.write(registers::kRegDsp1Rx4Source, 0x00000019) && ok;
-            ok = io.write(registers::kRegDsp1Rx5Source, firmwareValidated ? power.dspSupplyMonitorSource() : 0x00000020) && ok;
-            ok = io.write(registers::kRegDsp1Rx6Source, firmwareValidated ? 0x00000029 : 0x00000021) && ok;
-            ok = io.write(registers::kRegSerialPortHighImpedanceControl, firmwareValidated ? 0x00000003 : 0x00000002) && ok;
-            ok = io.write(registers::kRegSerialPortEnables, firmwareValidated ? 0x00010001 : 0x00010000) && ok;
+            ok = io.write(kRegSerialPortRateControl, kValSerialPortBclk3072k) && ok;
+            ok = io.write(kRegSerialPortFormat, kValSerialPortFormatI2S) && ok;
+            ok = io.write(kRegSerialPortTxWordLength, kValSerialPortWordLength24) && ok;
+            ok = io.write(kRegSerialPortRxWordLength, kValSerialPortWordLength24) && ok;
+            ok = io.write(kRegAmplifierGainControl, 0) && ok;
+            ok = io.write(kRegDacPcm1Source, routing.dacSource) && ok;
+            ok = io.write(kRegAspTx1Source, kSourceVoltageMonitor) && ok;
+            ok = io.write(kRegAspTx2Source, kSourceCurrentMonitor) && ok;
+            ok = io.write(kRegAspTx3Source, routing.aspTx3Source) && ok;
+            ok = io.write(kRegAspTx4Source, routing.aspTx4Source) && ok;
+            ok = io.write(kRegDsp1Rx1Source, routing.dspRx1Source) && ok;
+            ok = io.write(kRegDsp1Rx2Source, routing.dspRx2Source) && ok;
+            ok = io.write(kRegDsp1Rx3Source, routing.dspRx3Source) && ok;
+            ok = io.write(kRegDsp1Rx4Source, routing.dspRx4Source) && ok;
+            ok = io.write(kRegDsp1Rx5Source, routing.dspRx5Source) && ok;
+            ok = io.write(kRegDsp1Rx6Source, routing.dspRx6Source) && ok;
+            ok = io.write(kRegSerialPortHighImpedanceControl, routing.highImpedanceControl) && ok;
+            ok = io.write(kRegSerialPortEnables, routing.serialPortEnables) && ok;
 
             uint32_t rxSlotVal = 0;
-            if (!io.read(registers::kRegSerialPortFrameRxSlot, &rxSlotVal)) {
+            if (!io.read(kRegSerialPortFrameRxSlot, &rxSlotVal)) {
                 return false;
             }
-            rxSlotVal &= ~0x3F;
+            rxSlotVal &= ~kMaskAspRx1Slot;
             rxSlotVal |= (isRight ? 1 : 0);
-            ok = io.write(registers::kRegSerialPortFrameRxSlot, rxSlotVal) && ok;
+            ok = io.write(kRegSerialPortFrameRxSlot, rxSlotVal) && ok;
 
             return ok;
         }
 
+        /* Unlock and lock the protected test registers. @return *true* if both key writes succeeded */
         bool unlockTestKey(core::RegisterIO& io) {
             return io.write(registers::kRegTestKeyControl, registers::kValTestKeyUnlock1) &&
                    io.write(registers::kRegTestKeyControl, registers::kValTestKeyUnlock2);
@@ -166,23 +184,27 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                    io.write(registers::kRegTestKeyControl, registers::kValTestKeyLock2);
         }
 
+        /* Copies the factory trim values from the OTP memory to their registers
+         *
+         * The test registers must be unlocked.
+         *
+         * @return *true* on success, *false* if the OTP layout is unknown or a transfer failed
+         */
         bool unpackOTP(core::RegisterIO& io) {
-            // OTP fields form a packed bitstream, not an array of trim values.
-            // A field may consume two words; validate both indices before reading.
-            const cs35l41_otp_map_element_t* otpMapMatch = nullptr;
-            const cs35l41_otp_packed_element_t* otpMap;
+            const OtpMapElement* otpMapMatch = nullptr;
+            const OtpPackedElement* otpMap;
             int bitOffset, wordOffset;
             uint32_t otpVal;
             uint32_t otpIdReg;
-            uint32_t otpMem[80];
+            uint32_t otpMem[kOtpWordCount];
 
             if (!io.read(registers::kRegOtpId, &otpIdReg)) {
                 return false;
             }
 
-            for (size_t mapIdx = 0; mapIdx < support::arraySize(cs35l41_otp_map_map); mapIdx++) {
-                if (cs35l41_otp_map_map[mapIdx].id == otpIdReg) {
-                    otpMapMatch = &cs35l41_otp_map_map[mapIdx];
+            for (size_t mapIdx = 0; mapIdx < support::arraySize(kCs35l41OtpMapEntries); mapIdx++) {
+                if (kCs35l41OtpMapEntries[mapIdx].id == otpIdReg) {
+                    otpMapMatch = &kCs35l41OtpMapEntries[mapIdx];
                     break;
                 }
             }
@@ -191,26 +213,27 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 return false;
             }
 
-            uint8_t otpRawBuf[80 * 4];
+            uint8_t otpRawBuf[kOtpWordCount * sizeof(uint32_t)];
             if (!io.bulkRead(registers::kRegOtpMemory, otpRawBuf, sizeof(otpRawBuf))) {
                 return false;
             }
 
-            for (size_t memIdx = 0; memIdx < 80; memIdx++) {
+            for (int memIdx = 0; memIdx < kOtpWordCount; memIdx++) {
                 otpMem[memIdx] = (uint32_t(otpRawBuf[memIdx * 4]) << 24) | (uint32_t(otpRawBuf[memIdx * 4 + 1]) << 16) |
                                  (uint32_t(otpRawBuf[memIdx * 4 + 2]) << 8) | uint32_t(otpRawBuf[memIdx * 4 + 3]);
             }
 
             otpMap = otpMapMatch->map;
-            bitOffset = otpMapMatch->bit_offset;
-            wordOffset = otpMapMatch->word_offset;
+            bitOffset = otpMapMatch->bitOffset;
+            wordOffset = otpMapMatch->wordOffset;
 
-            for (size_t elemIdx = 0; elemIdx < otpMapMatch->num_elements; elemIdx++) {
-                if (wordOffset >= 80) {
+            for (size_t elemIdx = 0; elemIdx < otpMapMatch->elementCount; elemIdx++) {
+                if (wordOffset >= kOtpWordCount) {
                     return false;
                 }
                 if (bitOffset + otpMap[elemIdx].size - 1 >= 32) {
-                    if (wordOffset + 1 >= 80) {
+                    // The field continues in the next word.
+                    if (wordOffset + 1 >= kOtpWordCount) {
                         return false;
                     }
                     otpVal = (otpMem[wordOffset] & support::genMask(31, bitOffset)) >> bitOffset;
@@ -239,30 +262,36 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             return true;
         }
 
-        bool setupGPIO(core::RegisterIO& io, uint8_t gpio1Function = 0, uint8_t gpio2Function = 2, bool configureGPIO1 = false) {
-            if ((gpio1Function != 0 && gpio1Function != 1) || (gpio2Function != 0 && gpio2Function != 2)) {
+        /* Sets direction and function of the GPIO pads
+         * @gpio1Function  High impedance, or GPIO to drive the VSPK switch
+         * @gpio2Function  High impedance, or the open-drain interrupt output
+         * @configureGPIO1 *true* to set the function of GPIO1, *false* to keep it
+         *
+         * @return *true* on success, *false* for an unsupported function or a failed transfer
+         */
+        bool setupGPIO(core::RegisterIO& io, uint8_t gpio1Function = registers::kGpioFunctionHighImpedance,
+                       uint8_t gpio2Function = registers::kGpio2FunctionInterruptOpenDrain, bool configureGPIO1 = false) {
+            using namespace registers;
+            if ((gpio1Function != kGpioFunctionHighImpedance && gpio1Function != kGpio1FunctionGpio) ||
+                (gpio2Function != kGpioFunctionHighImpedance && gpio2Function != kGpio2FunctionInterruptOpenDrain)) {
                 return false;
             }
-            bool ok = true;
-            const bool vspk = configureGPIO1 && gpio1Function == 1;
-            ok = io.updateBits(registers::kRegGpio1Control1, 0x80001000, vspk ? 0 : 0x80000000) && ok;
-            ok = io.updateBits(registers::kRegGpio2Control1, 0x80001000, 0x80000000) && ok;
+            const bool switchOutput = configureGPIO1 && gpio1Function == kGpio1FunctionGpio;
+            bool ok = io.updateBits(kRegGpio1Control1, kMaskGpioDirectionAndPolarity, switchOutput ? 0 : kGpioDirectionInput);
+            ok = io.updateBits(kRegGpio2Control1, kMaskGpioDirectionAndPolarity, kGpioDirectionInput) && ok;
             if (configureGPIO1) {
-                ok = io.updateBits(registers::kRegGpioPadControl, 0x00030000, uint32_t(gpio1Function) << 16) && ok;
+                ok = io.updateBits(kRegGpioPadControl, kMaskGpio1Function, uint32_t(gpio1Function) << kShiftGpio1Function) && ok;
             }
-            ok = io.updateBits(registers::kRegGpioPadControl, 0x07000000, uint32_t(gpio2Function) << 24) && ok;
-            return ok;
+            return io.updateBits(kRegGpioPadControl, kMaskGpio2Function, uint32_t(gpio2Function) << kShiftGpio2Function) && ok;
         }
 
         bool startPlayback(core::RegisterIO&) override {
-            // This helper lacks route, topology, firmware and pair readiness.
-            // Only CS35L41Driver's verified lifecycle may authorize playback.
+            // Playback also depends on the firmware, the route and the other amplifier. CS35L41Driver starts it.
             return false;
         }
 
         bool stopPlayback(core::RegisterIO& io) override {
-            // Emergency mute only, not a substitute for topology-aware shutdown.
-            // Clear AMP_EN (bit 0) without changing the other power fields.
+            // Mutes and disables the output stage only. Playback::shutdown also turns off the boost converter.
             bool ok = io.write(registers::kRegAmplifierGainControl, 0);
             ok = io.write(registers::kRegAmplifierDigitalVolumeControl, registers::kValMutedDigitalVolume) && ok;
             return io.updateBits(registers::kRegPowerControl2, registers::kMaskAmpEnable, 0) && ok;
@@ -273,9 +302,6 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             uint32_t global = 0, power = 0;
             const bool idle = io.read(registers::kRegPowerControl1, &global) && io.read(registers::kRegPowerControl2, &power) &&
                               !(global & registers::kMaskGlobalEnable) && !(power & registers::kMaskActivePowerFields);
-            if (muted && idle) {
-                mDspAlive = false;
-            }
             return muted && idle;
         }
 

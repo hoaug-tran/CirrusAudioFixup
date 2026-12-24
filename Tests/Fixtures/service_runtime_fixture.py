@@ -110,6 +110,8 @@ FIELDS = r"""
     bool fixtureRegistered=false;
     bool bindAmplifierDrivers();
     void releaseAmplifierDrivers();
+    void publish(const AmplifierState& a,const char* key,const char* v){setProperty((std::string(key)+"_"+a.name).c_str(),v);}
+    void publish(const AmplifierState& a,const char* key,uint64_t v){setProperty((std::string(key)+"_"+a.name).c_str(),v,32);}
     size_t expectedAmplifierCount() const {return mPlatformProfile->endpointCount;}
     ~CirrusAudioFixup(){releaseAmplifierDrivers();}
 """
@@ -139,4 +141,4 @@ bool CirrusAudioFixup::bindAmplifierDrivers() {
 }
 void CirrusAudioFixup::releaseAmplifierDrivers(){mAmplifierManager.unbind();for(auto& platform:fixtureOwners)platform.clear();for(auto*& port:fixturePorts){delete port;port=nullptr;}}
 """
-IOLIB = '#pragma once\n#include "Diagnostics/DiagnosticTypes.hpp"\nconstexpr int kIOReturnNotReady=-2,kIOReturnBadArgument=-3,kIOReturnNotPermitted=-4,kIOReturnNotFound=-5,kIOReturnNoMemory=-6,kIOReturnUnsupported=-7,kIOReturnTimeout=-8;\ninline void IOSleep(unsigned){}\n'
+IOLIB = '#pragma once\n#include "Diagnostics/DiagnosticTypes.hpp"\nconstexpr int kIOReturnNotReady=-2,kIOReturnBadArgument=-3,kIOReturnNotPermitted=-4,kIOReturnNotFound=-5,kIOReturnNoMemory=-6,kIOReturnUnsupported=-7,kIOReturnTimeout=-8;\ninline void IOSleep(unsigned){}\ninline void IODelay(unsigned){}\n'

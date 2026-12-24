@@ -1,4 +1,3 @@
-// Declarative native communication selection; no AMP, OS SDK or silicon fields.
 #pragma once
 class IOACPIPlatformDevice;
 class IOPCIDevice;
@@ -6,8 +5,16 @@ class IOService;
 namespace cirrus::transport {
     class NativeSPIControllerOwner;
     struct NativeSPIControllerFailure;
-    // Return a uniquely owned, bound controller on success; null plus failure on
-    // rejection. Discovery/owner pointers are borrowed through host shutdown.
+    /* Creates the owner of an SPI controller
+     * @param1 ACPI device of the controller
+     * @param2 PCI device of the controller, *nullptr* if it has none
+     * @param3 Service that opens the providers
+     * @param4 Receives the reason of a failure
+     *
+     * The devices and the service must outlive the returned object.
+     *
+     * @return The owner, deleted by the caller, *nullptr* on failure
+     */
     using NativeSPIControllerFactory = NativeSPIControllerOwner* (*)(IOACPIPlatformDevice*, IOPCIDevice*, IOService*,
                                                                      NativeSPIControllerFailure&);
 }

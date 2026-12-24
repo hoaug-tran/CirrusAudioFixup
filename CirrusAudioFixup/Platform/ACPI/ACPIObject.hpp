@@ -1,10 +1,11 @@
-// ACPICA external object ABI (actypes.h), independent of interpreter internals.
+// Types of the external ACPICA interface, see actypes.h.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
 
 namespace cirrus::transport::acpi {
     enum class ObjectType : uint32_t { Integer = 1, String = 2, Buffer = 3, Package = 4, Device = 6, Reference = 20 };
+    // Name type for AcpiGetName, ACPI_FULL_PATHNAME.
     inline constexpr uint32_t kFullPathname = 0;
     union Object {
         uint32_t type;

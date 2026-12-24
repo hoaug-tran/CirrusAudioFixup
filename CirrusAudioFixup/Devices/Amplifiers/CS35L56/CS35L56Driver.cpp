@@ -1,20 +1,18 @@
 #include "Devices/Amplifiers/CS35L56/CS35L56Internal.hpp"
 #include "Devices/Amplifiers/CS35L56/Resources/FirmwareResolver.hpp"
+#include "Support/Delay.hpp"
 
 namespace cirrus::devices::amplifiers::cs35l56 {
-    void CS35L56Driver::delayUs(uint32_t us) {
-#if defined(KERNEL)
-        if (us < 1000) {
-            IODelay(us);
-            return;
-        }
-#endif
-        IOSleep(us / 1000 + (us % 1000 != 0));
-    }
-    void CS35L56Driver::publishState(const char* value) {
+    void CS35L56Driver::delayUs(uint32_t us) { support::delayUs(us); }
+    void CS35L56Driver::publish(const char* suffix, const char* value) {
         char key[80]{};
-        snprintf(key, sizeof(key), "Cirrus_CS35L56_%u_State", unsigned(mHost.endpointIndex()));
+        snprintf(key, sizeof(key), "Cirrus_CS35L56_%u_%s", unsigned(mHost.endpointIndex()), suffix);
         mHost.publish(key, value);
+    }
+    void CS35L56Driver::publish(const char* suffix, uint32_t value) {
+        char key[80]{};
+        snprintf(key, sizeof(key), "Cirrus_CS35L56_%u_%s", unsigned(mHost.endpointIndex()), suffix);
+        mHost.publish(key, value, 32);
     }
     IOReturn CS35L56Driver::fail(IOReturn result, diagnostics::DiagnosticFailure failure, uint32_t reg, uint32_t expected,
                                  uint32_t actual) {
@@ -59,6 +57,11 @@ namespace cirrus::devices::amplifiers::cs35l56 {
         mHost.markDiagnosticSuccess(diagnostics::STAGE_PROBE);
         return kIOReturnSuccess;
     }
+    bool CS35L56Driver::firmwareVersionAccepted() const {
+        // Catalog firmware must match a preloaded program exactly. Production resources set no requirement.
+        return registers::isSupportedFirmwareVersion(mAmplifier.firmwareVersion) &&
+               (!mRequiredFirmwareVersion || mAmplifier.firmwareVersion == mRequiredFirmwareVersion);
+    }
     IOReturn CS35L56Driver::authorizeBoard() {
         mAmplifier.authorized = false;
         mResource = nullptr;
@@ -68,7 +71,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
             strcmp(mContext.actualDeviceHid, "CSC3556")) {
             return fail(kIOReturnNotPermitted, diagnostics::DIAG_PLATFORM_CONFIG);
         }
-        const auto& binding = mContext.board.amplifiers[mContext.bindingIndex];
+        const auto& binding = this->binding();
         const firmware::FirmwareTarget expected{registers::kValDeviceId,
                                                 mContext.actualBoard.subsystemVendor,
                                                 mContext.actualBoard.subsystemDevice,

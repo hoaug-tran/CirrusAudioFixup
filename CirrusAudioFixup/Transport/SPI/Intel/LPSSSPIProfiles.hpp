@@ -1,18 +1,28 @@
-// Controller identities and clocks from Linux v6.12 intel-lpss-pci.c.
-// PCI identity selects a register family, never amplifier wiring or tuning.
+// PCI IDs and clocks from intel-lpss-pci.c, register layout from spi-pxa2xx.c, both in Linux v6.12.
 #pragma once
 #include <stdint.h>
 namespace cirrus::transport::intel {
-    enum class LPSSSPIFamily { SunrisePoint, Broxton, CannonLake };
+    inline constexpr uint16_t kIntelVendorId = 0x8086;
+
+    /* Differences between the controller generations
+     * @rootClockHz Input clock of the fractional divider in Hz
+     * @capabilities *true* if the capabilities register exists
+     * @forceClockGate *true* if the clock must be forced on while the chip select changes
+     * @selectMask Bits that select the native chip select, *0* if there is only one
+     */
     struct LPSSSPIProfile {
-        LPSSSPIFamily family;
         uint32_t rootClockHz;
         bool capabilities;
         bool forceClockGate;
         uint32_t selectMask;
     };
+    inline constexpr LPSSSPIProfile kSunrisePointProfile{120000000, false, false, 0};
+    inline constexpr LPSSSPIProfile kCannonLake100MHzProfile{100000000, true, true, 0x300};
+    inline constexpr LPSSSPIProfile kCannonLake120MHzProfile{120000000, true, true, 0x300};
+
+    /* @return *true* and the profile of a PCI device, *false* if it is not a supported controller */
     inline bool lookupLPSSSPIProfile(uint16_t vendor, uint16_t device, LPSSSPIProfile& result) {
-        if (vendor != 0x8086) {
+        if (vendor != kIntelVendorId) {
             return false;
         }
         switch (device) {
@@ -24,7 +34,7 @@ namespace cirrus::transport::intel {
         case 0xa2aa:
         case 0xa3a9:
         case 0xa3aa:
-            result = {LPSSSPIFamily::SunrisePoint, 120000000, false, false, 0};
+            result = kSunrisePointProfile;
             return true;
         case 0x0ac2:
         case 0x0ac4:
@@ -42,7 +52,8 @@ namespace cirrus::transport::intel {
         case 0x5ac4:
         case 0x5ac6:
         case 0x98aa:
-            result = {LPSSSPIFamily::Broxton, 100000000, true, true, 0x300};
+            // Broxton controllers use the same registers and clock.
+            result = kCannonLake100MHzProfile;
             return true;
         case 0x02aa:
         case 0x02ab:
@@ -69,7 +80,7 @@ namespace cirrus::transport::intel {
         case 0xa32a:
         case 0xa32b:
         case 0xa37b:
-            result = {LPSSSPIFamily::CannonLake, 120000000, true, true, 0x300};
+            result = kCannonLake120MHzProfile;
             return true;
         case 0x43aa:
         case 0x43ab:
@@ -108,7 +119,7 @@ namespace cirrus::transport::intel {
         case 0xe427:
         case 0xe430:
         case 0xe446:
-            result = {LPSSSPIFamily::CannonLake, 100000000, true, true, 0x300};
+            result = kCannonLake100MHzProfile;
             return true;
         default:
             return false;

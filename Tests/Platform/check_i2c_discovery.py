@@ -26,6 +26,7 @@ CPP = r"""
 #include "Fixture.hpp"
 inline const void* gIOServicePlane=IORegistryEntry::getPlane("IOService");
 #include "Platform/ACPI/I2CPlatformResources.hpp"
+#include "Diagnostics/PropertyPublishing.hpp"
 #include "Devices/Amplifiers/CS35L41/Board/CS35L41BoardDiscovery.hpp"
 #include "Devices/Amplifiers/CS35L41/Resources/FirmwareData.hpp"
 #include "Devices/Amplifiers/CS35L41/Resources/FirmwareSelection.hpp"
@@ -133,8 +134,8 @@ int main(){
  }
  // Synthesized GPIO descriptors exercise the real ACPI/MMIO reader. Physical pin
  // and live register values were not captured; they are not presented as a dump.
- assert(transport::amd::supportsGPIOInput("AMD0030")&&transport::amd::supportsGPIOInput("AMDI0030")&&
-        transport::amd::supportsGPIOInput("AMDI0031")&&!transport::amd::supportsGPIOInput("AMDI0032"));
+ assert(transport::amd::supportsGPIO("AMD0030")&&transport::amd::supportsGPIO("AMDI0030")&&
+        transport::amd::supportsGPIO("AMDI0031")&&!transport::amd::supportsGPIO("AMDI0032"));
  auto gpioDescriptor=[](unsigned pin,unsigned restriction){
   const char source[]="\\_SB.GPIO";std::vector<uint8_t> d(25+sizeof(source));
   d[0]=0x8c;d[1]=uint8_t(d.size()-3);d[3]=1;d[4]=1;d[5]=1;d[7]=restriction;
@@ -279,22 +280,22 @@ int main(){
   for(unsigned validResetFlags:{0x00u,0x02u,0x03u,0x08u,0x0au,0x0bu,0x13u,0x1bu}){
    auto crsBytes=gpioDescriptor(84,validResetFlags);crsBytes.insert(crsBytes.end(),{0x79,0});
    transport::ACPIGPIOResource out{};
-   assert(transport::parseACPIGPIOResource(crsBytes.data(),crsBytes.size(),0,0,out,true,true)&&out.pin==84);
+   assert(transport::parseACPIGPIOResource(crsBytes.data(),crsBytes.size(),0,0,out,transport::GPIOUse::Reset)&&out.pin==84);
   }
   for(unsigned invalidResetFlags:{0x01u,0x04u,0x09u,0x19u,0x20u}){
    auto crsBytes=gpioDescriptor(84,invalidResetFlags);crsBytes.insert(crsBytes.end(),{0x79,0});
    transport::ACPIGPIOResource out{};
-   assert(!transport::parseACPIGPIOResource(crsBytes.data(),crsBytes.size(),0,0,out,true,true));
+   assert(!transport::parseACPIGPIOResource(crsBytes.data(),crsBytes.size(),0,0,out,transport::GPIOUse::Reset));
   }
   for(unsigned validInputFlags:{0x00u,0x01u,0x03u,0x08u,0x09u,0x0bu,0x19u,0x1bu}){
    auto crsBytes=gpioDescriptor(SPEAKER_PIN,validInputFlags);crsBytes.insert(crsBytes.end(),{0x79,0});
    transport::ACPIGPIOResource out{};
-   assert(transport::parseACPIGPIOResource(crsBytes.data(),crsBytes.size(),0,0,out,false,false)&&out.pin==SPEAKER_PIN);
+   assert(transport::parseACPIGPIOResource(crsBytes.data(),crsBytes.size(),0,0,out,transport::GPIOUse::Input)&&out.pin==SPEAKER_PIN);
   }
   for(unsigned invalidInputFlags:{0x02u,0x04u,0x0au,0x12u,0x1au,0x20u}){
    auto crsBytes=gpioDescriptor(SPEAKER_PIN,invalidInputFlags);crsBytes.insert(crsBytes.end(),{0x79,0});
    transport::ACPIGPIOResource out{};
-   assert(!transport::parseACPIGPIOResource(crsBytes.data(),crsBytes.size(),0,0,out,false,false));
+   assert(!transport::parseACPIGPIOResource(crsBytes.data(),crsBytes.size(),0,0,out,transport::GPIOUse::Input));
   }
  }
  {

@@ -1,10 +1,12 @@
-// Adapt the VoodooI2CDeviceNub transfer ABI to a generic I2CController.
-// No native Intel/AMD I2C register layout is assumed.
 #pragma once
 #include "I2CController.hpp"
 #include "VoodooI2CProvider.hpp"
 namespace cirrus::transport {
+    /* I2C controller access through a VoodooI2CDeviceNub */
     class VoodooI2CController final : public I2CController {
+        // Longest write or read part of one transfer.
+        static constexpr size_t kMaxMessageBytes = 252;
+
       public:
         explicit VoodooI2CController(IOService* provider) : mProvider(provider) {
 #if defined(KERNEL)
@@ -18,11 +20,10 @@ namespace cirrus::transport {
             OSSafeReleaseNULL(mTransferSymbol);
 #endif
         }
-        size_t maxWriteBytes() const override { return 252; }
-        size_t maxReadBytes() const override { return 252; }
+        size_t maxWriteBytes() const override { return kMaxMessageBytes; }
+        size_t maxReadBytes() const override { return kMaxMessageBytes; }
         IOReturn transfer(const I2CEndpoint& ep, const uint8_t* tx, size_t nt, uint8_t* rx, size_t nr) override {
-            const uint16_t maxAddress = ep.tenBit ? 0x3FF : 0x7F;
-            if (ep.address > maxAddress || !tx || !nt || nt > maxWriteBytes() || nr > maxReadBytes() || (nr && !rx)) {
+            if (!ep.valid() || !tx || !nt || nt > maxWriteBytes() || nr > maxReadBytes() || (nr && !rx)) {
                 return kIOReturnBadArgument;
             }
             VoodooI2CProvider provider(mProvider, ep.address, ep.tenBit, mTransferSymbol);

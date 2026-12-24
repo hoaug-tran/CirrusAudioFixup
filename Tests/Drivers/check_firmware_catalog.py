@@ -76,7 +76,7 @@ void bundles(const Resource* production, size_t productionCount, const Entry* en
         std::vector<uint8_t> table;
         for (uint32_t r=0; r<image->regionCount; ++r) {
             const auto& region=image->regions[r];
-            if (region.regionType!=RegionType::XM_PACKED || region.baseWordOffset) continue;
+            if (region.regionType!=RegionType::XmPacked || region.baseWordOffset) continue;
             assert(table.empty() && !(region.length%4));
             std::vector<uint8_t> packed;
             for(size_t offset=0; offset<region.length; offset+=4)

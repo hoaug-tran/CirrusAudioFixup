@@ -120,8 +120,8 @@ def read_git_tree(checkout, revision, license_path):
             name = name.decode("utf-8")
             if kind == "blob" and (re.match(r"cirrus/cs35l(?:41|54|56|57|63)(?:[-/])", name) or name in ("WHENCE", "LICENSES/LICENSE.cirrus")):
                 metadata.append((name, mode, oid))
-    # One bounded batch avoids thousands of Git processes and never dereferences
-    # working-tree symlinks or their Windows placeholder representations.
+    # Read all objects in one Git process. Symlinks come from the tree, not from
+    # the working copy, where Windows replaces them with placeholder files.
     license_bytes = license_path.read_bytes().replace(b"\r\n", b"\n")
     license_oid = hashlib.sha1(b"blob " + str(len(license_bytes)).encode() + b"\0" + license_bytes).hexdigest()
     if ("LICENSES/LICENSE.cirrus", "100644", license_oid) not in metadata:
@@ -203,8 +203,8 @@ def validate_container(data, kind):
 
 
 def halo_identity(data):
-    # wmfw.h::wmfw_halo_id_hdr uses 24-bit DSP words. The existing lifecycle
-    # replay decodes the same packed XM representation into unpacked words.
+    # wmfw.h::wmfw_halo_id_hdr uses 24-bit DSP words. Three bytes in the
+    # file hold one word.
     validate_container(data, "wmfw")
     offset = struct.unpack_from("<I", data, 4)[0]
     identity = None
@@ -238,9 +238,9 @@ def select_pair(family, names, system, speaker):
                 return None
 
     def select(amp):
-        # Linux's paired request semantics: the WMFW specificity determines
-        # which coefficients may accompany it. Global coefficient fallback is
-        # deliberately excluded by the project's board-specific safety policy.
+        # As in Linux, the WMFW name decides which coefficient names may go with
+        # it. The global coefficient fallback is left out: tuning must belong to
+        # the board.
         if family == "cs35l41":
             attempts = [(f"{tag}-{amp}", [f"{tag}-{amp}"])]
             if speaker is not None:
@@ -312,8 +312,7 @@ def build_inventory(objects, existing):
         known_programs = {hashlib.sha256(existing[family][0][row[5]]).hexdigest() for row in existing[family][1]["entries"] if row[11] == "false"}
         by_name = {r["name"]: r for r in file_rows}
         for pair in pairs:
-            # CS35L56's existing DSP/version contract accepts only its retained
-            # programs. Embedding a newer image must not bypass that contract.
+            # The CS35L56 driver only accepts the programs already in production.
             pair["runtime_compatible"] = family == "cs35l41" or by_name[pair["wmfw"]]["sha256"] in known_programs
             if family == "cs35l56":
                 identity = halo_identity(resolved[pair["wmfw"]][1])

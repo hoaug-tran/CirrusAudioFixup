@@ -2,8 +2,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Fixtures"))
-from production_source_fixture import method
-from production_source_fixture import source as production_source, chip_state
+from production_source_fixture import chip_state, constants, method
+from production_source_fixture import source as production_source
 import subprocess
 import tempfile
 from service_runtime_fixture import PRODUCTION_DRIVER, FIELDS, BIND, IOLIB
@@ -49,11 +49,24 @@ names.extend(
         "configureAmplifierInterrupt",
         "amplifierInterruptReceived",
         "retryBringUpResources",
+        "publishAudioEventMode",
+        "publishIfChanged",
         "setupAudioEvents",
         "audioEventReceived",
     ]
 )
-functions = (
+DSP_CONSTANTS = (
+    "namespace support = cirrus::support;\n"
+    + constants(
+        SOURCE,
+        "kNanosecondsPerMicrosecond",
+        "kBootPollAttempts",
+        "kBootPollIntervalUs",
+        "kHeartbeatSampleUs",
+    )
+    + "\n"
+)
+functions = DSP_CONSTANTS + (
     "\n".join(function(name) for name in names)
     .replace(
         "CirrusAudioFixup::runBackgroundMonitor()", "CirrusAudioFixup::runMonitorStep()"
@@ -65,108 +78,6 @@ functions = (
 )
 
 amp = chip_state()
-
-LEGACY_CONSTANTS = r"""
-#define CS35L41_SW_RESET 0x00000020
-#define CS35L41_SW_RESET_VAL 0x5A000000
-#define CS35L41_TEST_KEY_CTL 0x00000040
-#define CS35L41_IRQ1_STATUS4 0x0001001C
-#define CS35L41_OTP_BOOT_DONE 0x00000002
-#define CS35L41_IRQ1_STATUS3 0x00010018
-#define CS35L41_OTP_BOOT_ERR 0x80000000
-#define CS35L41_IRQ1_RAW_STATUS3 0x00010098
-#define CS35L41_BST_EN_MASK 0x00000030
-#define CS35L41_PROTECTION_MASK 0x800281C0
-#define CS35L41_IRQ1_MASK1 0x00010110
-#define CS35L41_IRQ1_MASK2 0x00010114
-#define CS35L41_IRQ1_MASK3 0x00010118
-#define CS35L41_IRQ1_MASK4 0x0001011C
-#define CS35L41_IRQ2_MASK1 0x00010910
-#define CS35L41_IRQ2_MASK2 0x00010914
-#define CS35L41_IRQ2_MASK3 0x00010918
-#define CS35L41_IRQ2_MASK4 0x0001091C
-#define CS35L41_PLL_CLK_CTRL 0x00002C04
-#define CS35L41_DSP_CLK_CTRL 0x00002C08
-#define CS35L41_GLOBAL_CLK_CTRL 0x00002C0C
-#define CS35L41_SP_RATE_CTRL 0x00004804
-#define CS35L41_SP_FORMAT 0x00004808
-#define CS35L41_SP_FRAME_TX_SLOT 0x00004810
-#define CS35L41_SP_FRAME_RX_SLOT 0x00004820
-#define CS35L41_SP_TX_WL 0x00004830
-#define CS35L41_SP_RX_WL 0x00004840
-#define CS35L41_DAC_PCM1_SRC 0x00004C00
-#define CS35L41_ASP_TX1_SRC 0x00004C20
-#define CS35L41_ASP_TX2_SRC 0x00004C24
-#define CS35L41_ASP_TX3_SRC 0x00004C28
-#define CS35L41_ASP_TX4_SRC 0x00004C2C
-#define CS35L41_DSP1_RX1_SRC 0x00004C40
-#define CS35L41_DSP1_RX2_SRC 0x00004C44
-#define CS35L41_DSP1_RX3_SRC 0x00004C48
-#define CS35L41_DSP1_RX4_SRC 0x00004C4C
-#define CS35L41_DSP1_RX5_SRC 0x00004C50
-#define CS35L41_DSP1_RX6_SRC 0x00004C54
-#define CS35L41_SP_HIZ_CTRL 0x0000480C
-#define CS35L41_SP_ENABLES 0x00004800
-#define CS35L41_AMP_DIG_VOL_CTRL 0x00006000
-#define CS35L41_AMP_GAIN_CTRL 0x00006C04
-#define CS35L41_GPIO1_CTRL1 0x00011008
-#define CS35L41_GPIO2_CTRL1 0x0001100C
-#define CS35L41_GPIO_PAD_CONTROL 0x0000242C
-#define CS35L41_DSP1_RX1_RATE 0x02B80080
-#define CS35L41_DSP1_RX2_RATE 0x02B80088
-#define CS35L41_DSP1_RX3_RATE 0x02B80090
-#define CS35L41_DSP1_RX4_RATE 0x02B80098
-#define CS35L41_DSP1_RX5_RATE 0x02B800A0
-#define CS35L41_DSP1_RX6_RATE 0x02B800A8
-#define CS35L41_DSP1_RX7_RATE 0x02B800B0
-#define CS35L41_DSP1_RX8_RATE 0x02B800B8
-#define CS35L41_DSP1_TX1_RATE 0x02B80280
-#define CS35L41_DSP1_TX2_RATE 0x02B80288
-#define CS35L41_DSP1_TX3_RATE 0x02B80290
-#define CS35L41_DSP1_TX4_RATE 0x02B80298
-#define CS35L41_DSP1_TX5_RATE 0x02B802A0
-#define CS35L41_DSP1_TX6_RATE 0x02B802A8
-#define CS35L41_DSP1_TX7_RATE 0x02B802B0
-#define CS35L41_DSP1_TX8_RATE 0x02B802B8
-#define CS35L41_DSP1_CCM_CORE_CTRL 0x02BC1000
-#define CS35L41_DSP1_CORE_SOFT_RESET 0x02B80010
-#define CS35L41_DSP1_SYS_ID 0x025E0000
-#define CS35L41_DSP1_SYS_VERSION 0x025E0004
-#define CS35L41_DSP1_SYS_CORE_ID 0x025E0008
-#define CS35L41_DSP_MBOX_1 0x00013000
-#define CS35L41_DSP_MBOX_2 0x00013004
-#define CS35L41_DSP_MBOX_2_REG 0x00013004
-#define CS35L41_DSP_VIRT1_MBOX_1 0x00013020
-#define CSPL_MBOX_CMD_RESUME 2
-#define CSPL_MBOX_CMD_PAUSE 1
-#define CSPL_MBOX_CMD_SPK_OUT_ENABLE 7
-#define CSPL_MBOX_STS_RUNNING 0
-#define CSPL_MBOX_STS_PAUSED 1
-#define CSPL_MBOX_STS_RDY_FOR_REINIT 2
-#define CS35L41_IRQ1_STATUS1 0x00010010
-#define CS35L41_IRQ1_STATUS2 0x00010014
-#define CS35L41_IRQ2_STATUS 0x00010804
-#define HALO_CORE_EN 0x00000001
-#define HALO_CORE_RESET 0x00000200
-#define CS35L41_DSP1_MPU_LOCK_CONFIG 0x02BC3140
-#define CS35L41_DSP1_MPU_XM_ACCESS0 0x02BC3000
-#define CS35L41_DSP1_MPU_YM_ACCESS0 0x02BC3004
-#define CS35L41_DSP1_MPU_WND_ACCESS0 0x02BC3008
-#define CS35L41_DSP1_MPU_XREG_ACCESS0 0x02BC300C
-#define CS35L41_DSP1_MPU_YREG_ACCESS0 0x02BC3010
-#define CS35L41_PWR_CTRL1 0x00002014
-#define CS35L41_PWR_CTRL1_REG 0x00002014
-#define CS35L41_PWR_CTRL2 0x00002018
-#define CS35L41_PWR_CTRL2_REG 0x00002018
-#define CS35L41_PWR_CTRL3 0x0000201C
-#define CS35L41_AMP_OUT_MUTE 0x00002024
-#define CS35L41_DEVID_REG 0x00000000
-#define CS35L41_REVID_REG 0x00000004
-#define CS35L41_FABID_REG 0x00000008
-#define CS35L41_OTPID_REG 0x00000010
-#define CS35L41_PM_STS_REG 0x00002908
-#define CS35L41_DEVICE_ID 0x35A40
-"""
 
 preamble = r"""
 #include "Platform/Board/PlatformProfile.hpp"
@@ -182,7 +93,10 @@ preamble = r"""
 #include "Diagnostics/DiagnosticTypes.hpp"
 #include "Diagnostics/AttachmentState.hpp"
 #include "Platform/HDA/HDAStreamWatcher.hpp"
+#include "Diagnostics/PropertyPublishing.hpp"
+#include "Service/ServiceTiming.hpp"
 #include "Runtime/AmplifierManager.hpp"
+#include "Support/BitUtils.hpp"
 #include "Runtime/AmplifierHost.hpp"
 #include "Devices/Amplifiers/CS35L41/RuntimeState.hpp"
 #include "Devices/Amplifiers/CS35L41/Hardware/Registers.hpp"
@@ -233,6 +147,7 @@ public:
 };
 }
 using namespace cirrus::diagnostics;
+namespace core = cirrus::core;
 using namespace cirrus::devices::amplifiers::cs35l41;
 bool gCirrusDebug = false;
 """
@@ -413,13 +328,13 @@ public:
         mHdaLastStreamTag=1;
         auto& a=mAmplifiers[0]; a.name="host"; a.present=true; a.initialized=true;
         a.model=cirrus::core::AmplifierModel::CS35L41;
-        a.monitorCount=1; a.firmwareValidated=true; a.dspAlive=true;
+        a.dspMode=true; a.firmwareValidated=true; a.dspAlive=true;
         a.haloStateRegister=0x02800398; a.haloHeartbeatRegister=0x0280039C;
         a.firmwareIdVersion=0x1500;
-        regs[CS35L41_AMP_DIG_VOL_CTRL]=0xA678;
-        regs[CS35L41_DSP_MBOX_2_REG]=CSPL_MBOX_STS_PAUSED;
-        regs[CS35L41_DSP1_CCM_CORE_CTRL]=HALO_CORE_EN;
-        regs[CS35L41_DSP1_SYS_ID]=1;
+        regs[registers::kRegAmplifierDigitalVolumeControl]=0xA678;
+        regs[registers::kRegDspMailbox2]=registers::kStatusMailboxPaused;
+        regs[registers::kRegDsp1CcmCoreControl]=registers::kValHaloCoreEnable;
+        regs[registers::kRegDsp1SystemId]=1;
         regs[a.haloStateRegister]=2;
     }
     bool step() { ++ops; if(ops==failAt || (failAllFrom && ops>=failAllFrom)) { failed=true; return false; } return true; }
@@ -434,13 +349,13 @@ public:
                 regs[r]=pendingMailboxStatus;
         }
         *v=r==0x10098 ? (pll?2:0) : r==0x02800398 ? (halo?2:0) :
-            (corruptRoute && r==CS35L41_DAC_PCM1_SRC) ? 0 : regs[r];
+            (corruptRoute && r==registers::kRegDacPcm1Source) ? 0 : regs[r];
         return true;
     }
     bool writeRegister(CS35L41Amp& a,uint32_t r,uint32_t v,TraceSource=TRACE_OTHER) {
         auto& regs = isolateEndpoints ? endpointRegs[a.address] : this->regs;
         writes.push_back({r,v});
-        if(r==CS35L41_AMP_DIG_VOL_CTRL && (v==0x8000 || v==0x0000)) { ++unmute; if(failed) ++unmuteAfterFault; }
+        if(r==registers::kRegAmplifierDigitalVolumeControl && (v==0x8000 || v==0x0000)) { ++unmute; if(failed) ++unmuteAfterFault; }
         if(!step()) return false;
         if(failRightGain && a.address==0x41 && r==0x6C04 && v!=0) { failed=true; return false; }
         if(r==0x10010) regs[r]&=~v;
@@ -458,9 +373,9 @@ public:
             if(!(v&1) && was && pdn) regs[0x10010]|=0x800000;
         } else if(r==0x13020) {
             regs[r]=v;
-            pendingMailboxStatus=v==CSPL_MBOX_CMD_PAUSE?CSPL_MBOX_STS_PAUSED:CSPL_MBOX_STS_RUNNING;
+            pendingMailboxStatus=v==registers::kCmdMailboxPause?registers::kStatusMailboxPaused:registers::kStatusMailboxRunning;
             if(mailbox && !mailboxReadsBeforeReply) regs[0x13004]=pendingMailboxStatus;
-        } else if(r==CS35L41_PWR_CTRL2_REG && stuckBoost) regs[r]=v|0x20;
+        } else if(r==registers::kRegPowerControl2 && stuckBoost) regs[r]=v|0x20;
         else regs[r]=v;
         return true;
     }
@@ -481,9 +396,10 @@ public:
         if(endStreamBeforeUnmute && ++syncCalls>1) { streamEnded=true; mHdaStreamActive=false; }
         return mHdaStreamActive;
     }
-    bool altHdaOptIn=false;
+    bool mAlternateHostAllowed=false;
+    const char *mPublishedAudioDriver=nullptr,*mPublishedAudioEventMode=nullptr,*mPublishedRoutePolicy=nullptr;
+    unsigned textPublications=0;
     bool bootArgEnabled(const char* name) {
-        if(!strcmp(name,"-cirrushda")) return altHdaOptIn;
         return (strcmp(name,"-cirrusro")==0) ? readonly :
                (strcmp(name,"-cirrusnodsp")==0) ? bypass : false;
     }
@@ -493,13 +409,14 @@ public:
         a.diagnostic.latestFailure=f;
     }
     void markDiagnosticSuccess(CS35L41Amp&,DriverStage) {}
-    void setProperty(const char* p,const char* v) { properties[p]=v; }
+    void setProperty(const char* p,const char* v) { ++textPublications; properties[p]=v; }
     void setProperty(const char* p,OSString* v) { properties[p]=v->value; }
     void setProperty(const char* p,uint64_t v,unsigned) { numericProperties[p]=v; }
     void setProperty(const char*,bool) {}
     bool initializeCS35L41Device(CS35L41Amp&) { return false; }
     bool initializeHardwareErrata(CS35L41Amp&) { return false; }
     uint32_t calculateRegistersCRC32(CS35L41Amp&) { return 0; }
+    void publishConfigurationEvidence(CS35L41Amp&,const char*,uint64_t) {}
     void logPowerSnapshot(CS35L41Amp&) {}
     void logASPSnapshot(CS35L41Amp&) {}
     bool stopAfterDebugStage(const char*) {return false;}
@@ -611,19 +528,19 @@ int main() {
       assert(alt.unmute==0 && !alt.mAmplifiers[0].playbackActive);
       assert(alt.properties["Cirrus_Audio_Driver"]=="NMX_AUDIO");
       assert(alt.properties["Cirrus_Playback_Route_Policy"]=="ALT_AUDIO_DRIVER_OPT_IN_REQUIRED");
-      alt.altHdaOptIn=true;
+      alt.mAlternateHostAllowed=true;
       alt.runBackgroundMonitor();
       assert(alt.mAmplifiers[0].playbackActive && !alt.mAmplifiers[0].playbackFaulted);
       assert(alt.properties["Cirrus_Playback_Route_Policy"]=="SPEAKER_OUTPUT_SELECTED"); }
     // Registry-polled alternate hosts (VoodooHDA BL / aliased IOAudioFamily) re-arm idle polling at 100 ms.
-    { CirrusAudioFixup polled;Timer timer;polled.mProbeTimer=&timer;polled.altHdaOptIn=true;
+    { CirrusAudioFixup polled;Timer timer;polled.mProbeTimer=&timer;polled.mAlternateHostAllowed=true;
       polled.mAudioState={true,true,true,false,1,cirrus::platform::hda::AudioHostDriver::VoodooHDA,false,true};
       polled.runBackgroundMonitor();
       assert(polled.unmute==0 && timer.scheduled && timer.lastDelay==100);
       assert(polled.properties["Cirrus_Audio_Driver"]=="VOODOO_HDA");
       assert(polled.properties["Cirrus_Playback_Route_Policy"]=="OUTPUT_ENGINE_STOPPED"); }
     // Ambiguous speaker engines remain fail-closed even with -cirrushda.
-    { CirrusAudioFixup amb;amb.altHdaOptIn=true;
+    { CirrusAudioFixup amb;amb.mAlternateHostAllowed=true;
       amb.mAudioState={false,false,false,false,1,cirrus::platform::hda::AudioHostDriver::VoodooHDA,true,false};
       amb.runBackgroundMonitor();
       assert(amb.unmute==0 && amb.properties["Cirrus_Playback_Route_Policy"]=="AMBIGUOUS_SPEAKER_ENGINE"); }
@@ -691,13 +608,15 @@ int main() {
         deadline.runBackgroundMonitor();
         assert(!deadline.mAmplifiers[0].shutdownTransition.pending());
 
-        for(auto phase : {PlaybackPhase::Resume, PlaybackPhase::Power, PlaybackPhase::Pup,
+        for(auto phase : {PlaybackPhase::Resume, PlaybackPhase::Pup,
                           PlaybackPhase::Output, PlaybackPhase::Pll, PlaybackPhase::Prepared}) {
             CirrusAudioFixup cancelled;
             cirrus::platform::hda::AudioEventSource events;
             events.state={true,true,true,true,1};
             cancelled.mAudioEvents=&events;
             cancelled.mAmplifiers[0].firmwareIdVersion=0x1D00;
+            cancelled.pup=phase!=PlaybackPhase::Pup;
+            cancelled.pll=phase!=PlaybackPhase::Pll;
             if(phase==PlaybackPhase::Prepared) {
                 cancelled.isolateEndpoints=true;
                 cancelled.suppressRightPup=true;
@@ -726,6 +645,12 @@ int main() {
         CirrusAudioFixup shutdown;
         shutdown.mAudioState={true,true,true,true,1};
         shutdown.runBackgroundMonitor();
+        // Steady playback changes nothing in the I/O Registry.
+        assert(shutdown.mAmplifiers[0].playbackActive);
+        shutdown.runMonitorStep();
+        shutdown.textPublications=0;
+        for(unsigned i=0;i<10;++i) { shutdown.runMonitorStep(); hostNowNs+=100000000; }
+        assert(shutdown.mAmplifiers[0].playbackActive && !shutdown.textPublications);
         shutdown.pdn=false;
         shutdown.mAudioState.speakers=false;
         ++shutdown.mAudioState.generation;
@@ -768,11 +693,14 @@ int main() {
                 polled.regs[0x10010]=ready?0x00800000:0;
                 unsigned expected=phase==ShutdownPhase::Pause?1:0;
                 polled.regs[0x13004]=ready?expected:2;
+                polled.regs[0x2014]=polled.regs[0x2018]=polled.regs[0x6C04]=0;
+                polled.regs[0x6000]=0xA678;
                 ServiceRegisterIO io(&polled,polled.mAmplifiers[0]);
                 ShutdownTransition transition;
                 transition.phase=phase;
+                transition.pdnDone=phase==ShutdownPhase::Pause;
                 transition.deadlineMs=1;
-                Playback::shutdown(io,transition,200,true,0x1500);
+                Playback::shutdown(io,transition,200,true);
                 assert(transition.ok==ready);
                 assert(!transition.pending() || transition.phase!=phase);
             }
@@ -782,14 +710,14 @@ int main() {
         slowBus.mailboxReadDelayNs=6000000;
         slowBus.runMonitorStep();
         assert(slowBus.unmute==0 && !slowBus.mAmplifiers[0].playbackFaulted);
-        assert(slowBus.mAmplifiers[0].playbackTransition.phase==PlaybackPhase::Power);
+        assert(slowBus.mAmplifiers[0].playbackTransition.phase>PlaybackPhase::Resume);
         // A late callback must accept an already completed DSP command.
         CirrusAudioFixup lateMailbox;
         lateMailbox.runMonitorStep();
         hostNowNs+=30000000;
         lateMailbox.runMonitorStep();
         assert(!lateMailbox.mAmplifiers[0].playbackFaulted);
-        assert(lateMailbox.mAmplifiers[0].playbackTransition.phase==PlaybackPhase::Power);
+        assert(lateMailbox.mAmplifiers[0].playbackTransition.phase>PlaybackPhase::Resume);
         CirrusAudioFixup expiredMailbox;
         expiredMailbox.mailbox=false;
         expiredMailbox.runMonitorStep();
@@ -824,6 +752,7 @@ int main() {
         printf("PASS runtime shutdown version=0x%X single-I/O fault sweep (%u positions), no sleeping callbacks\n", version, cleanupOperations);
         }
         CirrusAudioFixup suspendedPreparation;
+        suspendedPreparation.pup=false;
         for(unsigned i=0;i<3;++i) { suspendedPreparation.runMonitorStep(); hostNowNs+=1000000; }
         assert(suspendedPreparation.mAmplifiers[0].playbackTransition.phase==PlaybackPhase::Pup);
         suspendedPreparation.handlePowerChange(false);
@@ -838,16 +767,16 @@ int main() {
         AmplifierState endpoint {};
         endpoint.name = "mailbox";
         hostSleepCount = 0;
-        assert(immediate.sendMailboxCommand(endpoint, CSPL_MBOX_CMD_PAUSE, CSPL_MBOX_STS_PAUSED));
+        assert(immediate.sendMailboxCommand(endpoint, registers::kCmdMailboxPause, registers::kStatusMailboxPaused));
         assert(hostSleepCount == 0);
         immediate.mailbox = false;
         hostSleepCount = 0;
-        assert(!immediate.sendMailboxCommand(endpoint, CSPL_MBOX_CMD_RESUME, CSPL_MBOX_STS_RUNNING));
+        assert(!immediate.sendMailboxCommand(endpoint, registers::kCmdMailboxResume, registers::kStatusMailboxRunning));
         assert(hostSleepCount == 5);
         immediate.mailbox = true;
         immediate.mailboxReadsBeforeReply = 6;
         hostSleepCount = 0;
-        assert(immediate.sendMailboxCommand(endpoint, CSPL_MBOX_CMD_RESUME, CSPL_MBOX_STS_RUNNING));
+        assert(immediate.sendMailboxCommand(endpoint, registers::kCmdMailboxResume, registers::kStatusMailboxRunning));
         assert(hostSleepCount == 5);
     }
     {
@@ -856,15 +785,15 @@ int main() {
         AmplifierState endpoint {};
         endpoint.name = "mailbox-bank";
         d.mailbox = false;
-        d.regs[0x13004] = CSPL_MBOX_STS_PAUSED;
-        d.regs[0x13024] = CSPL_MBOX_STS_RUNNING;
+        d.regs[0x13004] = registers::kStatusMailboxPaused;
+        d.regs[0x13024] = registers::kStatusMailboxRunning;
         hostSleepCount = 0;
-        assert(!d.sendMailboxCommand(endpoint, CSPL_MBOX_CMD_RESUME, CSPL_MBOX_STS_RUNNING));
+        assert(!d.sendMailboxCommand(endpoint, registers::kCmdMailboxResume, registers::kStatusMailboxRunning));
         assert(hostSleepCount == 5);
         for(unsigned sentinel : {0xFFFFFFFFU, 0x00FFFFFFU}) {
             d.regs[0x13004] = sentinel;
             hostSleepCount = 0;
-            assert(!d.sendMailboxCommand(endpoint, CSPL_MBOX_CMD_RESUME, CSPL_MBOX_STS_RUNNING));
+            assert(!d.sendMailboxCommand(endpoint, registers::kCmdMailboxResume, registers::kStatusMailboxRunning));
             assert(hostSleepCount == 0);
         }
         CirrusAudioFixup unreadable;
@@ -873,7 +802,7 @@ int main() {
         // Operation one delivers the command; operation two cannot read ACK.
         unreadable.failAt = 2;
         hostSleepCount = 0;
-        assert(!unreadable.sendMailboxCommand(failedEndpoint, CSPL_MBOX_CMD_PAUSE, CSPL_MBOX_STS_PAUSED));
+        assert(!unreadable.sendMailboxCommand(failedEndpoint, registers::kCmdMailboxPause, registers::kStatusMailboxPaused));
         assert(failedEndpoint.diagnostic.firstFailure == DIAG_DSP_MAILBOX);
         assert(failedEndpoint.diagnostic.latestFailure == DIAG_DSP_MAILBOX);
         assert(unreadable.ops == 2 && hostSleepCount == 0);
@@ -902,7 +831,7 @@ int main() {
         if(mode==0) d.pup=false;
         if(mode==1) d.pll=false;
         if(mode==2) d.mailbox=false;
-        if(mode==3) { d.mAmplifiers[0].monitorCount=0; d.mAmplifiers[0].dspAlive=false; }
+        if(mode==3) { d.mAmplifiers[0].dspMode=false; d.mAmplifiers[0].dspAlive=false; }
         d.runBackgroundMonitor();
         assert(!d.mAmplifiers[0].playbackActive && d.mAmplifiers[0].playbackFaulted && d.unmute==0);
     }
@@ -924,15 +853,15 @@ int main() {
     assert(noHda.unmute==0);
     CirrusAudioFixup bypass;
     bypass.bypass=true;
-    bypass.mAmplifiers[0].monitorCount=0;
+    bypass.mAmplifiers[0].dspMode=false;
     bypass.mAmplifiers[0].dspAlive=false;
     bypass.runBackgroundMonitor();
-    assert(bypass.mAmplifiers[0].playbackActive && (bypass.regs[CS35L41_AMP_DIG_VOL_CTRL]==0x8000 || bypass.regs[CS35L41_AMP_DIG_VOL_CTRL]==0x0000));
-    assert(bypass.regs[CS35L41_AMP_GAIN_CTRL]==0x84);
+    assert(bypass.mAmplifiers[0].playbackActive && (bypass.regs[registers::kRegAmplifierDigitalVolumeControl]==0x8000 || bypass.regs[registers::kRegAmplifierDigitalVolumeControl]==0x0000));
+    assert(bypass.regs[registers::kRegAmplifierGainControl]==0x84);
     unsigned bypassOps=bypass.ops;
     for(unsigned i=1;i<=bypassOps;i++) {
         CirrusAudioFixup d;
-        d.bypass=true; d.mAmplifiers[0].monitorCount=0; d.mAmplifiers[0].dspAlive=false;
+        d.bypass=true; d.mAmplifiers[0].dspMode=false; d.mAmplifiers[0].dspAlive=false;
         d.failAt=i; d.runBackgroundMonitor();
         assert(d.unmuteAfterFault==0);
     }
@@ -974,7 +903,7 @@ int main() {
     }
     CirrusAudioFixup badBoot; badBoot.halo=false;
     assert(!badBoot.bringUpDSP(badBoot.mAmplifiers[0]));
-    assert(!(badBoot.regs[CS35L41_DSP1_CCM_CORE_CTRL]&HALO_CORE_EN));
+    assert(!(badBoot.regs[registers::kRegDsp1CcmCoreControl]&registers::kValHaloCoreEnable));
     Timer timer;
     CirrusAudioFixup power;
     power.mProbeTimer=&timer;
@@ -1028,15 +957,15 @@ int main() {
         CirrusAudioFixup d;
         d.mAmplifiers[0].name=slot?"right":"left";
         d.mAmplifiers[0].channel=slot?cirrus::core::AudioChannel::Right:cirrus::core::AudioChannel::Left;
-        d.regs[CS35L41_SP_FRAME_RX_SLOT]=0xABCDEF00;
+        d.regs[registers::kRegSerialPortFrameRxSlot]=0xABCDEF00;
         checkNew(d.applyASP(d.mAmplifiers[0]),"ASP channel setup");
-        checkNew(d.regs[CS35L41_SP_FRAME_RX_SLOT]==(0xABCDEF00U|slot),"ASP slot selection preserves other fields");
+        checkNew(d.regs[registers::kRegSerialPortFrameRxSlot]==(0xABCDEF00U|slot),"ASP slot selection preserves other fields");
     }
     CirrusAudioFixup external;
-    external.regs[CS35L41_PWR_CTRL2_REG]=0x30;
-    checkNew(external.powerUpAmplifier(external.mAmplifiers[0]) && !(external.regs[CS35L41_PWR_CTRL2_REG]&0x30),"external boost init disables internal boost");
-    external.regs[CS35L41_SP_FORMAT]=0x20200200;
-    external.regs[CS35L41_PWR_CTRL2_REG]|=0x20;
+    external.regs[registers::kRegPowerControl2]=0x30;
+    checkNew(external.powerUpAmplifier(external.mAmplifiers[0]) && !(external.regs[registers::kRegPowerControl2]&0x30),"external boost init disables internal boost");
+    external.regs[registers::kRegSerialPortFormat]=0x20200200;
+    external.regs[registers::kRegPowerControl2]|=0x20;
     checkNew(!external.verifyIdleConfiguration(external.mAmplifiers[0]),"idle verification rejects internal boost enabled");
     for(uint32_t bit : {0x80000000U,0x100U,0x8000U,0x20000U,0x40U,0x80U}) {
         CirrusAudioFixup initFault;
@@ -1062,9 +991,9 @@ int main() {
         if(fault==0) d.pll=false;
         if(fault==1) d.regs[0x13004]=0xFFFFFF;
         if(fault==2) d.halo=false;
-        if(fault==3) d.regs[CS35L41_DSP1_CCM_CORE_CTRL]=0;
-        if(fault==4) d.regs[CS35L41_PWR_CTRL1_REG]=0;
-        if(fault==5) d.regs[CS35L41_PWR_CTRL2_REG]|=0x20;
+        if(fault==3) d.regs[registers::kRegDsp1CcmCoreControl]=0;
+        if(fault==4) d.regs[registers::kRegPowerControl1]=0;
+        if(fault==5) d.regs[registers::kRegPowerControl2]|=0x20;
         d.runBackgroundMonitor();
         checkNew(d.mAmplifiers[0].playbackFaulted && !d.mAmplifiers[0].playbackActive,"lost active hardware/DSP state stops playback");
     }
@@ -1273,8 +1202,8 @@ int main() {
         // Restore mock DSP/HDA readiness after wake (mock loadCS35L41Firmware does not reload DSP).
         pmLeak.mAmplifiers[0].firmwareValidated=true;
         pmLeak.mAmplifiers[0].dspAlive=true;
-        pmLeak.mAmplifiers[0].monitorCount=1;
-        pmLeak.regs[CS35L41_DSP1_CCM_CORE_CTRL]=HALO_CORE_EN;
+        pmLeak.mAmplifiers[0].dspMode=true;
+        pmLeak.regs[registers::kRegDsp1CcmCoreControl]=registers::kValHaloCoreEnable;
         pmLeak.regs[pmLeak.mAmplifiers[0].haloStateRegister]=2;
         pmLeak.mHdaControllerObserved=pmLeak.mHdaStreamActive=pmLeak.mHdaConverterPrepared=true;
         pmLeak.mHdaLastStreamTag=1;
@@ -1308,18 +1237,21 @@ int main() {
     gatedPll.runBackgroundMonitor();
     checkNew(gatedPll.mAmplifiers[0].playbackActive,
              "speaker preparation supports PLL that locks only after GLOBAL_EN");
-    checkNew(gatedPll.regs[CS35L41_AMP_DIG_VOL_CTRL] == 0x8000,
+    checkNew(gatedPll.regs[registers::kRegAmplifierDigitalVolumeControl] == 0x8000,
              "unmute retains Linux HDA high-pass at zero dB digital volume");
     CirrusAudioFixup tuned;
     tuned.mAmplifiers[0].tuningPcmGain=14;
     tuned.runBackgroundMonitor();
-    checkNew(tuned.mAmplifiers[0].playbackActive && tuned.regs[CS35L41_AMP_GAIN_CTRL]==((14U<<5)|19U),
+    checkNew(tuned.mAmplifiers[0].playbackActive && tuned.regs[registers::kRegAmplifierGainControl]==((14U<<5)|19U),
              "playback applies selected embedded tuning PCM gain and verifies it");
     CirrusAudioFixup partialStereo;
     Timer stereoTimer;
     partialStereo.mProbeTimer=&stereoTimer;
     partialStereo.mAudioState={true,true,true,true,1};
     partialStereo.mAudioPrepareRetries=40;
+    partialStereo.isolateEndpoints=true;
+    partialStereo.mAmplifiers[0].address=0x40;
+    partialStereo.endpointRegs[0x40]=partialStereo.endpointRegs[0x41]=partialStereo.regs;
     partialStereo.mAmplifiers[1]=partialStereo.mAmplifiers[0];
     partialStereo.mAmplifiers[1].name="right";partialStereo.mAmplifiers[1].address=0x41;
     partialStereo.mAmplifiers[1].channel=cirrus::core::AudioChannel::Right;
@@ -1440,7 +1372,7 @@ int main() {
         // Without -cirrushda and without hooks, setupAudioEvents returns false.
         assert(!setupTest.setupAudioEvents());
         // With -cirrushda, setupAudioEvents attaches and publishes IOAUDIO_REGISTRY_SYNC.
-        setupTest.altHdaOptIn = true;
+        setupTest.mAlternateHostAllowed = true;
         assert(setupTest.setupAudioEvents() && src.attached && src.allowAlternate);
         assert(setupTest.properties["Cirrus_Audio_Driver"] == "VOODOO_HDA");
         assert(setupTest.properties["Cirrus_Audio_Event_Mode"] == "IOAUDIO_REGISTRY_SYNC");
@@ -1471,7 +1403,6 @@ with tempfile.TemporaryDirectory(prefix="cirrus-runtime-check-") as directory:
     source = tmp / "runtime.cpp"
     source.write_text(
         preamble
-        + LEGACY_CONSTANTS
         + mock
         + "\n"
         + declarations

@@ -1,6 +1,7 @@
 #pragma once
 #include "Diagnostics/DiagnosticTypes.hpp"
 namespace cirrus::diagnostics {
+    /* @return Name of the failure as published in the I/O Registry, "UNKNOWN" for an unknown value */
     inline const char* failureName(DiagnosticFailure failure) {
         switch (failure) {
         case DIAG_OK:

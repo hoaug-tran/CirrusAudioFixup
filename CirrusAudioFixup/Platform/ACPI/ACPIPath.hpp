@@ -1,15 +1,25 @@
-// Compare AML namespace paths with IOACPIPlane paths without guessing names.
 #pragma once
 #include <stddef.h>
 #include <string.h>
 namespace cirrus::transport {
+    // Size of every buffer that holds an ACPI path, including the terminator.
+    inline constexpr size_t kACPIPathBytes = 256;
+    inline constexpr char kACPIPlanePrefix[] = "IOACPIPlane:";
+
+    /* Converts an absolute AML or IOACPIPlane path to one form, such as \_SB.PC00.SPI0
+     * @path Path to convert, for example \_SB_.PC00.SPI0 or IOACPIPlane:/_SB/PC00@0/SPI0@1
+     * @out Receives the path without trailing underscores and unit addresses
+     * @capacity Size of *out* in bytes
+     *
+     * @return *true* on success, *false* if the path is relative, not a valid ACPI name or too long
+     */
     inline bool canonicalACPIPath(const char* path, char* out, size_t capacity) {
         if (!path || !out || capacity < 2) {
             return false;
         }
         const char* p = path;
-        if (!strncmp(p, "IOACPIPlane:", 12)) {
-            p += 12;
+        if (!strncmp(p, kACPIPlanePrefix, sizeof(kACPIPlanePrefix) - 1)) {
+            p += sizeof(kACPIPlanePrefix) - 1;
         }
         if (*p != '/' && *p != '\\') {
             return false;
@@ -33,7 +43,7 @@ namespace cirrus::transport {
                 }
                 segment[bytes++] = *p++;
             }
-            // Skip registry location suffix (e.g. '@0') which is not part of the AML name.
+            // The unit address after @ is not part of the ACPI name.
             while (*p && *p != '/' && *p != '.') {
                 ++p;
             }
@@ -61,12 +71,19 @@ namespace cirrus::transport {
         out[n] = 0;
         return true;
     }
-    // Candidate namespace scope is explicit; owner performs ACPI ancestor lookup.
+    /* Joins a ResourceSource string with the scope it is relative to
+     * @scope Canonical path of the scope
+     * @source Absolute path, or a name relative to *scope*. Each leading ^ goes up one level.
+     *
+     * Parent scopes are not searched here.
+     *
+     * @return *true* on success, *false* if the result is not a valid path
+     */
     inline bool resolveACPIPath(const char* scope, const char* source, char* out, size_t capacity) {
         if (!scope || !source || !*source) {
             return false;
         }
-        // ResourceSource is an AML NameString, not an IORegistry path/location.
+        // An I/O Registry path is not a valid ResourceSource.
         for (const char* c = source; *c; ++c) {
             if (*c == '/' || *c == '@') {
                 return false;
@@ -75,7 +92,7 @@ namespace cirrus::transport {
         if (*source == '\\') {
             return canonicalACPIPath(source, out, capacity);
         }
-        char joined[256]{};
+        char joined[kACPIPathBytes]{};
         size_t length = strlen(scope);
         if (length >= sizeof(joined)) {
             return false;

@@ -117,7 +117,7 @@ def verify_onboarding_tool():
         assert manifest["board_properties"]["boost_type"] == "internal"
         assert len(manifest["import_commands"]) == 2
 
-        # Downgraded SPI board (1028:0BEB) and quad-amp board (17AA:38C7) must be refused!
+        # Two SPI boards and one with four amplifiers (17AA:38C7) cannot be staged.
         for rejected in ("1028:0BEB", "17AA:38C7", "1043:14D3"):
             res = subprocess.run(
                 [sys.executable, tool, "--stage", rejected, "--out-dir", str(Path(td) / "bad")],
@@ -137,11 +137,18 @@ def verify_board_properties_writer():
     spec.loader.exec_module(generator)
     with tempfile.TemporaryDirectory() as td:
         target = Path(td) / "BoardProperties.hpp"
+        source = generator.BOARD_PROPS_HPP.read_text(encoding="utf-8")
+        target.write_text(source, encoding="utf-8", newline="\n")
         with patch.object(generator, "BOARD_PROPS_HPP", target):
             generator.write_board_properties_hpp({})
         data = target.read_bytes()
         assert data.endswith(b"\n") and b"\r" not in data
-        assert "inline constexpr BoardProperties kBoardProperties[]" in data.decode("utf-8")
+        marker = "inline constexpr BoardProperties kBoardProperties[]"
+        written = data.decode("utf-8")
+        assert written.split(marker)[0] == source.split(marker)[0]
+        assert "0x103c89c6" in source.split(marker)[1]
+        assert "0x103c89c6" not in written.split(marker)[1]
+        assert written.count("{") == written.count("}")
 
 
 def verify_cpp_runtime_and_isolation():
@@ -153,6 +160,7 @@ def verify_cpp_runtime_and_isolation():
 #include "Platform/Board/BoardDiscovery.hpp"
 #include "Platform/Board/HardwareCatalog.hpp"
 #include "Platform/Board/PlatformProfile.hpp"
+#include "Diagnostics/PropertyPublishing.hpp"
 
 struct OSObject {unsigned refs=1;virtual ~OSObject()=default;void retain(){++refs;}void release(){assert(refs>1);--refs;}};
 struct OSString:OSObject {std::string value;explicit OSString(const char* s):value(s){}const char* getCStringNoCopy(){return value.c_str();}};
@@ -178,7 +186,7 @@ public:
  std::map<std::string,std::string> strProps;
  std::map<std::string,uint64_t> numProps;
  std::map<std::string,bool> boolProps;
- IOService* getAudioController(){if(audio)audio->retain();return audio;}
+ IOService* audioController(){if(audio)audio->retain();return audio;}
  void setProperty(const char* k,uint64_t v,unsigned){numProps[k]=v;}
  void setProperty(const char* k,const char* v){strProps[k]=v?v:"";}
  void setProperty(const char* k,bool v){boolProps[k]=v;}

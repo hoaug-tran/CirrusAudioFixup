@@ -18,6 +18,8 @@ fixture = r"""
 #include <cstdint>
 #include <cstring>
 #define KERNEL 1
+#include "Diagnostics/PropertyPublishing.hpp"
+namespace diagnostics=cirrus::diagnostics;
 using IOReturn=int;
 constexpr int kIOReturnSuccess=0,kIOReturnNotReady=-1,kIOReturnTimeout=-2,kIOReturnUnsupported=-3;
 bool gCirrusDebug=true;
@@ -101,7 +103,7 @@ with tempfile.TemporaryDirectory(prefix="cirrus-acpi-pending-") as directory:
     cpp.write_text(fixture + source + checks)
     exe = path / "test.exe"
     subprocess.run(
-        ["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", str(cpp), "-o", str(exe)],
+        ["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", str(root / "CirrusAudioFixup"), str(cpp), "-o", str(exe)],
         check=True,
     )
     subprocess.run([str(exe)], check=True)

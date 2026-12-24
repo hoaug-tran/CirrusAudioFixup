@@ -1,6 +1,6 @@
-// Shared upload-plan types used by the production firmware uploader.
-// See LICENSE for distribution terms.
 #pragma once
+// Upload plan built by WMFWUploadPlanner and executed by WMFWUploader.
+// See LICENSE for distribution terms.
 
 #include "Firmware/WMFW/WMFWFormat.hpp"
 
@@ -10,43 +10,29 @@
 namespace cirrus::firmware::wmfw {
 
     constexpr size_t kMaxUploadTransactions = 1024;
-#define MAX_UPLOAD_TRANSACTIONS 1024
-
-    struct UploadPolicy {
-        uint32_t maxPayloadBytes;
-        bool alignRegister;
-        bool alignPayload;
-    };
+    // Largest payload of one register transfer. Must be a multiple of four.
+    constexpr uint32_t kMaxTransferBytes = 252;
 
     struct UploadTransaction {
         uint32_t dspRegister;
-        uint32_t firmwareAddress;
         uint32_t payloadOffset;
         uint32_t size;
         const uint8_t* payload;
     };
 
+    /* One region split into consecutive register transfers
+     *
+     * Payload pointers borrow the parsed firmware image. The object is too large for the
+     * kernel stack.
+     */
     struct UploadPlan {
         RegionType regionType;
-        uint32_t regionIndex;
         UploadTransaction transactions[kMaxUploadTransactions];
         uint32_t transactionCount;
         uint32_t totalSize;
-        uint32_t planCrc;
-    };
-
-    struct UploadStats {
-        uint32_t writeMs;
-        uint32_t readbackMs;
-        uint32_t crcMs;
-        uint32_t totalMs;
-        uint32_t retries;
-        int32_t nativeError{0};
     };
 
 }
 
-using UploadPolicy = cirrus::firmware::wmfw::UploadPolicy;
 using UploadTransaction = cirrus::firmware::wmfw::UploadTransaction;
 using UploadPlan = cirrus::firmware::wmfw::UploadPlan;
-using UploadStats = cirrus::firmware::wmfw::UploadStats;

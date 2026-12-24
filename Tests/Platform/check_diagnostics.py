@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Fixtures"))
-from production_source_fixture import service_source
+from production_source_fixture import constants, service_source
 from host_build import sanitizer_flags
 from host_build import host_compiler
 import subprocess
@@ -24,6 +24,7 @@ preamble = r"""
 #include <cstdio>
 #include <map>
 #include <string>
+#include "Diagnostics/PropertyPublishing.hpp"
 using UInt32=uint32_t;
 using IOReturn=int;
 constexpr int kIOReturnSuccess=0;
@@ -110,9 +111,9 @@ int main() {
 with tempfile.TemporaryDirectory(prefix="cirrus-diagnostics-") as directory:
     tmp = Path(directory)
     cpp = tmp / "check.cpp"
-    cpp.write_text(preamble + states + mock + function + checks, encoding="utf-8")
+    cpp.write_text(preamble + states + mock + constants(source, "kRepeatedFailurePublishInterval") + "\n" + function + checks, encoding="utf-8")
     subprocess.run(
-        ["g++", "-std=c++17", "-O0", str(cpp), "-o", str(tmp / "check.exe")], check=True
+        ["g++", "-std=c++17", "-O0", "-I" + str(ROOT / "CirrusAudioFixup"), str(cpp), "-o", str(tmp / "check.exe")], check=True
     )
     subprocess.run([str(tmp / "check.exe")], check=True)
 
@@ -140,8 +141,7 @@ void IOLockLock(IOLock*){assert(!locked);locked=true;}
 void IOLockUnlock(IOLock*){assert(locked);locked=false;}
 void* IOMallocData(size_t n){assert(!locked);if(++allocation==failAllocation)return nullptr;++live;return malloc(n);}
 void IOFreeData(void* p,size_t){assert(!locked);--live;free(p);}
-void clock_get_uptime(uint64_t* t){++clockCalls;*t=uint64_t(clockCalls)*1000000;}
-void absolutetime_to_nanoseconds(uint64_t t,uint64_t* out){*out=t;}
+uint64_t playbackTimeMilliseconds(){return ++clockCalls;}
 #define CIRRUS_LOG(...) do{}while(0)
 #define CIRRUS_ERR(...) do{}while(0)
 struct OSString{std::string text;static OSString* withCString(const char* s){assert(!locked);return failString?nullptr:new OSString{s};}void release(){delete this;}};
@@ -208,7 +208,11 @@ publication_mock = r"""
 #include <cstdio>
 #include <map>
 #include <string>
-struct Status{uint32_t stage=6,firstFailureStage=0;int firstFailure=0,latestFailure=0,cleanupResult=0;uint32_t failures=0;};
+#include "Diagnostics/PropertyPublishing.hpp"
+namespace cirrus::core {
+struct AmplifierLifecycleStatus{uint32_t stage=6,firstFailureStage=0;int firstFailure=0,latestFailure=0,cleanupResult=0;uint32_t failures=0;};
+}
+using Status=cirrus::core::AmplifierLifecycleStatus;
 struct Manager{uint32_t n=2,s=6;Status items[2];size_t count(){return n;}uint32_t stage(){return s;}const Status* status(size_t i){return i<n?&items[i]:nullptr;}const Status* releasedStatus(size_t i){return i<2?&items[i]:nullptr;}};
 class CirrusAudioFixup{
 public:

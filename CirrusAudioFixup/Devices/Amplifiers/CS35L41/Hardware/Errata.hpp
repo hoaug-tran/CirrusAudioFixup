@@ -1,6 +1,5 @@
-// Revision-specific CS35L41 register patches.
-// Patch order matters. Apply a sequence only to its matching revision and
-// restore the protected-register lock even when a write fails.
+// Register patches for one silicon revision, from cs35l41-lib.c in Linux.
+// They must be written in this order while the test registers are unlocked.
 // See LICENSE for distribution terms.
 #pragma once
 
@@ -25,10 +24,4 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         {0x02BC2020, 0x00000000}, {0x00002018, 0x00000000}, {0x00006C04, 0x00000000}, {0x00004C28, 0x00000000}, {0x00004C2C, 0x00000000},
     };
 
-#define cs35l41_revb2_errata_patch kCs35l41RevB2ErrataPatch
-
 }
-
-using ErrataPatch = cirrus::devices::amplifiers::cs35l41::ErrataPatch;
-using ErrataTable = cirrus::devices::amplifiers::cs35l41::ErrataTable;
-using cirrus::devices::amplifiers::cs35l41::kCs35l41RevB2ErrataPatch;

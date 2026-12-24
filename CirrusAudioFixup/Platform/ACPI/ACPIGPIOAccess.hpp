@@ -1,178 +1,140 @@
-// Resolve firmware GPIO resources for input sampling and authorized reset pulses.
+// Reads and resets GPIO pins that are described by ACPI resources.
 #pragma once
 #include "Platform/ACPI/ACPIDeviceProperties.hpp"
-#include "Platform/ACPI/ACPIGPIOResources.hpp"
+#include "Platform/ACPI/ACPIGPIOReference.hpp"
 #include "Transport/GPIO/AMDGPIOInput.hpp"
 #include "Transport/GPIO/AMDGPIOOutput.hpp"
+#include "Transport/GPIO/MappedGPIOWindow.hpp"
 #include "Transport/SPI/Intel/IntelGPIOInput.hpp"
-#include "Transport/SPI/Intel/IntelGPIOOutput.hpp"
-#include <IOKit/IOLib.h>
-#include <IOKit/IOMemoryDescriptor.h>
 
 namespace cirrus::transport {
+    // Longest controller _HID, including the terminator.
+    inline constexpr size_t kControllerHIDBytes = 16;
 
-    inline IOACPIPlatformDevice* resolveACPIGPIOProvider(IOACPIPlatformDevice* source, uint32_t resource, uint32_t pin,
-                                                         ACPIGPIOResource& gpio, bool reset = false) {
-        OSObject* object = nullptr;
-        const auto result = source ? source->evaluateObject("_CRS", &object) : kIOReturnNotFound;
-        auto* data = OSDynamicCast(OSData, object);
-        const bool valid = result == kIOReturnSuccess && data &&
-                           parseACPIGPIOResource(static_cast<const uint8_t*>(data->getBytesNoCopy()), data->getLength(), resource, pin,
-                                                 gpio, reset, reset);
-        auto* provider = valid ? resolveACPIDevice(source, gpio.source) : nullptr;
-        OSSafeReleaseNULL(object);
-        return provider;
-    }
+    inline bool isSupportedGPIOController(const char* hid) { return amd::supportsGPIO(hid) || intel::supportsGPIO(hid); }
 
-    inline bool isSupportedGPIOController(const char* hid) {
-        if (!hid || !hid[0]) {
-            return false;
-        }
-        return amd::supportsGPIOInput(hid) || !strcmp(hid, "INTC1055") || !strcmp(hid, "INT34C5") || !strcmp(hid, "INTC1083") ||
-               !strcmp(hid, "INTC105E") || !strcmp(hid, "INTC1056") || !strcmp(hid, "INTC1085");
-    }
-
+    /* Finds the hardware ID of a GPIO controller
+     * @hid Receives the ID
+     * @maxLen Size of *hid* in bytes
+     *
+     * _HID, _CID and the registry name are tried in this order. The first ID with
+     * driver support wins, otherwise the first ID found.
+     *
+     * @return *true* if an ID was found, even if it is not supported
+     */
     inline bool extractGPIOProviderHID(IOACPIPlatformDevice* provider, char* hid, size_t maxLen) {
         if (!provider || !hid || maxLen < 2) {
             return false;
         }
         hid[0] = '\0';
-        auto parseObject = [](OSObject* object, char* out, size_t outSize) -> bool {
-            if (!object || !out || outSize < 2) {
-                return false;
-            }
-            out[0] = '\0';
-            if (auto* str = OSDynamicCast(OSString, object)) {
-                const char* cstr = str->getCStringNoCopy();
-                if (!cstr) {
-                    return false;
+        const auto accept = [&](OSObject* object) {
+            char candidate[kControllerHIDBytes]{};
+            if (auto* text = OSDynamicCast(OSString, object)) {
+                if (const char* characters = text->getCStringNoCopy()) {
+                    snprintf(candidate, sizeof(candidate), "%s", characters);
                 }
-                snprintf(out, outSize, "%s", cstr);
-                return out[0] != '\0';
-            }
-            if (auto* data = OSDynamicCast(OSData, object)) {
-                const size_t len = data->getLength() < outSize - 1 ? data->getLength() : outSize - 1;
-                if (len && data->getBytesNoCopy()) {
-                    memcpy(out, data->getBytesNoCopy(), len);
-                    out[len] = '\0';
+            } else if (auto* data = OSDynamicCast(OSData, object)) {
+                const size_t length = data->getLength() < sizeof(candidate) - 1 ? data->getLength() : sizeof(candidate) - 1;
+                if (length && data->getBytesNoCopy()) {
+                    memcpy(candidate, data->getBytesNoCopy(), length);
                 }
-                return out[0] != '\0';
             }
-            return false;
-        };
-
-        char candidate[16]{};
-        OSObject* object = nullptr;
-        const auto hidRet = provider->evaluateObject("_HID", &object);
-        if (hidRet == kIOReturnSuccess && object && parseObject(object, candidate, sizeof(candidate))) {
-            snprintf(hid, maxLen, "%s", candidate);
-            if (isSupportedGPIOController(hid)) {
-                OSSafeReleaseNULL(object);
-                return true;
-            }
-        }
-        OSSafeReleaseNULL(object);
-        const auto cidRet = provider->evaluateObject("_CID", &object);
-        if (cidRet == kIOReturnSuccess && object && parseObject(object, candidate, sizeof(candidate))) {
-            if (isSupportedGPIOController(candidate) || !hid[0]) {
+            const bool supported = isSupportedGPIOController(candidate);
+            if (candidate[0] && (supported || !hid[0])) {
                 snprintf(hid, maxLen, "%s", candidate);
             }
-            if (isSupportedGPIOController(hid)) {
-                OSSafeReleaseNULL(object);
+            return supported;
+        };
+        constexpr const char* kIdentityMethods[]{"_HID", "_CID"};
+        for (const char* method : kIdentityMethods) {
+            OSObject* object = nullptr;
+            const bool supported = provider->evaluateObject(method, &object) == kIOReturnSuccess && object && accept(object);
+            OSSafeReleaseNULL(object);
+            if (supported) {
                 return true;
             }
         }
-        OSSafeReleaseNULL(object);
-        if (auto* name = OSDynamicCast(OSData, provider->getProperty("name"))) {
-            if (parseObject(name, candidate, sizeof(candidate))) {
-                if (isSupportedGPIOController(candidate) || !hid[0]) {
-                    snprintf(hid, maxLen, "%s", candidate);
-                }
-                if (isSupportedGPIOController(hid)) {
-                    return true;
-                }
-            }
-        }
-        if (auto* str = OSDynamicCast(OSString, provider->getProperty("name"))) {
-            if (parseObject(str, candidate, sizeof(candidate))) {
-                if (isSupportedGPIOController(candidate) || !hid[0]) {
-                    snprintf(hid, maxLen, "%s", candidate);
-                }
-                if (isSupportedGPIOController(hid)) {
-                    return true;
-                }
-            }
-        }
+        accept(provider->getProperty("name"));
         return hid[0] != '\0';
     }
 
-    inline bool gpioControllerPowered(IOACPIPlatformDevice* provider) {
-        uint32_t power = 0;
-        return (provider->getDeviceStatus() & 3) == 3 && (provider->validateObject("_PSC") != kIOReturnSuccess ||
-                                                          (provider->evaluateInteger("_PSC", &power) == kIOReturnSuccess && !power));
-    }
+    /* Controller and registers of one pin
+     * @provider GPIO controller, retained
+     * @pad Register position on an Intel controller
+     */
+    struct ACPIGPIOTarget {
+        ACPIGPIOResource gpio{};
+        IOACPIPlatformDevice* provider{nullptr};
+        intel::IntelGPIOPad pad{};
+        bool isAMD{false};
 
-    struct IntelGPIOMemoryWindow final : intel::IntelGPIOWindow {
-        IOMemoryMap* map;
-        explicit IntelGPIOMemoryWindow(IOMemoryMap* m) : map(m) {}
-        uint32_t read32(uint32_t offset) override {
-            const auto val = *reinterpret_cast<volatile uint32_t*>(map->getVirtualAddress() + offset);
-            OSSynchronizeIO();
-            return val;
+        ACPIGPIOTarget() = default;
+        ACPIGPIOTarget(const ACPIGPIOTarget&) = delete;
+        ACPIGPIOTarget& operator=(const ACPIGPIOTarget&) = delete;
+        ~ACPIGPIOTarget() { OSSafeReleaseNULL(provider); }
+
+        /* Finds the controller and checks that it is supported and powered
+         * @reason Receives the failure code
+         *
+         * @return *true* on success
+         */
+        bool resolve(IOACPIPlatformDevice* source, uint32_t resource, uint32_t pin, GPIOUse use, const char*& reason) {
+            provider = resolveACPIGPIOProvider(source, resource, pin, gpio, use);
+            if (!provider) {
+                return false;
+            }
+            char hid[kControllerHIDBytes]{};
+            extractGPIOProviderHID(provider, hid, sizeof(hid));
+            isAMD = amd::supportsGPIO(hid);
+            if (!isAMD && !intel::lookupIntelGPIOPad(hid, gpio.pin, pad)) {
+                reason = "GPIO_CONTROLLER_UNSUPPORTED";
+                return false;
+            }
+            if (!isACPIDevicePowered(provider)) {
+                reason = "GPIO_CONTROLLER_NOT_POWERED";
+                return false;
+            }
+            return true;
         }
-        void write32(uint32_t offset, uint32_t value) override {
-            *reinterpret_cast<volatile uint32_t*>(map->getVirtualAddress() + offset) = value;
-            OSSynchronizeIO();
-        }
+
+        /* @return Mapping of the pin registers, retained for the caller, may be *nullptr* */
+        IOMemoryMap* map() const { return provider->mapDeviceMemoryWithIndex(isAMD ? amd::kGPIOMemoryIndex : pad.memoryIndex); }
     };
 
+    /* Reads the logical level of an input pin without changing its configuration
+     * @source Device whose _CRS holds the GPIO resource
+     * @resource Index among its GPIO resources
+     * @pin Index in the pin table of the resource
+     * @activeLow *true* to invert the level
+     * @owner Service that receives the Cirrus_GPIO_Input properties, may be *nullptr*
+     * @value Receives *0* or *1*
+     *
+     * @return *true* on success
+     */
     inline bool readACPIGPIOInput(IOACPIPlatformDevice* source, uint32_t resource, uint32_t pin, bool activeLow, IOService* owner,
                                   uint32_t& value) {
         const char* reason = "GPIO_RESOURCE_OR_CONTROLLER_UNAVAILABLE";
-        ACPIGPIOResource gpio{};
-        auto* provider = resolveACPIGPIOProvider(source, resource, pin, gpio);
+        ACPIGPIOTarget target;
         bool read = false;
-        if (provider) {
-            char hid[16]{};
-            extractGPIOProviderHID(provider, hid, sizeof(hid));
-            intel::IntelGPIOPad pad{};
-            if (amd::supportsGPIOInput(hid)) {
-                if (!gpioControllerPowered(provider)) {
-                    reason = "GPIO_CONTROLLER_NOT_POWERED";
+        if (target.resolve(source, resource, pin, GPIOUse::Input, reason)) {
+            auto* map = target.map();
+            reason = "GPIO_MEMORY_UNAVAILABLE";
+            if (isRegisterMap(map)) {
+                MappedGPIOWindow window{map};
+                if (target.isAMD) {
+                    read = amd::readGPIOInput(window, map->getLength(), target.gpio.pin, activeLow, value, reason);
                 } else {
-                    auto* map = provider->mapDeviceMemoryWithIndex(0);
-                    reason = "GPIO_MEMORY_UNAVAILABLE";
-                    if (map && map->getVirtualAddress() && !(map->getVirtualAddress() & 3)) {
-                        OSSynchronizeIO();
-                        read = amd::readGPIOInput(reinterpret_cast<const volatile uint32_t*>(map->getVirtualAddress()), map->getLength(),
-                                                  gpio.pin, activeLow, value, reason);
-                    }
-                    OSSafeReleaseNULL(map);
+                    intel::IntelGPIOInputEvidence evidence{};
+                    read = intel::readIntelGPIOInput(window, map->getLength(), target.pad, activeLow, value, evidence) == kIOReturnSuccess;
+                    reason = evidence.reason;
                 }
-            } else if (intel::lookupIntelGPIOPad(hid, gpio.pin, pad)) {
-                if (!gpioControllerPowered(provider)) {
-                    reason = "GPIO_CONTROLLER_NOT_POWERED";
-                } else {
-                    auto* map = provider->mapDeviceMemoryWithIndex(pad.memoryIndex);
-                    reason = "GPIO_MEMORY_UNAVAILABLE";
-                    if (map && map->getVirtualAddress() && !(map->getVirtualAddress() & 3)) {
-                        IntelGPIOMemoryWindow window{map};
-                        intel::IntelGPIOInputEvidence evidence{};
-                        const auto result = intel::readIntelGPIOInput(window, map->getLength(), pad, activeLow, value, evidence);
-                        reason = evidence.reason;
-                        read = (result == kIOReturnSuccess);
-                    }
-                    OSSafeReleaseNULL(map);
-                }
-            } else {
-                reason = "GPIO_CONTROLLER_UNSUPPORTED";
             }
-            provider->release();
+            OSSafeReleaseNULL(map);
         }
         if (owner) {
             owner->setProperty("Cirrus_GPIO_Input_Reason", reason);
             owner->setProperty("Cirrus_GPIO_Input_Resource", uint64_t(resource), 32);
-            owner->setProperty("Cirrus_GPIO_Input_Pin", uint64_t(gpio.pin), 32);
+            owner->setProperty("Cirrus_GPIO_Input_Pin", uint64_t(target.gpio.pin), 32);
             if (read) {
                 owner->setProperty("Cirrus_GPIO_Input_Value", uint64_t(value), 32);
             } else {
@@ -182,70 +144,36 @@ namespace cirrus::transport {
         return read;
     }
 
-    // Reset endpoints are explicitly authorized by board metadata. The GPIO
-    // provider owns its resources; acquire an exclusive lease for the pulse.
+    /* Pulses a reset pin and leaves it released
+     * @owner Service that opens the GPIO controller during the pulse and receives the Cirrus_I2C_Reset properties
+     *
+     * The other parameters are the same as for *readACPIGPIOInput*. Call it only for a
+     * board whose reset line is known.
+     *
+     * @return *true* if both levels were read back correctly
+     */
     inline bool pulseACPIGPIOReset(IOACPIPlatformDevice* source, uint32_t resource, uint32_t pin, bool activeLow, IOService* owner) {
         const char* reason = "RESET_RESOURCE_INVALID";
-        ACPIGPIOResource gpio{};
-        auto* provider = resolveACPIGPIOProvider(source, resource, pin, gpio, true);
+        ACPIGPIOTarget target;
         bool complete = false;
-        if (provider) {
-            char hid[16]{};
-            extractGPIOProviderHID(provider, hid, sizeof(hid));
-            intel::IntelGPIOPad pad{};
-            if (amd::supportsGPIOInput(hid)) {
-                if (!gpioControllerPowered(provider)) {
-                    reason = "GPIO_CONTROLLER_NOT_POWERED";
-                } else {
-                    reason = "RESET_PROVIDER_BUSY";
-                    if (owner && provider->open(owner)) {
-                        auto* map = provider->mapDeviceMemoryWithIndex(0);
-                        reason = "RESET_MEMORY_UNAVAILABLE";
-                        if (map && map->getVirtualAddress() && !(map->getVirtualAddress() & 3) &&
-                            amd::validGPIOOffset(map->getLength(), gpio.pin)) {
-                            struct Window {
-                                IOMemoryMap* map;
-                                uint32_t read32(uint32_t offset) {
-                                    OSSynchronizeIO();
-                                    return *reinterpret_cast<volatile uint32_t*>(map->getVirtualAddress() + offset);
-                                }
-                                void write32(uint32_t offset, uint32_t value) {
-                                    *reinterpret_cast<volatile uint32_t*>(map->getVirtualAddress() + offset) = value;
-                                    OSSynchronizeIO();
-                                }
-                            } window{map};
-                            complete = amd::pulseGPIOReset(
-                                window, map->getLength(), gpio.pin, activeLow, [](uint32_t ms) { IOSleep(ms); }, reason);
-                        }
-                        OSSafeReleaseNULL(map);
-                        provider->close(owner);
-                    }
+        if (target.resolve(source, resource, pin, GPIOUse::Reset, reason)) {
+            reason = "RESET_PROVIDER_BUSY";
+            if (owner && target.provider->open(owner)) {
+                auto* map = target.map();
+                reason = "RESET_MEMORY_UNAVAILABLE";
+                if (isRegisterMap(map)) {
+                    MappedGPIOWindow window{map};
+                    const auto delay = [](uint32_t ms) { IOSleep(ms); };
+                    complete = target.isAMD ? amd::pulseGPIOReset(window, map->getLength(), target.gpio.pin, activeLow, delay, reason)
+                                            : intel::pulseGPIOReset(window, map->getLength(), target.pad, activeLow, delay, reason);
                 }
-            } else if (intel::lookupIntelGPIOPad(hid, gpio.pin, pad)) {
-                if (!gpioControllerPowered(provider)) {
-                    reason = "GPIO_CONTROLLER_NOT_POWERED";
-                } else {
-                    reason = "RESET_PROVIDER_BUSY";
-                    if (owner && provider->open(owner)) {
-                        auto* map = provider->mapDeviceMemoryWithIndex(pad.memoryIndex);
-                        reason = "RESET_MEMORY_UNAVAILABLE";
-                        if (map && map->getVirtualAddress() && !(map->getVirtualAddress() & 3)) {
-                            IntelGPIOMemoryWindow window{map};
-                            complete =
-                                intel::pulseGPIOReset(window, map->getLength(), pad, activeLow, [](uint32_t ms) { IOSleep(ms); }, reason);
-                        }
-                        OSSafeReleaseNULL(map);
-                        provider->close(owner);
-                    }
-                }
-            } else {
-                reason = "GPIO_CONTROLLER_UNSUPPORTED";
+                OSSafeReleaseNULL(map);
+                target.provider->close(owner);
             }
-            provider->release();
         }
         if (owner) {
             owner->setProperty("Cirrus_I2C_Reset_Reason", reason);
-            owner->setProperty("Cirrus_I2C_Reset_Pin", uint64_t(gpio.pin), 32);
+            owner->setProperty("Cirrus_I2C_Reset_Pin", uint64_t(target.gpio.pin), 32);
             owner->setProperty("Cirrus_I2C_Reset_Resource", uint64_t(resource), 32);
         }
         return complete;

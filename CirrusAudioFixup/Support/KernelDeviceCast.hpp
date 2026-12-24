@@ -1,5 +1,3 @@
-// Resolve external driver types through their registered kernel metaclasses.
-// Imported pointer identity must not misclassify ACPI or discard a PCI device.
 #pragma once
 #include <IOKit/IORegistryEntry.h>
 #if defined(KERNEL)
@@ -11,10 +9,12 @@ class IOACPIPlatformDevice;
 class IOPCIDevice;
 
 namespace cirrus::support {
+    /* Casts by registered class name, not by the imported metaclass pointer that OSDynamicCast uses
+     *
+     * @return The device, *nullptr* if *entry* is of another class
+     */
     template <typename Entry> IOACPIPlatformDevice* acpiDeviceCast(Entry* entry) {
 #if defined(KERNEL)
-        // metaCast checks the registered class hierarchy, including subclasses;
-        // this is not a cast based on an IORegistry name or a published property.
         return entry ? static_cast<IOACPIPlatformDevice*>(entry->metaCast("IOACPIPlatformDevice")) : nullptr;
 #else
         return OSDynamicCast(IOACPIPlatformDevice, entry);

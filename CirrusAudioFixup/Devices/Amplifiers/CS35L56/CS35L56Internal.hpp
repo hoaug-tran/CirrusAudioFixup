@@ -5,6 +5,3 @@
 #include "Devices/Amplifiers/CS35L56/Resources/FirmwareSelection.hpp"
 #include "Support/Logging.hpp"
 #include <IOKit/IOLib.h>
-#if !defined(KERNEL)
-#include <stdio.h>
-#endif

@@ -1,5 +1,5 @@
-// Self-contained CS35L41 factory. Register/host/board/firmware views are borrowed;
-// the created driver owns every chip state and implementation method.
+// Entry points for the driver registration. AmplifierDriverRegistration describes each of them.
+// See LICENSE for distribution terms.
 #pragma once
 #include "Runtime/AmplifierDriverRegistry.hpp"
 namespace cirrus::devices::amplifiers::cs35l41 {

@@ -1,5 +1,6 @@
 #include "Platform/ACPI/ACPIEvaluation.hpp"
 #include "Platform/ACPI/ACPIObjectConverter.hpp"
+#include "Platform/ACPI/ACPIRegistry.hpp"
 #include <Headers/kern_patcher.hpp>
 
 namespace cirrus::transport {
@@ -17,10 +18,8 @@ namespace cirrus::transport {
             }
             *result = nullptr;
             device->setProperty("Cirrus_ACPI_Interpreter_Stage", "VALIDATE_PATH");
-            char path[256]{}, canonical[256]{};
-            int length = sizeof(path);
-            if (!device->getPath(path, &length, IORegistryEntry::getPlane("IOACPIPlane")) ||
-                !canonicalACPIPath(path, canonical, sizeof(canonical))) {
+            char canonical[kACPIPathBytes]{};
+            if (!canonicalACPIPath(device, canonical)) {
                 return kIOReturnBadArgument;
             }
             device->setProperty("Cirrus_ACPI_Interpreter_Stage", "HANDLE_LOOKUP");

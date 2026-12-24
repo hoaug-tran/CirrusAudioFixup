@@ -8,17 +8,26 @@
 
 namespace cirrus::platform::hda {
 
+    // Value of lastDescriptor while no output stream runs.
+    constexpr uint8_t kNoStreamDescriptor = 0xFF;
+
     struct HDAStreamState {
         bool observed{false};
         bool streamActive{false};
         bool converterPrepared{false};
         bool topologyLogged{false};
-        uint8_t lastDescriptor{0xFF};
+        uint8_t lastDescriptor{kNoStreamDescriptor};
         uint8_t lastStreamTag{0};
         uint16_t lastFormat{0};
         uint32_t missCount{0};
-    };
 
-    // Hardware access is owned by CirrusAudioFixup's serialized lifecycle.
+        /* Forgets the last observed stream. The topology log flag and the miss counter are kept. */
+        void clearStream() {
+            observed = streamActive = converterPrepared = false;
+            lastDescriptor = kNoStreamDescriptor;
+            lastStreamTag = 0;
+            lastFormat = 0;
+        }
+    };
 
 }

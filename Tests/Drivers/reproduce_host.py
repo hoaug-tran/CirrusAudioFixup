@@ -27,6 +27,7 @@ using UInt8 = uint8_t;
 using IOReturn = int;
 using std::min;
 constexpr int kIOReturnError = -1;
+constexpr int kIOReturnNoMemory = -2;
 #define CIRRUS_LOG(...) ((void)0)
 #define CIRRUS_ERR(...) ((void)0)
 #define OSSwapLittleToHostInt32(x) (x)
@@ -39,6 +40,7 @@ inline void* IOMallocData(size_t n) { return malloc(n); }
 inline void IOFree(void* p,size_t) { free(p); }
 inline void IOFreeData(void* p,size_t) { free(p); }
 inline void IOSleep(unsigned) {}
+inline void IODelay(unsigned) {}
 inline uint64_t mach_absolute_time() { static uint64_t t=0; return ++t; }
 inline void absolutetime_to_nanoseconds(uint64_t t,uint64_t* n) { *n=t; }
 struct OSObject {};
@@ -57,13 +59,11 @@ constexpr int TRACE_OTHER = 0;
         re.findall(r"const uint8_t \w+\[\s*\d*\s*\] = \{.*?\};", resources, re.S)
     )
     (tmp / "arrays.hpp").write_text(arrays, encoding="utf-8")
-    header = (
-        ROOT
-        / "CirrusAudioFixup/Devices/Amplifiers/CS35L41/Resources/ResourceSchema.hpp"
-    ).read_text(encoding="utf-8")
-    resource_type = header[header.index("struct FirmwareResource {") :]
     table = resources[resources.index("const FirmwareResource cs35l41Firmware[]") :]
-    (tmp / "resources.hpp").write_text(resource_type + table, encoding="utf-8")
+    (tmp / "resources.hpp").write_text(
+        '#include "Devices/Amplifiers/CS35L41/Resources/ResourceSchema.hpp"\n' + table,
+        encoding="utf-8",
+    )
     (tmp / "fake.hpp").write_text(
         r"""
 #pragma once

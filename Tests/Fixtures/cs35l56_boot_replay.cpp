@@ -3,11 +3,16 @@
 #include "Platform/ACPI/ACPIEvaluation.hpp"
 #include "Platform/ACPI/ACPIObject.hpp"
 #include "ReplayOS.hpp"
+#include "Diagnostics/PropertyPublishing.hpp"
+#include "Service/ServiceTiming.hpp"
 #include "Transport/SPI/NativeSPIHost.hpp"
 
 using namespace cirrus::transport;
 using namespace cirrus::transport::acpi;
 constexpr int TRACE_PROBE = 0;
+namespace cirrus::platform {
+    template <typename Profile> bool usesBoardDiscovery(const Profile&) { return true; }
+}
 KernelPatcher patcher;
 struct KextInfo {
     size_t loadIndex = 1;
@@ -166,6 +171,10 @@ struct CirrusAudioFixup : IOService {
     bool bootArgStrEquals(const char*, const char*) { return false; }
     void recordTrace(int, uint8_t, bool, bool, uint32_t, uint32_t, IOReturn) {}
 
+    bool mReadOnly = false, mAlternateHostAllowed = false, mTimerFired = false;
+    const char* mPublishedAudioEventMode = nullptr;
+    void publishIfChanged(const char*& published, const char*, const char* text) { published = text; }
+
     IOTimerEventSource timer;
     IOTimerEventSource* mProbeTimer = &timer;
     bool mStopping = false, mStartupPending = false, mStartupFailed = false, mPowerAvailable = true, mResumePending = false;
@@ -231,6 +240,7 @@ struct CirrusAudioFixup : IOService {
     }
     unsigned expectedAmplifierCount() { return 2; }
     size_t detectNativeSPIAmplifiers();
+    void publishDiscoveryResult(const char*);
     void detectAmplifiers() { assert(false); }
     void bringUpAmplifiers() {}
     void scheduleReadOnlyProbe(unsigned) { timer.setTimeoutMS(100); }

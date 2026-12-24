@@ -1,4 +1,4 @@
-// Read-only x86 CPUID metadata. CPU vendor never selects a bus or AMP policy.
+// CPU name for diagnostics. It never selects a driver.
 #pragma once
 #include <stdint.h>
 #include <string.h>
@@ -6,10 +6,12 @@ namespace cirrus::support {
     inline const char* cpuVendorName(const char* vendor) {
         return vendor && !strcmp(vendor, "GenuineIntel") ? "INTEL" : vendor && !strcmp(vendor, "AuthenticAMD") ? "AMD" : "UNKNOWN";
     }
+    /* CPUID vendor and brand strings, both terminated */
     struct CPUIdentity {
         char vendor[13]{};
         char brand[49]{};
     };
+    /* @return The CPU strings, empty on other architectures */
     inline CPUIdentity readCPUIdentity() {
         CPUIdentity info{};
 #if defined(__x86_64__) || defined(__i386__)
@@ -21,11 +23,13 @@ namespace cirrus::support {
         memcpy(info.vendor, words + 1, 4);
         memcpy(info.vendor + 4, words + 3, 4);
         memcpy(info.vendor + 8, words + 2, 4);
-        cpuid(0x80000000, words);
-        if (words[0] >= 0x80000004) {
-            for (uint32_t i = 0; i < 3; ++i) {
-                cpuid(0x80000002 + i, words);
-                memcpy(info.brand + i * 16, words, 16);
+        // The brand string is spread over three extended leaves.
+        constexpr uint32_t kExtendedMaximum = 0x80000000, kBrandFirst = 0x80000002, kBrandLast = 0x80000004;
+        cpuid(kExtendedMaximum, words);
+        if (words[0] >= kBrandLast) {
+            for (uint32_t i = 0; i <= kBrandLast - kBrandFirst; ++i) {
+                cpuid(kBrandFirst + i, words);
+                memcpy(info.brand + i * sizeof(words), words, sizeof(words));
             }
         }
 #endif

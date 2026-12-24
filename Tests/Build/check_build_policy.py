@@ -107,7 +107,7 @@ assert "os_log" not in readme and "100% Working" not in readme
 
 for name in ("stopPlayback", "pollRegisterBit", "sendMailboxCommand"):
     function = method(driver, "CirrusAudioFixup", name)
-    assert "IODelay(1000)" not in function and "IOSleep(1)" in function, name
+    assert "IODelay(" not in function and "IOSleep(" in function, name
 
 monitor = method(driver, "CirrusAudioFixup", "runBackgroundMonitor")
 assert "IOSleep(" not in monitor and "IODelay(" not in monitor

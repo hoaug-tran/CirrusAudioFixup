@@ -2,15 +2,17 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Fixtures"))
-from production_source_fixture import source as production_source
+from production_source_fixture import method, source as production_source
 import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 source = production_source()
-start = source.index("    uint32_t codecSSID = 0;")
-end = source.index("    uint32_t ssid = 0;", start)
-lookup = source[start:end]
+helper_start = source.index("bool readIdentityData(")
+helper = source[helper_start : source.index("\n        }\n", helper_start) + len("\n        }\n")]
+lookup = method(source, "CirrusAudioFixup", "readCodecSubsystemId").replace(
+    "CirrusAudioFixup::", ""
+)
 program = (
     r"""#include <cstdint>
 #include <cassert>
@@ -36,11 +38,12 @@ const char* gIOServicePlane="IOService";
 std::map<std::string,std::vector<IORegistryEntry*>> registry;
 OSDictionary* serviceMatching(const char* key){return new OSDictionary{key};}
 OSIterator* getMatchingServices(OSDictionary* match){return new OSIterator{registry[match->key]};}
-uint32_t discover(){
+constexpr uint32_t kRealtekVendorId=0x10EC;
 """
+    + helper
     + lookup
-    + r"""return codecSSID;
-}
+    + r"""
+uint32_t discover(){return readCodecSubsystemId();}
 int main(){
     assert(discover()==0);
     IORegistryEntry realtek,function,gpu,gpuFunction,zero;

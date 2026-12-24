@@ -3,22 +3,8 @@
 namespace cirrus::devices::amplifiers::cs35l41 {
     IOReturn CS35L41Driver::initializeHardware() {
         auto& amp = mAmplifier;
-        amp.bringUpDisposition = cirrus::core::BringUpDisposition::Continue;
-        amp.initialized = amp.firmwareValidated = amp.dspAlive = false;
-        amp.playbackActive = false;
-        amp.playbackFaulted = false;
-        amp.playbackStartCancelled = false;
-        amp.cleanupAttempts = 0;
-        amp.pllRecoveryPending = false;
-        amp.pllRecoveryAttempts = 0;
-        amp.pllRetryCooldown = 0;
-        amp.clockWaitAfterCleanup = false;
-        amp.playbackTransition = {};
-        amp.shutdownTransition = {};
-        amp.monitorCount = 0;
-        amp.haloStateRegister = amp.haloHeartbeatRegister = 0;
-        amp.diagnosticControlCount = amp.firmwareIdVersion = 0;
-        if (amp.channel != cirrus::core::AudioChannel::Left && amp.channel != cirrus::core::AudioChannel::Right) {
+        amp.resetSession();
+        if (amp.channel != core::AudioChannel::Left && amp.channel != core::AudioChannel::Right) {
             recordDiagnosticFailure(amp, DIAG_DEVICE_ID);
             return kIOReturnNotPermitted;
         }
@@ -31,8 +17,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         if (!initializeCS35L41Device(amp)) {
             CIRRUS_ERR("failed to initialize codec for %s", amp.name);
             if (amp.diagnostic.latestFailure == DIAG_OK) {
-                recordDiagnosticFailure(amp, DIAG_DEVICE_ID, cirrus::devices::amplifiers::cs35l41::registers::kRegDeviceId,
-                                        cirrus::devices::amplifiers::cs35l41::registers::kValDeviceId, amp.deviceId);
+                recordDiagnosticFailure(amp, DIAG_DEVICE_ID, registers::kRegDeviceId, registers::kValDeviceId, amp.deviceId);
             }
             return kIOReturnNotReady;
         }
@@ -54,7 +39,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
 
         setDiagnosticStage(amp, STAGE_CLOCK);
         if (!applyPLL(amp)) {
-            recordDiagnosticFailure(amp, DIAG_PLL_CONFIG, cirrus::devices::amplifiers::cs35l41::registers::kRegPllClockControl);
+            recordDiagnosticFailure(amp, DIAG_PLL_CONFIG, registers::kRegPllClockControl);
             return kIOReturnNotReady;
         }
         markDiagnosticSuccess(amp, STAGE_CLOCK);
@@ -64,8 +49,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
 
         setDiagnosticStage(amp, STAGE_ASP);
         if (!applyASP(amp)) {
-            recordDiagnosticFailure(amp, DIAG_ASP_CONFIG, cirrus::devices::amplifiers::cs35l41::registers::kRegSerialPortFormat,
-                                    0x20200200);
+            recordDiagnosticFailure(amp, DIAG_ASP_CONFIG, registers::kRegSerialPortFormat, registers::kValSerialPortFormatI2S);
             return kIOReturnNotReady;
         }
         markDiagnosticSuccess(amp, STAGE_ASP);
@@ -75,8 +59,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
 
         setDiagnosticStage(amp, STAGE_GPIO);
         if (!applyGPIO(amp)) {
-            recordDiagnosticFailure(amp, DIAG_GPIO_CONFIG, cirrus::devices::amplifiers::cs35l41::registers::kRegGpioPadControl,
-                                    uint32_t(amp.gpio2Function) << 24);
+            recordDiagnosticFailure(amp, DIAG_GPIO_CONFIG, registers::kRegGpioPadControl,
+                                    uint32_t(amp.gpio2Function) << registers::kShiftGpio2Function);
             return kIOReturnNotReady;
         }
         markDiagnosticSuccess(amp, STAGE_GPIO);
@@ -111,7 +95,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             setDiagnosticStage(amp, STAGE_FIRMWARE_DISCOVERY);
             discoverFirmware(amp);
             if (amp.firmwareIdentityPending) {
-                amp.bringUpDisposition = cirrus::core::BringUpDisposition::Wait;
+                amp.bringUpDisposition = core::BringUpDisposition::Wait;
                 return kIOReturnSuccess;
             }
             if (!amp.wmfwData || amp.wmfwSize == 0 || !amp.binData || amp.binSize == 0) {
@@ -122,10 +106,10 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             setDiagnosticStage(amp, STAGE_FIRMWARE_UPLOAD);
             initializeFirmware(amp);
             if ((bootArgStrEquals("-cirrusphase", "firmware") && mHost.debugHalted()) && amp.firmwareValidated && !amp.playbackFaulted) {
-                amp.bringUpDisposition = cirrus::core::BringUpDisposition::DebugHalt;
+                amp.bringUpDisposition = core::BringUpDisposition::DebugHalt;
                 return kIOReturnSuccess;
             }
-            if (amp.playbackFaulted || !amp.firmwareValidated || !amp.dspAlive || amp.monitorCount != 1) {
+            if (amp.playbackFaulted || !amp.firmwareValidated || !amp.dspAlive || !amp.dspMode) {
                 if (amp.diagnostic.latestFailure == DIAG_OK) {
                     recordDiagnosticFailure(amp, DIAG_DSP_BOOT);
                 }
@@ -135,7 +119,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         }
 
         if ((bypass && stopAt("firmware")) || stopAt("dsp")) {
-            // Firmware initialization includes DSP boot; explicitly halt it before returning.
+            // The firmware bring-up has already started the DSP.
             if (!stopDSP(amp)) {
                 amp.playbackFaulted = true;
                 recordDiagnosticFailure(amp, DIAG_DSP_BOOT);
@@ -196,7 +180,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             }
         }
         amp.dspAlive = false;
-        amp.monitorCount = 0;
+        amp.dspMode = false;
         amp.haloStateRegister = amp.haloHeartbeatRegister = 0;
         amp.diagnosticControlCount = 0;
         return clean ? kIOReturnSuccess : kIOReturnNotReady;
@@ -307,8 +291,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             recordDiagnosticFailure(mAmplifier, DIAG_DEVICE_ID, registers::kRegRevisionId, registers::kRevisionB2, revision, result);
             return result;
         }
-        // The installed errata sequence supports B2 only. Reject other metal
-        // revisions before reset, interrupt masks or protected-register writes.
+        // The only errata patch is for B2, so other revisions are rejected before the first write.
         if ((revision & registers::kRevisionIdMask) != registers::kRevisionB2) {
             mAmplifier.playbackFaulted = true;
             recordDiagnosticFailure(mAmplifier, DIAG_DEVICE_ID, registers::kRegRevisionId, registers::kRevisionB2, revision,
@@ -372,24 +355,9 @@ namespace cirrus::devices::amplifiers::cs35l41 {
     }
 
     void CS35L41Driver::powerLost() {
-        auto& amp = mAmplifier;
-        amp.bringUpDisposition = core::BringUpDisposition::Continue;
-        amp.initialized = amp.firmwareValidated = amp.dspAlive = false;
-        amp.playbackActive = false;
-        amp.playbackFaulted = false;
-        amp.playbackStartCancelled = false;
-        amp.cleanupAttempts = 0;
-        amp.pllRecoveryPending = false;
-        amp.pllRecoveryAttempts = 0;
-        amp.pllRetryCooldown = 0;
-        amp.clockWaitAfterCleanup = false;
-        amp.playbackTransition = {};
-        amp.shutdownTransition = {};
-        amp.firmwareIdentityPending = false;
-        amp.firmwareIdentityDeadlineMs = 0;
-        amp.monitorCount = 0;
-        amp.haloStateRegister = amp.haloHeartbeatRegister = 0;
-        amp.diagnosticControlCount = amp.firmwareIdVersion = 0;
+        mAmplifier.resetSession();
+        mAmplifier.firmwareIdentityPending = false;
+        mAmplifier.firmwareIdentityDeadlineMs = 0;
     }
 
     void CS35L41Driver::captureDiagnostics() {
@@ -398,7 +366,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
     }
 
     IOReturn CS35L41Driver::configureInterrupt(bool enabled) {
-        if (mContext.board.amplifiers[mContext.bindingIndex].interruptGpio != 2) {
+        if (mContext.board.amplifiers[mContext.bindingIndex].interruptGpio != kInterruptGpio) {
             return kIOReturnUnsupported;
         }
         return configureCS35L41Interrupt(mAmplifier, enabled) ? kIOReturnSuccess : kIOReturnNotReady;
@@ -420,7 +388,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
 
     bool CS35L41Driver::playbackNeedsPreparation() const {
         return mAmplifier.initialized && !mAmplifier.playbackActive &&
-               (!mAmplifier.playbackFaulted || (mAmplifier.pllRecoveryPending && mAmplifier.pllRecoveryAttempts < 3));
+               (!mAmplifier.playbackFaulted ||
+                (mAmplifier.pllRecoveryPending && mAmplifier.pllRecoveryAttempts < kMaximumPllRecoveryAttempts));
     }
 
     bool CS35L41Driver::playbackPrepared() const {
@@ -428,7 +397,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
     }
 
     bool CS35L41Driver::playbackFaulted() const {
-        return mAmplifier.playbackFaulted && (!mAmplifier.pllRecoveryPending || mAmplifier.pllRecoveryAttempts >= 3);
+        return mAmplifier.playbackFaulted &&
+               (!mAmplifier.pllRecoveryPending || mAmplifier.pllRecoveryAttempts >= kMaximumPllRecoveryAttempts);
     }
 
     bool CS35L41Driver::validatePlayback(const core::PlaybackContext& context) {
@@ -437,7 +407,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
     }
 
     IOReturn CS35L41Driver::cancelPlayback() {
-        if (!mAmplifier.shutdownTransition.pending() && mAmplifier.cleanupAttempts < 3 &&
+        if (!mAmplifier.shutdownTransition.pending() && mAmplifier.cleanupAttempts < kMaximumCleanupAttempts &&
             (mAmplifier.playbackActive || mAmplifier.playbackTransition.pending())) {
             stopRuntimePlayback(mAmplifier);
         }
@@ -468,9 +438,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             mAmplifier.firmwareIdentityPending = false;
             mAmplifier.playbackFaulted = true;
             recordDiagnosticFailure(mAmplifier, DIAG_FIRMWARE_MISSING, 0, 1, 0, kIOReturnTimeout);
-            char prop[80];
-            snprintf(prop, sizeof(prop), "Cirrus_Phase5A_Status_%s", mAmplifier.name);
-            setProperty(prop, "CODEC_IDENTITY_TIMEOUT");
+            publish(mAmplifier, kFirmwareStatusProperty, "CODEC_IDENTITY_TIMEOUT");
             return kIOReturnTimeout;
         }
         if (!mAmplifier.wmfwData || !mAmplifier.binData) {

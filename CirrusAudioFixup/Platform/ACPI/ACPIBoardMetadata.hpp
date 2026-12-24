@@ -1,11 +1,16 @@
-// Attachment-owned board metadata. Never replaces AML or publishes properties
-// on another device. A registered module supplies verified facts; consumers
-// merge only absent firmware fields and retain strict schema checks.
 #pragma once
 #include "Platform/ACPI/ACPIDeviceProperties.hpp"
 
 namespace cirrus::support {
+    /* Builds the board data read by ACPIDeviceProperties
+     *
+     * The data is a list of pairs, each with a canonical device path and the
+     * properties of that device in _DSD form. It is published on the kext service,
+     * so the ACPI devices stay unchanged.
+     */
     class ACPIBoardMetadata {
+        static constexpr size_t kMaxValues = 16;
+
         OSArray* mNodes{OSArray::withCapacity(4)};
 
       public:
@@ -13,15 +18,13 @@ namespace cirrus::support {
         ACPIBoardMetadata(const ACPIBoardMetadata&) = delete;
         ACPIBoardMetadata& operator=(const ACPIBoardMetadata&) = delete;
         ~ACPIBoardMetadata() { OSSafeReleaseNULL(mNodes); }
-        static bool path(IOACPIPlatformDevice* device, char (&output)[256]) {
-            char raw[256]{};
-            int length = sizeof(raw);
-            return device && device->getPath(raw, &length, IORegistryEntry::getPlane("IOACPIPlane")) &&
-                   transport::canonicalACPIPath(raw, output, sizeof(output));
-        }
+        /* Adds a device
+         *
+         * @return Its property list, owned by this object, *nullptr* on failure
+         */
         OSArray* node(IOACPIPlatformDevice* device) {
-            char name[256]{};
-            if (!mNodes || !path(device, name)) {
+            char name[transport::kACPIPathBytes]{};
+            if (!mNodes || !transport::canonicalACPIPath(device, name)) {
                 return nullptr;
             }
             auto* entries = OSArray::withCapacity(16);
@@ -34,6 +37,7 @@ namespace cirrus::support {
             OSSafeReleaseNULL(entries);
             return result;
         }
+        /* Adds a property to a list returned by *node* */
         static bool property(OSArray* entries, const char* name, OSObject* value) {
             auto* key = OSString::withCString(name);
             auto* pair = OSArray::withCapacity(2);
@@ -48,8 +52,9 @@ namespace cirrus::support {
             OSSafeReleaseNULL(number);
             return ok;
         }
+        /* Adds a property that holds a list of numbers */
         static bool array(OSArray* entries, const char* name, const uint32_t* values, size_t count) {
-            if (!values || !count || count > 16) {
+            if (!values || !count || count > kMaxValues) {
                 return false;
             }
             auto* array = OSArray::withCapacity(unsigned(count));
@@ -61,12 +66,19 @@ namespace cirrus::support {
             OSSafeReleaseNULL(array);
             return ok;
         }
-        // One CRS resource may represent a shared line used by several endpoints.
-        // Native SPI selections are represented by leading zero entries.
+        /* Adds a GPIO property
+         * @source Device whose _CRS holds the GPIO resource
+         * @resource Index among the GPIO resources
+         * @pin Index in the pin table of the resource
+         * @count Number of times the reference is repeated, once for each amplifier that shares the line
+         * @nativePrefix Number of leading zero entries, one for each native SPI chip select
+         *
+         * @return *true* on success
+         */
         static bool references(OSArray* entries, const char* name, IOACPIPlatformDevice* source, uint16_t resource, uint16_t pin,
                                bool activeLow, unsigned count, unsigned nativePrefix = 0) {
-            char namePath[256]{};
-            if (!count || count > 16 || nativePrefix > 16 || !path(source, namePath)) {
+            char namePath[transport::kACPIPathBytes]{};
+            if (!count || count > kMaxValues || nativePrefix > kMaxValues || !transport::canonicalACPIPath(source, namePath)) {
                 return false;
             }
             auto* values = OSArray::withCapacity(count * 4 + nativePrefix);
@@ -84,6 +96,7 @@ namespace cirrus::support {
             OSSafeReleaseNULL(values);
             return ok;
         }
-        bool publish(IOService* owner) const { return mNodes && owner && owner->setProperty("Cirrus_Board_Metadata", mNodes); }
+        /* Stores the data on the kext service */
+        bool publish(IOService* owner) const { return mNodes && owner && owner->setProperty(transport::kBoardMetadataProperty, mNodes); }
     };
 }

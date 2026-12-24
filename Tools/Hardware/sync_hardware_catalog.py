@@ -1,19 +1,18 @@
 #!/usr/bin/env python3
-"""Synchronize and deterministically verify CirrusAudioFixup's proactive hardware catalog.
+"""Generate and verify the hardware catalog.
 
-Reads authoritative local source-of-truth tables and (with --fetch) upstream Linux HDA
-side-codec / Realtek quirk tables and linux-firmware WHENCE, generating:
-  - docs/hardware/hardware_catalog.json
-  - CirrusAudioFixup/Platform/Board/HardwareCatalog.hpp
+--fetch reads the board tables of this repository, the HDA quirk tables of the
+Linux kernel and the WHENCE file of linux-firmware. It writes
+docs/hardware/hardware_catalog.json and Platform/Board/HardwareCatalog.hpp, and
+adds new Linux boards to CS35L41/Board/BoardProperties.hpp.
+--verify checks the committed files without network access.
 
-Strictly enforces the three-level safety boundary:
-  Level 3 (ProductionSupported): Only boards authorized in CirrusAudioFixup's own
-    verified runtime/firmware tables (never auto-promoted from upstream Linux).
-  Level 2 (TechnicallySupportable): Known 2-amp CS35L41/CS35L56 boards with
-    verified upstream firmware/L+R tuning and board metadata (not yet authorized or
-    lacking embedded kext firmware).
-  Level 1 (RecognizedCandidate): Known upstream boards with missing metadata,
-    missing/mismatched tuning, unsupported 4-amp/1-amp topology, or unsupported HID.
+Support levels:
+  3 ProductionSupported     Listed as supported in README.md. Never set from Linux data.
+  2 TechnicallySupportable  Two amplifiers with known board data and firmware in
+                            linux-firmware, but not tested with this driver.
+  1 RecognizedCandidate     Known to Linux, but board data or firmware is missing or the
+                            layout is not supported.
 """
 
 from __future__ import annotations
@@ -94,20 +93,23 @@ def parse_local_production_sources() -> dict:
     l56_fw = parse_fw_inc(CS35L56_FW_INC)
 
     profile_text = PLATFORM_PROFILE_HPP.read_text(encoding="utf-8")
+    verified = re.search(r"kVerifiedCLSA0100Subsystems\[\]\s*=\s*\{(.*?)\};", profile_text, re.S)
+    assert verified, "kVerifiedCLSA0100Subsystems missing in PlatformProfile.hpp"
     clsa0100 = {
         int(raw, 16)
-        for raw in re.findall(r"pciSubsystemId\s*==\s*0x([0-9a-fA-F]{8})", profile_text)
+        for raw in re.findall(r"0x([0-9a-fA-F]{8})", verified.group(1))
     }
 
     fw_cpp = CS35L41_FW_CPP.read_text(encoding="utf-8")
-    quirk_block = re.search(r"kSsidQuirks\[\]\s*=\s*\{(.*?)\};", fw_cpp, re.S)
-    assert quirk_block
+    alias_block = re.search(r"kSubsystemAliases\[\]\s*=\s*\{(.*?)\};", fw_cpp, re.S)
+    assert alias_block
     l41_aliases: dict[int, int] = {}
-    for fv, fd, tv, td in re.findall(
-        r"\{0x([0-9a-fA-F]+),\s*0x([0-9a-fA-F]+),\s*0x([0-9a-fA-F]+),\s*0x([0-9a-fA-F]+)\}",
-        quirk_block.group(1),
+    for reported, firmware in re.findall(
+        r"\{0x([0-9a-fA-F]{8}),\s*0x([0-9a-fA-F]{8})\}",
+        alias_block.group(1),
     ):
-        l41_aliases[(int(fv, 16) << 16) | int(fd, 16)] = (int(tv, 16) << 16) | int(td, 16)
+        l41_aliases[int(reported, 16)] = int(firmware, 16)
+    assert l41_aliases, "No entries parsed from kSubsystemAliases"
 
     readme = README_MD.read_text(encoding="utf-8")
     sec_match = re.search(r"### Supported laptops\s*(.*?)\n### ", readme, re.S)
@@ -213,7 +215,7 @@ def parse_whence(whence: str) -> tuple[dict[int, dict], dict[int, dict], dict[st
     l41 = defaultdict(empty_l41)
     l56 = defaultdict(lambda: {"wmfw": set(), "amp1": set(), "amp2": set(), "amp34": set(), "amplr": set(), "raw": set()})
 
-    # Cross-check WHENCE entries while strictly separating spk-prot playback assets from calibration-only blobs.
+    # The spk-cali files are only for calibration and cannot be used for playback.
     for line in whence.splitlines():
         if not (line.startswith("File:") or line.startswith("Link:")):
             continue
@@ -317,9 +319,8 @@ def fetch_and_generate() -> None:
             "capacitor_uf": int(cap),
         }
 
-    # Sync BoardProperties.hpp deterministically with upstream (preserving exact known overrides on 103C89C6 / 103C8CDD / 103C8CDE?
-    # Wait: check 103C89C6 carefully! Existing tests check 103C89C6 has reset=1, cs=0 in check_board_metadata.py lines 236-247!
-    # We MUST keep existing validated entries intact and only APPEND/merge new upstream rows so zero existing behavior breaks!)
+    # Only add boards that are new upstream. Existing rows may differ from Linux on
+    # purpose, for example 103C:89C6, which is checked by check_board_metadata.py.
     local = parse_local_production_sources()
     existing_l41_props = local["l41_board_props"]
     merged_l41_props = dict(existing_l41_props)
@@ -331,7 +332,7 @@ def fetch_and_generate() -> None:
 
     if added_props > 0:
         write_board_properties_hpp(merged_l41_props)
-        print(f"Updated BoardProperties.hpp with {added_props} new upstream Linux rows (total {len(merged_l41_props)})")
+        print(f"Updated BoardProperties.hpp with {added_props} new upstream Linux rows (total {len(merged_l41_props)}); run clang-format on it")
 
     l41_fw_up, l56_fw_up, resolved_whence = parse_whence(whence)
     alc269_quirks = parse_alc269(alc269_c)
@@ -364,7 +365,6 @@ def fetch_and_generate() -> None:
         fw41 = l41_fw_up.get(ssid)
         fw56 = l56_fw_up.get(ssid)
 
-        # Determine family carefully without mixing L41/L56
         if in_prod:
             family = local["readme_models"][ssid]["family"]
         elif in_l56_board or ssid in up_l56_fixups or (fw56 and not (in_l41_board or in_alc or fw41)):
@@ -372,7 +372,6 @@ def fetch_and_generate() -> None:
         else:
             family = "CS35L41"
 
-        # Amp count & bus & model name
         amp_count = 0
         bus = "UNKNOWN"
         model = in_alc["model"] if in_alc else ""
@@ -405,7 +404,6 @@ def fetch_and_generate() -> None:
             else:
                 model = f"{oem} {family} ({vendor:04X}:{device:04X})"
 
-        # Determine classification strictly according to audited safety policy
         fw_files: list[str] = []
         if in_prod:
             level = 3
@@ -475,7 +473,7 @@ def fetch_and_generate() -> None:
                         picked.update(fw41["spkids"][sk]["r0"])
                     fw_files = sorted({resolved_whence[p] for p in picked})
         else:
-            # CS35L56: check B0 vs B2 and amp1/amp2
+            # The driver supports silicon revision B0 only.
             has_b0_2amp_fw = bool(
                 fw56
                 and any("cs35l56-b0" in p.lower() for p in fw56["raw"])
@@ -580,48 +578,22 @@ def fetch_and_generate() -> None:
 
 
 def write_board_properties_hpp(rows: dict[int, dict]) -> None:
-    lines = [
-        "// Board facts from Linux sound/hda/codecs/side-codecs/cs35l41_hda_property.c.",
-        "// GPIO fields are _CRS resource indices, never physical pins or MMIO addresses.",
-        "// A table match does not authorize an unsupported topology or unmatched tuning.",
-        "#pragma once",
-        "#include <stdint.h>",
-        "namespace cirrus::devices::amplifiers::cs35l41 {",
-        "    struct BoardProperties {",
-        "        uint32_t subsystem;",
-        "        uint8_t count;",
-        "        bool internalBoost;",
-        "        uint8_t channels[4];",
-        "        int8_t resetResource, speakerResource, csResource;",
-        "        uint32_t inductor, peak, capacitor;",
-        "        constexpr uint32_t boostType() const { return internalBoost ? 0 : 1; }",
-        "        constexpr uint32_t gpio1Function() const { return boostType() == 1 ? 1 : 0; }",
-        "    };",
-        "    inline constexpr BoardProperties kBoardProperties[] = {",
-    ]
-    for ssid in sorted(rows):
-        r = rows[ssid]
-        ch = ", ".join(str(x) for x in r["channels"])
-        ib = "true" if r["internal_boost"] else "false"
+    """Replace the rows of kBoardProperties and keep the rest of the header."""
+    lines = []
+    for ssid, r in sorted(rows.items()):
+        channels = ", ".join(str(x) for x in r["channels"])
+        boost = "true" if r["internal_boost"] else "false"
         lines.append(
-            f"        {{0x{ssid:08x}, {r['count']}, {ib}, {{{ch}}}, {r['reset_resource']}, {r['speaker_resource']}, {r['cs_resource']}, {r['inductor_nh']}, {r['peak_ma']}, {r['capacitor_uf']}}},"
+            f"        {{0x{ssid:08x}, {r['count']}, {boost}, {{{channels}}}, {r['reset_resource']}, {r['speaker_resource']}, {r['cs_resource']}, {r['inductor_nh']}, {r['peak_ma']}, {r['capacitor_uf']}}},\n"
         )
-    lines.extend(
-        [
-            "    };",
-            "    inline const BoardProperties* boardProperties(uint16_t vendor, uint16_t device) {",
-            "        const uint32_t subsystem = uint32_t(vendor) << 16 | device;",
-            "        for (const auto& properties : kBoardProperties) {",
-            "            if (properties.subsystem == subsystem) {",
-            "                return &properties;",
-            "            }",
-            "        }",
-            "        return nullptr;",
-            "    }",
-            "}",
-        ]
+    text, count = re.subn(
+        r"(kBoardProperties\[\] = \{\n).*?(    \};\n)",
+        lambda m: m.group(1) + "".join(lines) + m.group(2),
+        BOARD_PROPS_HPP.read_text(encoding="utf-8"),
+        flags=re.S,
     )
-    BOARD_PROPS_HPP.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
+    assert count == 1, f"Missing kBoardProperties table in {BOARD_PROPS_HPP}"
+    BOARD_PROPS_HPP.write_bytes(text.encode("utf-8"))
 
 
 MISSING_REASON_ENUM = {
@@ -662,8 +634,8 @@ def render_catalog_hpp(catalog: dict) -> str:
     entries = catalog["entries"]
     aliases = catalog.get("aliases", [])
     lines = [
-        "// Auto-generated by Tools/Hardware/sync_hardware_catalog.py.",
-        "// Read-only diagnostic hardware catalog: NEVER used to authorize boards or bypass safety checks.",
+        "// Generated by Tools/Hardware/sync_hardware_catalog.py. Do not edit.",
+        "// Known machines with a CS35L41 or CS35L56, for diagnostics only. The driver never enables a board because of this list.",
         "#pragma once",
         "#include <stddef.h>",
         "#include <stdint.h>",
@@ -671,12 +643,16 @@ def render_catalog_hpp(catalog: dict) -> str:
         "namespace cirrus::platform::catalog {",
         "",
         "    enum class AmplifierFamily : uint8_t { Unknown = 0, CS35L41 = 1, CS35L56 = 2 };",
+        "",
+        "    /* Recognized: known to Linux. Supportable: board data and firmware exist, but untested. Supported: listed in the README. */",
         "    enum class SupportLevel : uint8_t {",
         "        Unknown = 0,",
         "        RecognizedCandidate = 1,",
         "        TechnicallySupportable = 2,",
         "        ProductionSupported = 3,",
         "    };",
+        "",
+        "    /* What prevents a machine from being supported */",
         "    enum class MissingReason : uint8_t {",
         "        None = 0,",
         "        MissingEmbeddedFwAndHwValidation,",
@@ -695,6 +671,10 @@ def render_catalog_hpp(catalog: dict) -> str:
         "        NoSubsystemId,",
         "    };",
         "",
+        "    /* One machine of the catalog",
+        "     * @subsystem Subsystem ID, vendor in the high and device in the low 16 bits",
+        "     * @ampCount  Number of amplifiers, 0 if unknown",
+        "     */",
         "    struct CandidateEntry {",
         "        uint32_t subsystem;",
         "        AmplifierFamily family;",
@@ -704,6 +684,7 @@ def render_catalog_hpp(catalog: dict) -> str:
         "    };",
         '    static_assert(sizeof(CandidateEntry) == 8, "CandidateEntry must remain compact");',
         "",
+        "    /* Subsystem ID that some systems report instead of the one in the catalog */",
         "    struct SubsystemAlias {",
         "        uint32_t fromSubsystem;",
         "        uint32_t toSubsystem;",
@@ -778,6 +759,10 @@ def render_catalog_hpp(catalog: dict) -> str:
             "",
             "    inline constexpr size_t kHardwareCatalogCount = sizeof(kHardwareCatalog) / sizeof(kHardwareCatalog[0]);",
             "",
+            "    /* Binary search by subsystem ID. Aliases are resolved first.",
+            "     *",
+            "     * @return The entry, or *null* if the machine is not in the catalog",
+            "     */",
             "    inline const CandidateEntry* lookupCandidate(uint32_t subsystem) {",
             "        if (!subsystem) {",
             "            return nullptr;",

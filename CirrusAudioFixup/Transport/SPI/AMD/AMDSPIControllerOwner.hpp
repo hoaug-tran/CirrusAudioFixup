@@ -1,13 +1,15 @@
-// AMD controller ownership module. The host does not drive a power parent;
-// require observable D0 before binding and on every resume.
 #pragma once
 #include "Transport/SPI/AMD/AMDSPIController.hpp"
 #include "Transport/SPI/NativeSPIControllerOwner.hpp"
 namespace cirrus::transport::amd {
+    /* Binds an AMD controller. It requires a _PSC method that reports D0. */
     class AMDSPIControllerOwner final : public NativeSPIControllerOwner {
         AMDSPIController mController;
-        // Borrowed host retain.
         IOACPIPlatformDevice* mTarget{nullptr};
+
+        static bool isD0(IOACPIPlatformDevice* target, uint32_t& power) {
+            return target && target->evaluateInteger("_PSC", &power) == kIOReturnSuccess && power == 0;
+        }
 
       public:
         IOReturn bind(IOACPIPlatformDevice* target, IOService* owner, NativeSPIControllerFailure& failure) {
@@ -20,7 +22,7 @@ namespace cirrus::transport::amd {
                 return failure.result;
             }
             uint32_t power = 0;
-            if (target->evaluateInteger("_PSC", &power) != kIOReturnSuccess || power != 0) {
+            if (!isD0(target, power)) {
                 failure = {"AMD_CONTROLLER_D0_UNVERIFIED", kIOReturnNotReady, power};
                 return failure.result;
             }
@@ -32,12 +34,12 @@ namespace cirrus::transport::amd {
         SPIController& controller() override { return mController; }
         bool accessible() override {
             uint32_t power = 0;
-            return mTarget && mTarget->evaluateInteger("_PSC", &power) == kIOReturnSuccess && power == 0;
+            return isD0(mTarget, power);
         }
         void suspend() override { mController.suspend(); }
         IOReturn resume(NativeSPIControllerFailure& failure) override {
             uint32_t power = 0;
-            if (!mTarget || mTarget->evaluateInteger("_PSC", &power) != kIOReturnSuccess || power != 0) {
+            if (!isD0(mTarget, power)) {
                 failure = {"AMD_RESUME_D0_UNVERIFIED", kIOReturnNotReady, power};
                 return failure.result;
             }
@@ -46,6 +48,7 @@ namespace cirrus::transport::amd {
             return result;
         }
     };
+    /* *NativeSPIControllerFactory* for AMD controllers */
     inline NativeSPIControllerOwner* createNativeSPIController(IOACPIPlatformDevice* target, IOPCIDevice*, IOService* owner,
                                                                NativeSPIControllerFailure& failure) {
         auto* driver = new AMDSPIControllerOwner;

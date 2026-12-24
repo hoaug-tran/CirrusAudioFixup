@@ -78,16 +78,16 @@ int main() {
         if (region.dspRegister != 0xffffffff) {
             uint32_t limit = 0;
             switch (region.regionType) {
-            case RegionType::XM_PACKED: limit = 0x02006000; break;
-            case RegionType::XM_UNPACKED: limit = 0x02808000; break;
-            case RegionType::YM_PACKED: limit = 0x02c047f4; break;
-            case RegionType::YM_UNPACKED: limit = 0x03405ff8; break;
-            case RegionType::PM_PACKED: limit = 0x03804fec; break;
+            case RegionType::XmPacked: limit = 0x02006000; break;
+            case RegionType::XmUnpacked: limit = 0x02808000; break;
+            case RegionType::YmPacked: limit = 0x02c047f4; break;
+            case RegionType::YmUnpacked: limit = 0x03405ff8; break;
+            case RegionType::PmPacked: limit = 0x03804fec; break;
             default: assert(false);
             }
             assert(uint64_t(region.dspRegister) + region.size <= limit);
             auto plan = std::make_unique<UploadPlan>();
-            assert(WMFWUploadPlanner::generatePlan(i, region, {252, true, true}, *plan));
+            assert(WMFWUploadPlanner::generatePlan(region, 252, *plan));
             uint32_t bytes = 0;
             for (uint32_t j = 0; j < plan->transactionCount; ++j) {
                 const auto& transaction = plan->transactions[j];
@@ -120,7 +120,7 @@ int main() {
     }
     std::vector<uint8_t> packedWords;
     const auto& first = mapped->regions[1];
-    assert(first.regionType == RegionType::XM_PACKED && first.firmwareAddress == 0);
+    assert(first.regionType == RegionType::XmPacked && first.firmwareAddress == 0);
     for (uint32_t i = 0; i < first.size; i += 4)
         for (int byte = 3; byte >= 0; --byte)
             packedWords.push_back(first.data.begin[i + byte]);
@@ -176,10 +176,10 @@ int main() {
                 const auto& region = coefficients->regions[i];
                 uint32_t base = 0, limit = 0;
                 switch (region.regionType) {
-                case RegionType::XM_PACKED: base = 0x02000000; limit = 0x02006000; break;
-                case RegionType::XM_UNPACKED: base = 0x02800000; limit = 0x02808000; break;
-                case RegionType::YM_PACKED: base = 0x02c00000; limit = 0x02c047f4; break;
-                case RegionType::YM_UNPACKED: base = 0x03400000; limit = 0x03405ff8; break;
+                case RegionType::XmPacked: base = 0x02000000; limit = 0x02006000; break;
+                case RegionType::XmUnpacked: base = 0x02800000; limit = 0x02808000; break;
+                case RegionType::YmPacked: base = 0x02c00000; limit = 0x02c047f4; break;
+                case RegionType::YmUnpacked: base = 0x03400000; limit = 0x03405ff8; break;
                 default: assert(false);
                 }
                 assert(region.dspRegister >= base && uint64_t(region.dspRegister) + region.size <= limit);
@@ -209,7 +209,7 @@ int main() {
         WMFWControlRef control{};
         assert(WMFWParser::findControl(image.get(), names[i], control));
         assert(control.algorithm->id == 0x9f210);
-        assert(control.control->type == WMFW_ADSP2_YM);
+        assert(control.control->type == RegionType::YmUnpacked);
         assert(control.control->offset == offsets[i]);
         assert(control.control->len == 4);
         uint32_t address = 1;
@@ -219,13 +219,13 @@ int main() {
     assert(WMFWParser::parseBIN(resource->bin,resource->binSize,image.get()));
     assert(WMFWParser::parseBIN(resource->binRight,resource->binRightSize,image.get()));
     std::vector<uint8_t> boundary(resource->wmfw, resource->wmfw + 40);
-    boundary.resize(40 + MAX_FIRMWARE_REGIONS * 8);
+    boundary.resize(40 + cirrus::firmware::wmfw::kMaxFirmwareRegions * 8);
     for (size_t i = 40; i < boundary.size(); i += 8)
-        boundary[i + 3] = WMFW_NAME_TEXT;
+        boundary[i + 3] = uint8_t(RegionType::NameText);
     assert(WMFWParser::parseWMFW(boundary.data(), boundary.size(), image.get()));
-    assert(image->regionCount == MAX_FIRMWARE_REGIONS);
+    assert(image->regionCount == cirrus::firmware::wmfw::kMaxFirmwareRegions);
     boundary.resize(boundary.size() + 8);
-    boundary[boundary.size() - 5] = WMFW_NAME_TEXT;
+    boundary[boundary.size() - 5] = uint8_t(RegionType::NameText);
     assert(!WMFWParser::parseWMFW(boundary.data(), boundary.size(), image.get()));
     assert(image->regionCount == 0 && image->wmfwControlCount == 0);
     std::vector<uint8_t> table(40 + 63 * 24);

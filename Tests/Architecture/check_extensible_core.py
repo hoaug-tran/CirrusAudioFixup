@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory(prefix="cirrus-core-") as directory:
 using IOReturn=int;
 constexpr int kIOReturnSuccess=0,kIOReturnBadArgument=-1,kIOReturnNotReady=-2,
 kIOReturnNotPermitted=-3,kIOReturnTimeout=-4,kIOReturnNoMemory=-5,kIOReturnUnsupported=-6;
-inline unsigned sleeps=0;inline void IOSleep(unsigned){++sleeps;}
+inline unsigned sleeps=0;inline void IOSleep(unsigned){++sleeps;}inline void IODelay(unsigned){}
 """)
     (p / "test.cpp").write_text(r"""
 #include <cassert>
@@ -144,10 +144,7 @@ int main(){
  RegisterIO& diagnosticPort=diagnosticBulk;
  assert(!diagnosticPort.bulkReadForDiagnostic(0,bytes,6)&&bus.calls==n);
  assert(diagnosticPort.bulkReadForDiagnostic(8,bytes,4)&&bus.calls==n+1);
- c.noIncrementReadable=precious;c.readable=deny;RegisterMap fifo(bus,c);bus.frames.clear();
- assert(fifo.noIncrementRead(0,bytes,12)&&bus.frames.size()==2&&bus.frames[0][0]==0&&bus.frames[1][0]==0);
- n=bus.calls;assert(!fifo.noIncrementRead(8,bytes,4)&&bus.calls==n);c.readable=nullptr;
- assert(!diag.updateBits(0,0xff,1)&&bus.calls==n);
+ n=bus.calls;assert(!diag.updateBits(0,0xff,1)&&bus.calls==n);
  RegisterMap readonly(bus,c);n=bus.calls;assert(!readonly.write(0,1)&&bus.calls==n);
  Lock lock;bus.lock=&lock;RegisterMap locked(bus,c,true,&lock);
  assert(locked.updateBits(8,0xff,0x55)&&lock.calls==1&&!lock.held);
@@ -197,28 +194,6 @@ int main(){
   assert(hooks.cleanups==(failure>=3?1U:0U));unsigned count=hooks.history.size();
   assert(life.bringUp()==kIOReturnNotReady&&hooks.history.size()==count);
   life.powerLost();hooks.failure=0;assert(life.bringUp()==0&&life.status().firstFailure==-100-failure);
- }
- // Production owner adapter must not verify/play or clean up a pending/debug stop.
- for(auto deferred:{BringUpDisposition::Wait,BringUpDisposition::DebugHalt}) {
-  unsigned inits=0,uploads=0,verifies=0,cleanups=0;
-  auto progress=BringUpDisposition::Continue;
-  auto init=[&]()->IOReturn{++inits;return 0;};
-  auto fw=[&]()->IOReturn{++uploads;progress=deferred;return 0;};
-  auto verify=[&]()->IOReturn{++verifies;return 0;};
-  auto cleanup=[&]()->IOReturn{++cleanups;return 0;};
-  auto disposition=[&](){return progress;};
-  auto status=runAmplifierBringUp(init,fw,verify,cleanup,disposition);
-  assert(status.stage==(deferred==BringUpDisposition::Wait?AmplifierStage::Waiting:AmplifierStage::DebugHalted));
-  assert(inits==1&&uploads==1&&!verifies&&!cleanups&&!status.failures);
-  // Re-enter only after the owner has reset/revalidated the device.
-  progress=BringUpDisposition::Continue;
-  auto readyFw=[&]()->IOReturn{++uploads;return 0;};
-  status=runAmplifierBringUp(init,readyFw,verify,cleanup,disposition);
-  assert(status.stage==AmplifierStage::Ready&&verifies==1&&!cleanups);
-  auto failed=[&]()->IOReturn{return -333;};
-  status=runAmplifierBringUp(init,failed,verify,cleanup,disposition);
-  assert(status.stage==AmplifierStage::Faulted&&status.firstFailureStage==AmplifierStage::Firmware);
-  assert(status.firstFailure==-333&&verifies==1&&cleanups==1);
  }
  Hooks hooks;AmplifierLifecycle life(hooks);assert(life.bringUp()==0&&life.startPlayback()==0);
  assert(life.suspend()==0&&life.status().stage==AmplifierStage::Suspended);

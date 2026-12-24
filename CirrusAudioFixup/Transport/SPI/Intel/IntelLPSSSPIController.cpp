@@ -1,38 +1,85 @@
-// Intel LPSS native-CS PIO transport. Hardware register behavior is described
-// by the references in LPSSSPIEngine.hpp; no Linux driver implementation is
-// included. Apple private SPI classes are not called or assumed ABI-compatible.
-#include "IntelLPSSSPIController.hpp"
+#include "Transport/SPI/Intel/IntelLPSSSPIController.hpp"
+#include "Core/RegisterBus.hpp"
+#include "Support/Delay.hpp"
 #include <kern/clock.h>
 #include <mach/mach_time.h>
 #if defined(KERNEL)
+#include "Diagnostics/PropertyPublishing.hpp"
 #include "Support/Logging.hpp"
 #include "Transport/SPI/SPIPowerClient.hpp"
 #endif
 
 namespace cirrus::transport::intel {
+    namespace {
+        // PCI configuration space.
+        constexpr uint8_t kPCIVendor = 0;
+        constexpr uint8_t kPCIDevice = 2;
+        constexpr uint16_t kMemorySpaceEnable = 1U << 1;
+        constexpr uint16_t kUnavailable16 = 0xffff;
+
+        // PMCSR register of the PCI power management capability.
+        constexpr uint8_t kPMCSROffset = 4;
+        constexpr uint16_t kPowerStateMask = 3;
+        constexpr uint16_t kPowerStateD3Hot = 3;
+        constexpr uint16_t kNoSoftReset = 1U << 3;
+        // Writing 1 clears this bit.
+        constexpr uint16_t kPMEStatus = 1U << 15;
+        constexpr uint32_t kD3HotRecoveryMs = 10;
+
+        constexpr uint64_t kPowerTimeoutMs = 30000;
+        constexpr unsigned kPendingReportInterval = 100;
+
+        enum PowerOrdinal : unsigned { kPowerOff, kPowerOn, kPowerStateCount };
+
+        uint64_t uptimeNs() {
+            uint64_t ns = 0;
+            absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
+            return ns;
+        }
+
+        // A capability needs eight bytes below the end of the configuration space.
+        bool hasPMCSR(uint8_t capability) { return capability && capability <= 0xf8; }
+
+#if defined(KERNEL)
+        constexpr unsigned kMaxBootEvents = 128;
+        constexpr size_t kDumpBytes = 32;
+
+        /* Writes up to *kDumpBytes* bytes as hexadecimal digits */
+        void formatBytes(char (&text)[kDumpBytes * 2 + 1], const uint8_t* bytes, size_t count) {
+            text[0] = '\0';
+            for (size_t i = 0; bytes && i < count && i < kDumpBytes; ++i) {
+                snprintf(text + i * 2, 3, "%02x", bytes[i]);
+            }
+        }
+
+        // Read of register 0 (device ID) or 4 (revision) with the 10-byte frame of the Cirrus Logic amplifiers.
+        bool isIdentityRead(const uint8_t* tx, size_t length) {
+            return tx && length == 10 && tx[0] == 0x80 && !tx[1] && !tx[2] && (tx[3] == 0 || tx[3] == 4) && !tx[4] && !tx[5];
+        }
+#endif
+    }
+
     void IntelLPSSSPIController::traceStage(IOService* owner, const char* stage, IOReturn result) {
 #if defined(KERNEL)
         if (gCirrusDebug) {
             if (owner) {
                 owner->setProperty("Cirrus_Intel_SPI_Stage", stage);
-                owner->setProperty("Cirrus_Intel_SPI_Stage_Return", uint64_t(uint32_t(result)), 32);
+                diagnostics::publishNumber(*owner, "Cirrus_Intel_SPI_Stage_Return", result);
                 auto* count = OSDynamicCast(OSNumber, owner->getProperty("Cirrus_SPI_Boot_Event_Count"));
                 const unsigned index = count ? count->unsigned32BitValue() : 0;
-                if (index < 128) {
+                if (index < kMaxBootEvents) {
                     char key[80]{}, value[192]{};
-                    uint64_t ns = 0;
-                    absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
                     snprintf(key, sizeof(key), "Cirrus_SPI_Boot_Event_%03u", index);
-                    snprintf(value, sizeof(value), "uptime_us=%llu stage=%s ret=0x%08x", static_cast<unsigned long long>(ns / 1000), stage,
-                             uint32_t(result));
+                    snprintf(value, sizeof(value), "uptime_us=%llu stage=%s ret=0x%08x", static_cast<unsigned long long>(uptimeNs() / 1000),
+                             stage, uint32_t(result));
                     owner->setProperty(key, value);
-                    owner->setProperty("Cirrus_SPI_Boot_Event_Count", uint64_t(index + 1), 32);
+                    diagnostics::publishNumber(*owner, "Cirrus_SPI_Boot_Event_Count", index + 1);
                 } else {
                     owner->setProperty("Cirrus_SPI_Boot_Event_Status", "PARTIAL_LIMIT");
                 }
                 if (result != kIOReturnSuccess && !owner->getProperty("Cirrus_SPI_First_Controller_Error")) {
                     owner->setProperty("Cirrus_SPI_First_Controller_Error", stage);
-                    owner->setProperty("Cirrus_SPI_First_Controller_Return", uint64_t(uint32_t(result)), 32);
+                    diagnostics::publishNumber(*owner, "Cirrus_SPI_First_Controller_Return", result);
                 }
             }
             CIRRUS_LOG("BOOT_FLOW Intel_SPI owner=%llu %s ret=0x%08X",
@@ -83,18 +130,18 @@ namespace cirrus::transport::intel {
         if (!capture || !owner) {
             return;
         }
-        const uint32_t count = accessCount < 64 ? uint32_t(accessCount) : 64;
+        const uint32_t count = accessCount < kMaxAccesses ? uint32_t(accessCount) : kMaxAccesses;
         owner->setProperty("Cirrus_SPI_MMIO_Total", accessCount, 64);
-        owner->setProperty("Cirrus_SPI_MMIO_Retained", uint64_t(count), 32);
-        owner->setProperty("Cirrus_SPI_MMIO_Status", accessCount > 64 ? "LAST_64" : "COMPLETE");
+        diagnostics::publishNumber(*owner, "Cirrus_SPI_MMIO_Retained", count);
+        owner->setProperty("Cirrus_SPI_MMIO_Status", accessCount > kMaxAccesses ? "LAST_64" : "COMPLETE");
         owner->setProperty("Cirrus_SPI_Engine_Last_Phase", lastPhase);
         if (firstFailedPhase) {
             owner->setProperty("Cirrus_SPI_Engine_First_Error", firstFailedPhase);
-            owner->setProperty("Cirrus_SPI_Engine_First_Return", uint64_t(uint32_t(firstPhaseReturn)), 32);
+            diagnostics::publishNumber(*owner, "Cirrus_SPI_Engine_First_Return", firstPhaseReturn);
         }
         for (uint32_t i = 0; i < count; ++i) {
             const uint64_t sequence = accessCount - count + i;
-            const auto& entry = accesses[sequence % 64];
+            const auto& entry = accesses[sequence % kMaxAccesses];
             char key[80]{}, value[128]{};
             snprintf(key, sizeof(key), "Cirrus_SPI_MMIO_%02u", i);
             snprintf(value, sizeof(value), "seq=%llu %s offset=0x%03x value=0x%08x", static_cast<unsigned long long>(sequence),
@@ -104,11 +151,7 @@ namespace cirrus::transport::intel {
 #endif
     }
 
-    uint64_t IntelLPSSSPIController::MMIOWindow::nowUs() {
-        uint64_t ns = 0;
-        absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
-        return ns / 1000;
-    }
+    uint64_t IntelLPSSSPIController::MMIOWindow::nowUs() { return uptimeNs() / 1000; }
     void IntelLPSSSPIController::MMIOWindow::stage(const char* phase, IOReturn result) {
         lastPhase = phase;
         if (result != kIOReturnSuccess && !firstFailedPhase) {
@@ -116,8 +159,7 @@ namespace cirrus::transport::intel {
             firstPhaseReturn = result;
         }
 #if defined(KERNEL)
-        // The engine may run under the transaction lock. Log only; do not acquire
-        // registry/property locks or evaluate firmware from this callback.
+        // Can run with the transaction lock held, so only log here.
         CIRRUS_LOG("BOOT_FLOW Intel_SPI owner=%llu %s ret=0x%08X", static_cast<unsigned long long>(owner ? owner->getRegistryEntryID() : 0),
                    phase, uint32_t(result));
 #else
@@ -128,24 +170,30 @@ namespace cirrus::transport::intel {
 
     IntelLPSSSPIController::~IntelLPSSSPIController() { shutdown(); }
 
+    bool IntelLPSSSPIController::identityMatches() const {
+        return mPCI && mPCI->configRead16(kPCIVendor) == kIntelVendorId && mPCI->configRead16(kPCIDevice) == mDeviceId;
+    }
+    uint8_t IntelLPSSSPIController::powerCapability() const {
+        uint8_t offset = 0;
+        (void)mPCI->findPCICapability(kIOPCIPowerManagementCapability, &offset);
+        return offset;
+    }
     bool IntelLPSSSPIController::pciIsD0() const {
-        if (!mPCI || mPCI->configRead16(0) != 0x8086 || mPCI->configRead16(2) != mDeviceId) {
+        if (!identityMatches()) {
             return false;
         }
-        uint8_t offset = 0;
-        // PMCSR is four bytes after the PM capability header. An absent PM
-        // capability means there is no PCI D-state register to inspect.
-        (void)mPCI->findPCICapability(kIOPCIPowerManagementCapability, &offset);
-        return !offset || (offset <= 0xf8 && (mPCI->configRead16(static_cast<uint8_t>(offset + 4)) & 3U) == 0);
+        const uint8_t offset = powerCapability();
+        return !offset || (hasPMCSR(offset) && (mPCI->configRead16(uint8_t(offset + kPMCSROffset)) & kPowerStateMask) == 0);
     }
+    bool IntelLPSSSPIController::memoryEnabled() const { return mPCI->configRead16(kIOPCIConfigCommand) & kMemorySpaceEnable; }
+    bool IntelLPSSSPIController::registersReady() const { return mWindow.base && pciIsD0() && memoryEnabled(); }
 
     void IntelLPSSSPIController::publishPowerSnapshot(const char* phase, unsigned attempt, IOReturn result, uint64_t startedNs) {
 #if defined(KERNEL)
         if (!gCirrusDebug || !mOwner || !mPCI) {
             return;
         }
-        uint64_t nowNs = 0;
-        absolutetime_to_nanoseconds(mach_absolute_time(), &nowNs);
+        const uint64_t nowNs = uptimeNs();
         char key[112]{};
         const auto number = [&](const char* field, uint64_t value) {
             snprintf(key, sizeof(key), "Cirrus_SPI_Power_%s_%s", phase, field);
@@ -156,26 +204,24 @@ namespace cirrus::transport::intel {
             mOwner->setProperty(key, value);
         };
         mOwner->setProperty("Cirrus_SPI_Power_Status", phase);
-        number("Deadline_MS", 30000);
+        number("Deadline_MS", kPowerTimeoutMs);
         number("Attempt", attempt);
         number("Elapsed_US", nowNs >= startedNs ? (nowNs - startedNs) / 1000 : 0);
         number("Return", uint32_t(result));
-        number("PCI_Identity", (uint32_t(mPCI->configRead16(0)) << 16) | mPCI->configRead16(2));
+        number("PCI_Identity", (uint32_t(mPCI->configRead16(kPCIVendor)) << 16) | mPCI->configRead16(kPCIDevice));
         number("PCI_Command", mPCI->configRead16(kIOPCIConfigCommand));
         number("BAR0", mPCI->configRead32(kIOPCIConfigBaseAddress0));
         number("BAR1", mPCI->configRead32(kIOPCIConfigBaseAddress0 + 4));
-        uint8_t pmOffset = 0;
-        (void)mPCI->findPCICapability(kIOPCIPowerManagementCapability, &pmOffset);
+        const uint8_t pmOffset = powerCapability();
         number("PM_Offset", pmOffset);
-        if (pmOffset && pmOffset <= 0xf8) {
-            number("PMCSR", mPCI->configRead16(uint8_t(pmOffset + 4)));
+        if (hasPMCSR(pmOffset)) {
+            number("PMCSR", mPCI->configRead16(uint8_t(pmOffset + kPMCSROffset)));
         }
         number("Parent_Capability", mPCI->currentCapability());
         number("Client_Capability", mPowerClient ? mPowerClient->currentCapability() : 0);
         number("Parent_Power_State", mPCI->getPowerState());
         number("Client_Power_State", mPowerClient ? mPowerClient->getPowerState() : 0);
-        // The PM tree connection, not the IOService attachment, establishes the
-        // domain grant. Snapshot both sides before teardown removes the client.
+        // The PCI device grants power through the power plane, not through the service plane.
         auto* connection = mPowerClient ? mPowerClient->getParentEntry(gIOPowerPlane) : nullptr;
         auto* powerParent = connection ? connection->getParentEntry(gIOPowerPlane) : nullptr;
         number("Client_In_Power_Plane", connection != nullptr);
@@ -188,18 +234,27 @@ namespace cirrus::transport::intel {
         if (mPCI->getPath(path, &length, gIOServicePlane)) {
             string("PCI_Path", path);
         }
-        // IOPowerManagement serializes live state. Retain sampled values instead.
         string("State_Evidence", "SAMPLED_API_VALUES_NOT_LIVE_PM_OBJECT");
         if (mPowerClient) {
             const auto callbacks = static_cast<CirrusSPIPowerClient*>(mPowerClient)->snapshot();
             number("Callback_Parent_ID", callbacks.parentId);
             number("Callback_Cancelled", callbacks.cancelled);
             string("PM_Gate_Context", "UNAVAILABLE_PUBLIC_LP64_API");
-            const char* names[]{"Initialized", "Registered", "Joined", "Vote", "SetState", "Completed"};
-            for (unsigned i = 0; i < 6; ++i) {
-                const auto& e = i < 4 ? callbacks.milestones[i] : i == 4 ? callbacks.setState : callbacks.completed;
+            using Milestone = CirrusSPIPowerClient::Milestone;
+            const struct {
+                const char* name;
+                const CirrusSPIPowerClient::Event& event;
+            } events[]{
+                {"Initialized", callbacks.milestone(Milestone::Initialized)},
+                {"Registered", callbacks.milestone(Milestone::Registered)},
+                {"Joined", callbacks.milestone(Milestone::Joined)},
+                {"Vote", callbacks.milestone(Milestone::Vote)},
+                {"SetState", callbacks.setState},
+                {"Completed", callbacks.completed},
+            };
+            for (const auto& [name, e] : events) {
                 char field[64]{}, value[256]{};
-                snprintf(field, sizeof(field), "Callback_%s", names[i]);
+                snprintf(field, sizeof(field), "Callback_%s", name);
                 snprintf(value, sizeof(value), "count=%u uptime_us=%llu thread=%llu ordinal=%llu device=%llu ret=0x%08x", e.count,
                          static_cast<unsigned long long>(e.uptimeUs), static_cast<unsigned long long>(e.threadId),
                          static_cast<unsigned long long>(e.ordinal), static_cast<unsigned long long>(e.deviceId), uint32_t(e.result));
@@ -214,9 +269,92 @@ namespace cirrus::transport::intel {
 #endif
     }
 
+    IOReturn IntelLPSSSPIController::createPowerClient() {
+        traceStage(mOwner, "POWER_CLIENT_ALLOC_BEGIN");
+#if defined(KERNEL)
+        mPowerClient = new CirrusSPIPowerClient;
+#else
+        mPowerClient = new IOService;
+#endif
+        traceStage(mOwner, "POWER_CLIENT_ALLOC_END", mPowerClient ? kIOReturnSuccess : kIOReturnNoMemory);
+        if (!mPowerClient) {
+            return kIOReturnNoMemory;
+        }
+        if (!mPowerClient->init()) {
+            mPowerClient->release();
+            mPowerClient = nullptr;
+            return kIOReturnNoMemory;
+        }
+        traceStage(mOwner, "POWER_CLIENT_ATTACH_BEGIN");
+        const bool attached = mPowerClient->attach(mPCI);
+        traceStage(mOwner, "POWER_CLIENT_ATTACH_END", attached ? kIOReturnSuccess : kIOReturnNotReady);
+        if (!attached) {
+            mPowerClient->release();
+            mPowerClient = nullptr;
+            return kIOReturnNotReady;
+        }
+        traceStage(mOwner, "POWER_CLIENT_INIT_BEGIN");
+        mPowerClient->PMinit();
+#if defined(KERNEL)
+        static_cast<CirrusSPIPowerClient*>(mPowerClient)->identifyParent(mPCI);
+        static_cast<CirrusSPIPowerClient*>(mPowerClient)->recordMilestone(CirrusSPIPowerClient::Milestone::Initialized);
+#endif
+        traceStage(mOwner, "POWER_CLIENT_INIT_END");
+        mPowerStates[kPowerOff].version = kIOPMPowerStateVersion1;
+        mPowerStates[kPowerOn].version = kIOPMPowerStateVersion1;
+        mPowerStates[kPowerOn].capabilityFlags = kIOPMPowerOn | kIOPMDeviceUsable;
+        mPowerStates[kPowerOn].inputPowerRequirement = kIOPMPowerOn;
+        traceStage(mOwner, "POWER_CLIENT_REGISTER_BEGIN");
+        auto result = mPowerClient->registerPowerDriver(mPowerClient, mPowerStates, kPowerStateCount);
+#if defined(KERNEL)
+        static_cast<CirrusSPIPowerClient*>(mPowerClient)->recordMilestone(CirrusSPIPowerClient::Milestone::Registered, result);
+#endif
+        traceStage(mOwner, "POWER_CLIENT_REGISTER_END", result);
+        if (result != kIOReturnSuccess) {
+            return result;
+        }
+        traceStage(mOwner, "POWER_CLIENT_JOIN_BEGIN");
+        mPCI->joinPMtree(mPowerClient);
+#if defined(KERNEL)
+        static_cast<CirrusSPIPowerClient*>(mPowerClient)->recordMilestone(CirrusSPIPowerClient::Milestone::Joined);
+#endif
+        traceStage(mOwner, "POWER_CLIENT_JOIN_END");
+        return kIOReturnSuccess;
+    }
+
+    IOReturn IntelLPSSSPIController::enterD0(uint8_t pmcsrOffset, uint16_t before, unsigned attempt) {
+        // Without No_Soft_Reset the function loses its configuration, including BAR0.
+        if ((before & kPowerStateMask) == kPowerStateD3Hot && !(before & kNoSoftReset)) {
+            publishPowerSnapshot("Rejected", attempt, kIOReturnNotReady, mPowerStartedNs);
+            traceStage(mOwner, "PCI_D0_CONFIG_RESTORE_REQUIRED", kIOReturnNotReady);
+            return kIOReturnNotReady;
+        }
+#if defined(KERNEL)
+        if (gCirrusDebug && mOwner) {
+            diagnostics::publishNumber(*mOwner, "Cirrus_Intel_SPI_PMCSR_Before_D0", before);
+        }
+#endif
+        traceStage(mOwner, "PCI_D0_TRANSITION_BEGIN");
+        publishPowerSnapshot("Transition_Before", attempt, kIOReturnSuccess, mPowerStartedNs);
+        mPCI->configWrite16(pmcsrOffset, before & uint16_t(~(kPMEStatus | kPowerStateMask)));
+        IOSleep(kD3HotRecoveryMs);
+#if defined(KERNEL)
+        if (gCirrusDebug && mOwner) {
+            diagnostics::publishNumber(*mOwner, "Cirrus_Intel_SPI_PMCSR_After_D0", mPCI->configRead16(pmcsrOffset));
+        }
+#endif
+        traceStage(mOwner, "PCI_D0_TRANSITION_END", pciIsD0() ? kIOReturnSuccess : kIOReturnNotReady);
+        publishPowerSnapshot("Transition_After", attempt, pciIsD0() ? kIOReturnSuccess : kIOReturnNotReady, mPowerStartedNs);
+        if (!pciIsD0()) {
+            return kIOReturnNotReady;
+        }
+        publishPowerSnapshot("Ready", attempt, kIOReturnSuccess, mPowerStartedNs);
+        traceStage(mOwner, "POWER_D0_READY");
+        return kIOReturnSuccess;
+    }
+
     IOReturn IntelLPSSSPIController::acquirePower() {
-        uint64_t nowNs = 0;
-        absolutetime_to_nanoseconds(mach_absolute_time(), &nowNs);
+        const uint64_t nowNs = uptimeNs();
         const bool newRequest = !mPowerPending;
         if (newRequest) {
             mPowerStartedNs = nowNs;
@@ -225,68 +363,22 @@ namespace cirrus::transport::intel {
             traceStage(mOwner, "POWER_REQUEST_BEGIN");
         }
         const uint64_t startedNs = mPowerStartedNs;
-        // Abort a pending request if the PCI function disappears or changes.
-        if (mPCI->configRead16(0) != 0x8086 || mPCI->configRead16(2) != mDeviceId) {
+        if (!identityMatches()) {
             mPowerPending = false;
             traceStage(mOwner, "PCI_IDENTITY_UNAVAILABLE_OR_CHANGED", kIOReturnNoDevice);
             publishPowerSnapshot("Rejected", mPowerSamples, kIOReturnNoDevice, startedNs);
             return kIOReturnNoDevice;
         }
         if (!mPowerClient) {
-            traceStage(mOwner, "POWER_CLIENT_ALLOC_BEGIN");
-#if defined(KERNEL)
-            mPowerClient = new CirrusSPIPowerClient;
-#else
-            mPowerClient = new IOService;
-#endif
-            traceStage(mOwner, "POWER_CLIENT_ALLOC_END", mPowerClient ? kIOReturnSuccess : kIOReturnNoMemory);
-            if (!mPowerClient) {
-                return kIOReturnNoMemory;
+            const auto created = createPowerClient();
+            if (created != kIOReturnSuccess) {
+                return created;
             }
-            if (!mPowerClient->init()) {
-                mPowerClient->release();
-                mPowerClient = nullptr;
-                return kIOReturnNoMemory;
-            }
-            traceStage(mOwner, "POWER_CLIENT_ATTACH_BEGIN");
-            const bool attached = mPowerClient->attach(mPCI);
-            traceStage(mOwner, "POWER_CLIENT_ATTACH_END", attached ? kIOReturnSuccess : kIOReturnNotReady);
-            if (!attached) {
-                mPowerClient->release();
-                mPowerClient = nullptr;
-                return kIOReturnNotReady;
-            }
-            traceStage(mOwner, "POWER_CLIENT_INIT_BEGIN");
-            mPowerClient->PMinit();
-#if defined(KERNEL)
-            static_cast<CirrusSPIPowerClient*>(mPowerClient)->identifyParent(mPCI);
-            static_cast<CirrusSPIPowerClient*>(mPowerClient)->recordMilestone(CirrusSPIPowerClient::Milestone::Initialized);
-#endif
-            traceStage(mOwner, "POWER_CLIENT_INIT_END");
-            mPowerStates[0].version = 1;
-            mPowerStates[1].version = 1;
-            mPowerStates[1].capabilityFlags = kIOPMPowerOn | kIOPMDeviceUsable;
-            mPowerStates[1].inputPowerRequirement = kIOPMPowerOn;
-            traceStage(mOwner, "POWER_CLIENT_REGISTER_BEGIN");
-            auto result = mPowerClient->registerPowerDriver(mPowerClient, mPowerStates, 2);
-#if defined(KERNEL)
-            static_cast<CirrusSPIPowerClient*>(mPowerClient)->recordMilestone(CirrusSPIPowerClient::Milestone::Registered, result);
-#endif
-            traceStage(mOwner, "POWER_CLIENT_REGISTER_END", result);
-            if (result != kIOReturnSuccess) {
-                return result;
-            }
-            traceStage(mOwner, "POWER_CLIENT_JOIN_BEGIN");
-            mPCI->joinPMtree(mPowerClient);
-#if defined(KERNEL)
-            static_cast<CirrusSPIPowerClient*>(mPowerClient)->recordMilestone(CirrusSPIPowerClient::Milestone::Joined);
-#endif
-            traceStage(mOwner, "POWER_CLIENT_JOIN_END");
         }
         if (newRequest) {
-            const auto result = mPowerClient->changePowerStateTo(1);
+            const auto result = mPowerClient->changePowerStateTo(kPowerOn);
 #if defined(KERNEL)
-            static_cast<CirrusSPIPowerClient*>(mPowerClient)->recordMilestone(CirrusSPIPowerClient::Milestone::Vote, result, 1);
+            static_cast<CirrusSPIPowerClient*>(mPowerClient)->recordMilestone(CirrusSPIPowerClient::Milestone::Vote, result, kPowerOn);
 #endif
             traceStage(mOwner, "POWER_REQUEST_END", result);
             publishPowerSnapshot("Requested", 0, result, startedNs);
@@ -295,91 +387,50 @@ namespace cirrus::transport::intel {
             }
             mPowerPending = true;
         }
-        // The owner polls from its workloop while the PM request remains queued.
         const unsigned attempt = mPowerSamples++;
-        {
-            const auto capability = mPowerClient->currentCapability();
-            const bool domainReady = (capability & kIOPMDeviceUsable) != 0;
+        const auto capability = mPowerClient->currentCapability();
+        const bool domainReady = (capability & kIOPMDeviceUsable) != 0;
 #if defined(KERNEL)
-            // Preserve the last power sample before failure cleanup removes the client.
-            if (gCirrusDebug && mOwner && (attempt == 0 || domainReady)) {
-                mOwner->setProperty("Cirrus_SPI_Power_Wait_Attempts", uint64_t(attempt + 1), 32);
-                mOwner->setProperty("Cirrus_SPI_Power_Client_Capability", uint64_t(capability), 32);
-                mOwner->setProperty("Cirrus_SPI_Power_Parent_Capability", uint64_t(mPCI->currentCapability()), 32);
-                uint8_t pmOffset = 0;
-                (void)mPCI->findPCICapability(kIOPCIPowerManagementCapability, &pmOffset);
-                if (pmOffset && pmOffset <= 0xf8) {
-                    mOwner->setProperty("Cirrus_SPI_Power_Wait_PMCSR", uint64_t(mPCI->configRead16(uint8_t(pmOffset + 4))), 32);
-                }
-                mOwner->setProperty("Cirrus_SPI_Power_Wait_Reason", domainReady ? "WAITING_PCI_D0" : "WAITING_DOMAIN_GRANT");
+        if (gCirrusDebug && mOwner && (attempt == 0 || domainReady)) {
+            diagnostics::publishNumber(*mOwner, "Cirrus_SPI_Power_Wait_Attempts", attempt + 1);
+            diagnostics::publishNumber(*mOwner, "Cirrus_SPI_Power_Client_Capability", capability);
+            diagnostics::publishNumber(*mOwner, "Cirrus_SPI_Power_Parent_Capability", mPCI->currentCapability());
+            const uint8_t pmOffset = powerCapability();
+            if (hasPMCSR(pmOffset)) {
+                diagnostics::publishNumber(*mOwner, "Cirrus_SPI_Power_Wait_PMCSR", mPCI->configRead16(uint8_t(pmOffset + kPMCSROffset)));
+            }
+            mOwner->setProperty("Cirrus_SPI_Power_Wait_Reason", domainReady ? "WAITING_PCI_D0" : "WAITING_DOMAIN_GRANT");
+        }
+#endif
+        if (domainReady && pciIsD0()) {
+#if defined(KERNEL)
+            if (gCirrusDebug && mOwner) {
+                mOwner->setProperty("Cirrus_SPI_Power_Wait_Reason", "READY");
             }
 #endif
-            if (domainReady && pciIsD0()) {
-#if defined(KERNEL)
-                if (gCirrusDebug && mOwner) {
-                    mOwner->setProperty("Cirrus_SPI_Power_Wait_Reason", "READY");
-                }
-#endif
-                traceStage(mOwner, "POWER_D0_READY");
-                publishPowerSnapshot("Ready", attempt + 1, kIOReturnSuccess, startedNs);
-                mPowerPending = false;
-                return kIOReturnSuccess;
-            }
-            // Firmware can leave PMCSR in D3hot while IOPCIFamily already reports
-            // its logical On state (observed on the target). A PM vote alone then
-            // need not cause a physical transition. Only after the child has been
-            // granted power, request D0 through the standard PCI PM capability.
-            // Preserve other control bits and never write 1 to W1C PME_Status.
-            if (domainReady && mPCI->configRead16(0) == 0x8086 && mPCI->configRead16(2) == mDeviceId) {
-                uint8_t offset = 0;
-                (void)mPCI->findPCICapability(kIOPCIPowerManagementCapability, &offset);
-                if (offset && offset <= 0xf8) {
-                    const auto pmcsrOffset = uint8_t(offset + 4);
-                    const uint16_t before = mPCI->configRead16(pmcsrOffset);
-                    if (before != 0xffff && (before & 3U)) {
-                        // A D3hot exit may reset configuration unless the function
-                        // advertises No_Soft_Reset. Do not reuse cached BAR resources
-                        // on such hardware without a PCI-family restore contract.
-                        if ((before & 3U) == 3U && !(before & 8U)) {
-                            publishPowerSnapshot("Rejected", attempt + 1, kIOReturnNotReady, startedNs);
-                            traceStage(mOwner, "PCI_D0_CONFIG_RESTORE_REQUIRED", kIOReturnNotReady);
-                            mPowerPending = false;
-                            return kIOReturnNotReady;
-                        }
-#if defined(KERNEL)
-                        if (gCirrusDebug && mOwner) {
-                            mOwner->setProperty("Cirrus_Intel_SPI_PMCSR_Before_D0", uint64_t(before), 32);
-                        }
-#endif
-                        traceStage(mOwner, "PCI_D0_TRANSITION_BEGIN");
-                        publishPowerSnapshot("Transition_Before", attempt + 1, kIOReturnSuccess, startedNs);
-                        mPCI->configWrite16(pmcsrOffset, before & uint16_t(~0x8003U));
-                        // D3hot -> D0 requires recovery before BAR/MMIO access.
-                        IOSleep(10);
-#if defined(KERNEL)
-                        if (gCirrusDebug && mOwner) {
-                            mOwner->setProperty("Cirrus_Intel_SPI_PMCSR_After_D0", uint64_t(mPCI->configRead16(pmcsrOffset)), 32);
-                        }
-#endif
-                        traceStage(mOwner, "PCI_D0_TRANSITION_END", pciIsD0() ? kIOReturnSuccess : kIOReturnNotReady);
-                        publishPowerSnapshot("Transition_After", attempt + 1, pciIsD0() ? kIOReturnSuccess : kIOReturnNotReady, startedNs);
-                        // Request D0 once per acquisition.
-                        mPowerPending = false;
-                        if (!pciIsD0()) {
-                            return kIOReturnNotReady;
-                        }
-                        publishPowerSnapshot("Ready", attempt + 1, kIOReturnSuccess, startedNs);
-                        traceStage(mOwner, "POWER_D0_READY");
-                        return kIOReturnSuccess;
-                    }
+            traceStage(mOwner, "POWER_D0_READY");
+            publishPowerSnapshot("Ready", attempt + 1, kIOReturnSuccess, startedNs);
+            mPowerPending = false;
+            return kIOReturnSuccess;
+        }
+        // The firmware can leave the function in D3hot although IOPCIFamily already
+        // reports it as on. The power request alone does not change that.
+        if (domainReady && identityMatches()) {
+            const uint8_t offset = powerCapability();
+            if (hasPMCSR(offset)) {
+                const auto pmcsrOffset = uint8_t(offset + kPMCSROffset);
+                const uint16_t pmcsr = mPCI->configRead16(pmcsrOffset);
+                if (pmcsr != kUnavailable16 && (pmcsr & kPowerStateMask)) {
+                    mPowerPending = false;
+                    return enterD0(pmcsrOffset, pmcsr, attempt + 1);
                 }
             }
         }
-        if (nowNs - startedNs < 30000000000ULL) {
+        if (nowNs - startedNs < kPowerTimeoutMs * 1000000) {
             if (attempt == 0) {
                 traceStage(mOwner, "POWER_DOMAIN_PENDING");
             }
-            if (attempt % 100 == 0) {
+            if (attempt % kPendingReportInterval == 0) {
                 publishPowerSnapshot("Pending", attempt + 1, kIOReturnNotReady, startedNs);
             }
             return kIOReturnNotReady;
@@ -389,7 +440,7 @@ namespace cirrus::transport::intel {
         if (gCirrusDebug && mOwner) {
             const auto callbacks = static_cast<CirrusSPIPowerClient*>(mPowerClient)->snapshot();
             const char* blocker = "PCI_DSTATE_NOT_D0";
-            if (mPCI->configRead16(0) != 0x8086 || mPCI->configRead16(2) != mDeviceId) {
+            if (!identityMatches()) {
                 blocker = "PCI_IDENTITY_UNAVAILABLE_OR_CHANGED";
             } else if (grantMissing) {
                 if (!mPowerClient->getParentEntry(gIOPowerPlane)) {
@@ -442,10 +493,10 @@ namespace cirrus::transport::intel {
         }
         traceStage(owner, "PCI_IDENTITY_BEGIN");
         LPSSSPIProfile profile{};
-        if (!lookupLPSSSPIProfile(pci->configRead16(0), pci->configRead16(2), profile)) {
+        if (!lookupLPSSSPIProfile(pci->configRead16(kPCIVendor), pci->configRead16(kPCIDevice), profile)) {
             return reject("INTEL_CONTROLLER_ID_UNSUPPORTED", kIOReturnUnsupported);
         }
-        mDeviceId = pci->configRead16(2);
+        mDeviceId = pci->configRead16(kPCIDevice);
         mProfile = profile;
         traceStage(owner, "PCI_IDENTITY_END");
         mLock = IOLockAlloc();
@@ -455,8 +506,7 @@ namespace cirrus::transport::intel {
         mPCI = pci;
         mPCI->retain();
         mOwner = owner;
-        // Refuse controllers already opened by another client; a second SPI
-        // owner could corrupt transfers even if our own lock is held.
+        // Another client would corrupt the transfers, so the controller must not be open already.
         traceStage(owner, "PCI_OPEN_BEGIN");
         if (mPCI->isOpen() || !mPCI->open(mOwner)) {
             mPCI->release();
@@ -469,18 +519,28 @@ namespace cirrus::transport::intel {
         traceStage(owner, "PCI_OPEN_END");
 #if defined(KERNEL)
         if (gCirrusDebug) {
-            uint8_t pmOffset = 0;
-            (void)mPCI->findPCICapability(kIOPCIPowerManagementCapability, &pmOffset);
-            owner->setProperty("Cirrus_Intel_SPI_PM_Capability_Offset", uint64_t(pmOffset), 32);
-            if (pmOffset && pmOffset <= 0xf8) {
-                owner->setProperty("Cirrus_Intel_SPI_PMCSR", uint64_t(mPCI->configRead16(uint8_t(pmOffset + 4))), 32);
+            const uint8_t pmOffset = powerCapability();
+            diagnostics::publishNumber(*owner, "Cirrus_Intel_SPI_PM_Capability_Offset", pmOffset);
+            if (hasPMCSR(pmOffset)) {
+                diagnostics::publishNumber(*owner, "Cirrus_Intel_SPI_PMCSR", mPCI->configRead16(uint8_t(pmOffset + kPMCSROffset)));
             }
-            owner->setProperty("Cirrus_Intel_SPI_PCI_Command", uint64_t(mPCI->configRead16(kIOPCIConfigCommand)), 32);
-            owner->setProperty("Cirrus_SPI_PCI_BAR0_Before", uint64_t(mPCI->configRead32(kIOPCIConfigBaseAddress0)), 32);
-            owner->setProperty("Cirrus_SPI_PCI_BAR1_Before", uint64_t(mPCI->configRead32(kIOPCIConfigBaseAddress0 + 4)), 32);
+            diagnostics::publishNumber(*owner, "Cirrus_Intel_SPI_PCI_Command", mPCI->configRead16(kIOPCIConfigCommand));
+            diagnostics::publishNumber(*owner, "Cirrus_SPI_PCI_BAR0_Before", mPCI->configRead32(kIOPCIConfigBaseAddress0));
+            diagnostics::publishNumber(*owner, "Cirrus_SPI_PCI_BAR1_Before", mPCI->configRead32(kIOPCIConfigBaseAddress0 + 4));
         }
 #endif
         return continueBind();
+    }
+
+    IOReturn IntelLPSSSPIController::restoreEngine() {
+        if (mWindow.base && pciIsD0()) {
+            mPCI->setMemoryEnable(true);
+            if (memoryEnabled()) {
+                return mEngine.resume();
+            }
+        }
+        mEngine.markOffline();
+        return kIOReturnNotReady;
     }
 
     IOReturn IntelLPSSSPIController::continueBind() {
@@ -506,17 +566,7 @@ namespace cirrus::transport::intel {
                 return reject("INTEL_CONTROLLER_POWER_REQUEST_FAILED", powerResult);
             }
             IOLockLock(mLock);
-            IOReturn result = kIOReturnNotReady;
-            if (mWindow.base && pciIsD0()) {
-                mPCI->setMemoryEnable(true);
-                if (mPCI->configRead16(kIOPCIConfigCommand) & 2U) {
-                    result = mEngine.resume();
-                } else {
-                    mEngine.markOffline();
-                }
-            } else {
-                mEngine.markOffline();
-            }
+            const IOReturn result = restoreEngine();
             if (result == kIOReturnSuccess) {
                 mSuspended = false;
             }
@@ -535,17 +585,17 @@ namespace cirrus::transport::intel {
             shutdown();
             return reject("INTEL_CONTROLLER_POWER_REQUEST_FAILED", powerResult);
         }
-        mMemoryWasEnabled = (mPCI->configRead16(kIOPCIConfigCommand) & 2U) != 0;
+        mMemoryWasEnabled = memoryEnabled();
         mPCI->setMemoryEnable(true);
         mMemoryChanged = true;
 #if defined(KERNEL)
         if (gCirrusDebug) {
-            owner->setProperty("Cirrus_SPI_PCI_BAR0_After", uint64_t(mPCI->configRead32(kIOPCIConfigBaseAddress0)), 32);
-            owner->setProperty("Cirrus_SPI_PCI_BAR1_After", uint64_t(mPCI->configRead32(kIOPCIConfigBaseAddress0 + 4)), 32);
-            owner->setProperty("Cirrus_SPI_PCI_Command_After", uint64_t(mPCI->configRead16(kIOPCIConfigCommand)), 32);
+            diagnostics::publishNumber(*owner, "Cirrus_SPI_PCI_BAR0_After", mPCI->configRead32(kIOPCIConfigBaseAddress0));
+            diagnostics::publishNumber(*owner, "Cirrus_SPI_PCI_BAR1_After", mPCI->configRead32(kIOPCIConfigBaseAddress0 + 4));
+            diagnostics::publishNumber(*owner, "Cirrus_SPI_PCI_Command_After", mPCI->configRead16(kIOPCIConfigCommand));
         }
 #endif
-        if (!(mPCI->configRead16(kIOPCIConfigCommand) & 2U)) {
+        if (!memoryEnabled()) {
             shutdown();
             return reject("INTEL_CONTROLLER_MEMORY_ENABLE_FAILED", kIOReturnNotReady);
         }
@@ -555,8 +605,6 @@ namespace cirrus::transport::intel {
 #if defined(KERNEL)
         if (gCirrusDebug && mMap) {
             owner->setProperty("Cirrus_Intel_SPI_BAR0_Length", uint64_t(mMap->getLength()), 64);
-        }
-        if (gCirrusDebug && mMap) {
             owner->setProperty("Cirrus_SPI_BAR_Physical", uint64_t(mMap->getPhysicalAddress()), 64);
         }
 #endif
@@ -580,9 +628,9 @@ namespace cirrus::transport::intel {
         traceStage(owner, "MMIO_INITIALIZE_BEGIN");
         IOReturn result = mEngine.initialize(mProfile);
 #if defined(KERNEL)
-        owner->setProperty("Cirrus_SPI_Clock_Initial", uint64_t(mEngine.initialClock()), 32);
-        owner->setProperty("Cirrus_SPI_Clock_Prepared", uint64_t(mEngine.preparedClock()), 32);
-        owner->setProperty("Cirrus_SPI_Clock_Gate_Initial", uint64_t(mEngine.initialClockGate()), 32);
+        diagnostics::publishNumber(*owner, "Cirrus_SPI_Clock_Initial", mEngine.initialClock());
+        diagnostics::publishNumber(*owner, "Cirrus_SPI_Clock_Prepared", mEngine.preparedClock());
+        diagnostics::publishNumber(*owner, "Cirrus_SPI_Clock_Gate_Initial", mEngine.initialClockGate());
         owner->setProperty("Cirrus_SPI_Clock_Rate_Source", "PROGRAMMED_DIVIDER_NOT_MEASURED");
 #endif
         mWindow.initializing = false;
@@ -611,8 +659,8 @@ namespace cirrus::transport::intel {
         mChipSelects.publishGPIOGroupEvidence();
         traceStage(mOwner, level ? "GPIO_GROUP_HIGH_END" : "GPIO_GROUP_LOW_END", result);
         if (mOwner) {
-            mOwner->setProperty("Cirrus_SPI_GPIO_Group_Level", uint64_t(level), 32);
-            mOwner->setProperty("Cirrus_SPI_GPIO_Group_Return", uint64_t(uint32_t(result)), 32);
+            diagnostics::publishNumber(*mOwner, "Cirrus_SPI_GPIO_Group_Level", level);
+            diagnostics::publishNumber(*mOwner, "Cirrus_SPI_GPIO_Group_Return", result);
         }
         return result;
     }
@@ -647,15 +695,10 @@ namespace cirrus::transport::intel {
             "cs_active=0x%08x cs_final=0x%08x",
             e.clock, e.reset, e.gate, e.status, e.control0, e.control1, e.timeout, e.protocol, e.csInactive, e.csActive, e.csFinal);
         publish("Registers", value);
-        char bytes[65]{};
-        for (size_t i = 0; i < e.length && i < sizeof(e.tx); ++i) {
-            snprintf(bytes + i * 2, 3, "%02x", e.tx[i]);
-        }
+        char bytes[kDumpBytes * 2 + 1];
+        formatBytes(bytes, e.tx, e.length);
         publish("TX", bytes);
-        bytes[0] = 0;
-        for (size_t i = 0; i < e.received && i < sizeof(e.rx); ++i) {
-            snprintf(bytes + i * 2, 3, "%02x", e.rx[i]);
-        }
+        formatBytes(bytes, e.rx, e.received);
         publish("RX", bytes);
 #else
         (void)prefix;
@@ -665,17 +708,15 @@ namespace cirrus::transport::intel {
 
     IOReturn IntelLPSSSPIController::writeSequence(const SPIEndpoint& endpoint, const uint8_t* frames, size_t frameBytes, size_t count,
                                                    uint32_t delayUs) {
-        // Bound the time the reset sequence can exclude all other bus clients.
-        constexpr uint32_t maxSequenceDelayUs = 100000;
         if (!frames || !frameBytes || frameBytes > maxTransferBytes() || !count || count > maxTransferBytes() / frameBytes ||
-            uint64_t(count) * delayUs > maxSequenceDelayUs) {
+            uint64_t(count) * delayUs > core::kMaxSequenceDelayUs) {
             return kIOReturnBadArgument;
         }
         if (!mLock) {
             return kIOReturnNotReady;
         }
 #if defined(KERNEL)
-        // Power validation may enter AML and must precede the transaction lock.
+        // Evaluates ACPI methods, so it must run before the transaction lock is taken.
         const auto powerResult = mChipSelects.validatePower();
         if (powerResult != kIOReturnSuccess) {
             return powerResult;
@@ -683,7 +724,7 @@ namespace cirrus::transport::intel {
 #endif
         IOLockLock(mLock);
         IOReturn result = kIOReturnNotReady;
-        if (mWindow.base && pciIsD0() && (mPCI->configRead16(kIOPCIConfigCommand) & 2U)) {
+        if (registersReady()) {
             result = kIOReturnSuccess;
             for (size_t i = 0; i < count; ++i) {
                 IOReturn transferResult;
@@ -699,15 +740,8 @@ namespace cirrus::transport::intel {
                 if (result == kIOReturnSuccess) {
                     result = transferResult;
                 }
-                // CS35L56 requires the following PING even if SYSTEM_RESET failed.
-                // Preserve the first error, and retain the bus through every delay.
-                if (delayUs) {
-                    if (delayUs < 1000) {
-                        IODelay(delayUs);
-                    } else {
-                        IOSleep(delayUs / 1000 + (delayUs % 1000 != 0));
-                    }
-                }
+                // Continue after an error: a CS35L56 reset needs the frame that follows it.
+                support::delayUs(delayUs);
             }
         }
         IOLockUnlock(mLock);
@@ -730,8 +764,7 @@ namespace cirrus::transport::intel {
 #endif
         }
 #if defined(KERNEL)
-        // Lifecycle is serialized by the service owner. Never enter AML while
-        // holding the transaction lock, including on read-only identity probes.
+        // Evaluates ACPI methods, so it must run before the transaction lock is taken.
         const auto powerResult = mChipSelects.validatePower();
         if (powerResult != kIOReturnSuccess) {
             if (trace) {
@@ -758,7 +791,7 @@ namespace cirrus::transport::intel {
         LPSSSPIEngine::TransactionEvidence transaction{}, firstFailure{}, firstCS{};
         bool engineAttempted = false;
 #endif
-        if (mWindow.base && pciIsD0() && (mPCI->configRead16(kIOPCIConfigCommand) & 2U)) {
+        if (registersReady()) {
 #if defined(KERNEL)
             result = mChipSelects.validateOutputs();
             if (result == kIOReturnSuccess) {
@@ -770,8 +803,7 @@ namespace cirrus::transport::intel {
 #endif
         }
 #if defined(KERNEL)
-        // Copy while serialized; publish properties only after dropping the SPI
-        // lock. No extra FIFO reads or bus transactions are made for diagnostics.
+        // Copy the records under the lock and publish them after releasing it.
         if (gCirrusDebug && engineAttempted) {
             transaction = mEngine.lastTransaction();
             firstFailure = mEngine.firstFailure();
@@ -799,10 +831,8 @@ namespace cirrus::transport::intel {
                 snprintf(prefix, sizeof(prefix), "Cirrus_SPI_CS_%u_FirstFrame", endpoint.chipSelect);
                 publishTransactionEvidence(prefix, firstCS);
             }
-            // Keep one exact identity frame per endpoint/rate, even if a successful
-            // all-zero response is not a transport error. Repeats cannot erase it.
-            if (transaction.valid && tx && length == 10 && tx[0] == 0x80 && !tx[1] && !tx[2] && (tx[3] == 0 || tx[3] == 4) && !tx[4] &&
-                !tx[5]) {
+            // Keep the first ID read of each device and clock.
+            if (transaction.valid && isIdentityRead(tx, length)) {
                 char prefix[96]{}, key[112]{};
                 snprintf(prefix, sizeof(prefix), "Cirrus_SPI_CS_%u_Hz_%u_ID_%u", endpoint.chipSelect, endpoint.clockHz, unsigned(tx[3]));
                 snprintf(key, sizeof(key), "%s_Phase", prefix);
@@ -817,38 +847,28 @@ namespace cirrus::transport::intel {
 #if defined(KERNEL)
             mChipSelects.publishEvidence();
             if (gCirrusDebug && mOwner) {
-                mOwner->setProperty("Cirrus_SPI_Transfer_CS", uint64_t(endpoint.chipSelect), 32);
-                mOwner->setProperty("Cirrus_SPI_Transfer_Hz", uint64_t(endpoint.clockHz), 32);
-                mOwner->setProperty("Cirrus_SPI_Transfer_Mode", uint64_t(endpoint.mode), 32);
+                diagnostics::publishNumber(*mOwner, "Cirrus_SPI_Transfer_CS", endpoint.chipSelect);
+                diagnostics::publishNumber(*mOwner, "Cirrus_SPI_Transfer_Hz", endpoint.clockHz);
+                diagnostics::publishNumber(*mOwner, "Cirrus_SPI_Transfer_Mode", endpoint.mode);
                 mOwner->setProperty("Cirrus_SPI_Transfer_Bytes", uint64_t(length), 64);
-                mOwner->setProperty("Cirrus_SPI_Transfer_Return", uint64_t(uint32_t(result)), 32);
-                char header[65]{};
-                if (tx) {
-                    for (size_t i = 0; i < length && i < 32; ++i) {
-                        snprintf(header + i * 2, 3, "%02x", tx[i]);
-                    }
-                }
+                diagnostics::publishNumber(*mOwner, "Cirrus_SPI_Transfer_Return", result);
+                char header[kDumpBytes * 2 + 1], incoming[kDumpBytes * 2 + 1], key[80]{};
+                formatBytes(header, tx, length);
+                // The buffer is undefined after a failed transfer.
+                formatBytes(incoming, result == kIOReturnSuccess ? rx : nullptr, length);
                 mOwner->setProperty("Cirrus_SPI_Transfer_TX_First32", header);
-                char incoming[65]{}, key[80]{};
-                if (rx && result == kIOReturnSuccess) {
-                    for (size_t i = 0; i < length && i < 32; ++i) {
-                        snprintf(incoming + i * 2, 3, "%02x", rx[i]);
-                    }
-                }
                 mOwner->setProperty("Cirrus_SPI_Transfer_RX_First32", incoming);
                 mOwner->setProperty("Cirrus_SPI_Transfer_RX_Status", !rx                          ? "NOT_REQUESTED"
                                                                      : result == kIOReturnSuccess ? "COMPLETE"
                                                                                                   : "TRANSFER_FAILED");
-                mOwner->setProperty("Cirrus_SPI_Transfer_Actual_Hz", uint64_t(mEngine.actualClockHz()), 32);
-                // Keep the first frame for each endpoint instead of overwriting
-                // CS0 evidence when CS1 is probed. Failed buffers are never read.
+                diagnostics::publishNumber(*mOwner, "Cirrus_SPI_Transfer_Actual_Hz", mEngine.actualClockHz());
                 if (trace) {
                     snprintf(key, sizeof(key), "Cirrus_SPI_CS_%u_First_TX", endpoint.chipSelect);
                     mOwner->setProperty(key, header);
                     snprintf(key, sizeof(key), "Cirrus_SPI_CS_%u_First_RX", endpoint.chipSelect);
                     mOwner->setProperty(key, incoming);
                     snprintf(key, sizeof(key), "Cirrus_SPI_CS_%u_First_Return", endpoint.chipSelect);
-                    mOwner->setProperty(key, uint64_t(uint32_t(result)), 32);
+                    diagnostics::publishNumber(*mOwner, key, result);
                 }
             }
 #endif
@@ -864,13 +884,12 @@ namespace cirrus::transport::intel {
             return false;
         }
 #if defined(KERNEL)
-        // Firmware evaluation may sleep or acquire the ACPI interpreter lock.
         if (mChipSelects.validatePower() != kIOReturnSuccess) {
             return false;
         }
 #endif
         IOLockLock(mLock);
-        bool ready = mWindow.base && pciIsD0() && (mPCI->configRead16(kIOPCIConfigCommand) & 2U) && mEngine.accessible();
+        bool ready = registersReady() && mEngine.accessible();
 #if defined(KERNEL)
         if (ready && mChipSelects.validateOutputs() != kIOReturnSuccess) {
             ready = false;
@@ -885,9 +904,8 @@ namespace cirrus::transport::intel {
             return;
         }
         IOLockLock(mLock);
-        // The owner calls this before PCI D3. If PCI is already inaccessible,
-        // only mark offline: never issue MMIO against a powered-down function.
-        if (mWindow.base && pciIsD0() && (mPCI->configRead16(kIOPCIConfigCommand) & 2U)) {
+        // The function may already be powered down. Its registers must not be accessed then.
+        if (registersReady()) {
             mEngine.suspend();
         } else {
             mEngine.markOffline();
@@ -896,7 +914,7 @@ namespace cirrus::transport::intel {
         IOLockUnlock(mLock);
         mPowerPending = false;
         if (mPowerClient) {
-            (void)mPowerClient->changePowerStateTo(0);
+            (void)mPowerClient->changePowerStateTo(kPowerOff);
         }
     }
 
@@ -928,25 +946,15 @@ namespace cirrus::transport::intel {
         }
 #endif
         IOLockLock(mLock);
-        IOReturn result = kIOReturnNotReady;
-        if (mWindow.base && pciIsD0()) {
-            mPCI->setMemoryEnable(true);
-            if (mPCI->configRead16(kIOPCIConfigCommand) & 2U) {
-                result = mEngine.resume();
-            } else {
-                mEngine.markOffline();
-            }
+        IOReturn result = restoreEngine();
 #if defined(KERNEL)
-            if (result == kIOReturnSuccess) {
-                result = mChipSelects.validateOutputs();
-            }
-            if (result != kIOReturnSuccess) {
-                mEngine.markOffline();
-            }
-#endif
-        } else {
+        if (result == kIOReturnSuccess) {
+            result = mChipSelects.validateOutputs();
+        }
+        if (result != kIOReturnSuccess) {
             mEngine.markOffline();
         }
+#endif
         if (result == kIOReturnSuccess) {
             mSuspended = false;
         }
@@ -960,20 +968,17 @@ namespace cirrus::transport::intel {
         mPowerPending = false;
         mSuspended = false;
         traceStage(mOwner, "SHUTDOWN_BEGIN");
-        // The owner must have stopped and joined all callers before this method;
-        // freeing a lock while another caller waits on it is not safe.
         if (mLock) {
             IOLockLock(mLock);
         }
-        if (mWindow.base && pciIsD0() && (mPCI->configRead16(kIOPCIConfigCommand) & 2U)) {
+        if (registersReady()) {
             mEngine.shutdown();
         } else {
             mEngine.abandon();
         }
         mWindow.base = nullptr;
         mWindow.owner = nullptr;
-        // All borrowers were joined by the owner. Provider close/release may enter
-        // IOKit or firmware: do not call them under our private transaction lock.
+        // Closing the providers can call into IOKit and ACPI, so do it without the lock.
         if (mLock) {
             IOLockUnlock(mLock);
         }

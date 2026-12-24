@@ -1,18 +1,30 @@
 // HDA stream-format decoding and the playback format gate.
-// The gate accepts the clock and slot timing used by the current CS35L41
-// profile. Decoding another rate does not make that rate safe for playback.
-// See LICENSE for distribution terms.
+// The gate accepts 48 kHz PCM, which is the rate the amplifier clocks are set up for. Decoding another rate does not make that rate safe
+// for playback. See LICENSE for distribution terms.
 #pragma once
 
 #include <stdint.h>
 
 namespace cirrus::platform::hda {
 
+    // The vendor ID of a PCI device that has been removed or powered off reads as all ones.
+    constexpr uint16_t kUnavailablePCIVendor = 0xFFFF;
+
+    // HD Audio controller registers, as offsets into the BAR.
     namespace registers {
+        // Offset of the BAR in PCI configuration space.
+        constexpr uint8_t kBarOffset = 0x10;
+        constexpr uint32_t kGlobalCapabilities = 0x00;
+        constexpr uint32_t kGlobalControl = 0x08;
+        constexpr uint32_t kGlobalControlRunning = 1U << 0;
         constexpr uint32_t kStreamDescriptorBase = 0x80;
         constexpr uint32_t kStreamDescriptorStride = 0x20;
         constexpr uint32_t kStreamControl = 0x00;
-        constexpr uint32_t kStreamStatus = 0x03;
+        constexpr uint32_t kStreamFormat = 0x12;
+        constexpr uint32_t kStreamReset = 1U << 0;
+        constexpr uint32_t kStreamRun = 1U << 1;
+        // Direction of a bidirectional stream: set for output.
+        constexpr uint32_t kStreamOutputDirection = 1U << 19;
     }
 
     class HDAStreamWatcher {
@@ -37,6 +49,9 @@ namespace cirrus::platform::hda {
             return rate;
         }
 
+        static unsigned decodeChannelCount(uint16_t format) { return (format & 15U) + 1; }
+
+        /* @return The sample size in bits, or 0 for a reserved encoding */
         static uint8_t decodeBitsPerSample(uint16_t format) {
             switch ((format >> 4) & 0x07) {
             case 0:

@@ -1,4 +1,3 @@
-// Bounded, data-only package evidence. Never retain firmware device references.
 #pragma once
 #include <IOKit/IOLib.h>
 #include <IOKit/IOService.h>
@@ -8,8 +7,24 @@
 #include <libkern/c++/OSString.h>
 #include <string.h>
 namespace cirrus::diagnostics {
+    /* Publishes the contents of an evaluated ACPI object as text properties
+     *
+     * Every node of the package tree becomes one *prefix_Node_nnn* property. Device
+     * references are named by type only and never retained.
+     */
     class ACPIObjectEvidence {
+        static constexpr unsigned kMaxNodes = 256;
+        static constexpr unsigned kMaxDepth = 6;
+        static constexpr size_t kMaxDataBytes = 64;
+        static constexpr size_t kMaxStringBytes = 128;
+
       public:
+        /* Publishes *object* on *owner*
+         * @prefix Start of every property name
+         *
+         * *prefix_Nodes* holds the number of nodes. *prefix_Status* is COMPLETE, or
+         * PARTIAL_LIMIT if the object exceeded one of the limits above.
+         */
         static void publish(IOService* owner, const char* prefix, OSObject* object) {
             unsigned count = 0;
             bool partial = false;
@@ -24,7 +39,7 @@ namespace cirrus::diagnostics {
       private:
         static void node(IOService* owner, const char* prefix, OSObject* object, const char* path, unsigned depth, unsigned& count,
                          bool& partial) {
-            if (count >= 256 || depth > 6) {
+            if (count >= kMaxNodes || depth > kMaxDepth) {
                 partial = true;
                 return;
             }
@@ -33,9 +48,9 @@ namespace cirrus::diagnostics {
             if (auto* array = OSDynamicCast(OSArray, object)) {
                 snprintf(value, sizeof(value), "%s OSArray count=%u", path, array->getCount());
             } else if (auto* data = OSDynamicCast(OSData, object)) {
-                char hex[129]{};
+                char hex[kMaxDataBytes * 2 + 1]{};
                 const auto* bytes = static_cast<const uint8_t*>(data->getBytesNoCopy());
-                const size_t length = data->getLength() < 64 ? data->getLength() : 64;
+                const size_t length = data->getLength() < kMaxDataBytes ? data->getLength() : kMaxDataBytes;
                 for (size_t i = 0; i < length; ++i) {
                     snprintf(hex + i * 2, 3, "%02x", bytes[i]);
                 }
@@ -44,8 +59,8 @@ namespace cirrus::diagnostics {
                 partial |= data->getLength() > length;
             } else if (auto* string = OSDynamicCast(OSString, object)) {
                 const char* text = string->getCStringNoCopy();
-                snprintf(value, sizeof(value), "%s OSString value=%.128s", path, text);
-                partial |= strlen(text) > 128;
+                snprintf(value, sizeof(value), "%s OSString value=%.*s", path, int(kMaxStringBytes), text);
+                partial |= strlen(text) > kMaxStringBytes;
             } else if (auto* number = OSDynamicCast(OSNumber, object)) {
                 snprintf(value, sizeof(value), "%s OSNumber value=0x%016llx", path,
                          static_cast<unsigned long long>(number->unsigned64BitValue()));
@@ -56,7 +71,7 @@ namespace cirrus::diagnostics {
             owner->setProperty(key, value);
             if (auto* array = OSDynamicCast(OSArray, object)) {
                 for (unsigned i = 0; i < array->getCount(); ++i) {
-                    if (count >= 256 || depth >= 6) {
+                    if (count >= kMaxNodes || depth >= kMaxDepth) {
                         partial = true;
                         break;
                     }

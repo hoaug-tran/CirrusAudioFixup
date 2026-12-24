@@ -1,9 +1,5 @@
 """Execute provenance and offline ZIP comparisons using isolated inputs."""
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Fixtures"))
 import hashlib
 import importlib.util
 import json
@@ -11,9 +7,11 @@ import os
 import plistlib
 import shutil
 import subprocess
+import sys
 import tempfile
-from unittest.mock import patch
 import zipfile
+from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 

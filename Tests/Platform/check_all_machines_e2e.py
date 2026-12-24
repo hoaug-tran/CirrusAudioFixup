@@ -172,7 +172,7 @@ struct VirtualCS35L41 final : core::RegisterIO {
         // Find packed XM at offset 0 to resolve live control addresses identically to silicon.
         for (uint32_t i = 0; i < mapped->regionCount; ++i) {
             const auto& r = mapped->regions[i];
-            if (r.regionType == RegionType::XM_PACKED && r.firmwareAddress == 0) {
+            if (r.regionType == RegionType::XmPacked && r.firmwareAddress == 0) {
                 std::vector<uint8_t> packed;
                 for (size_t k = 0; k < r.size; k += 4) {
                     for (int b = 3; b >= 0; --b) {
@@ -365,7 +365,7 @@ struct VirtualCS35L56 final : core::RegisterIO {
         assert(WMFWParser::parseWMFW(res.wmfw, res.wmfwSize, img.get()));
         assert(WMFWMemoryMapper::mapFirmwareImage(*img, *mapped));
         const auto& r = mapped->regions[1];
-        assert(r.regionType == RegionType::XM_PACKED && r.firmwareAddress == 0);
+        assert(r.regionType == RegionType::XmPacked && r.firmwareAddress == 0);
         std::vector<uint8_t> packed;
         for (size_t i = 0; i < r.size; i += 4) {
             for (int b = 3; b >= 0; --b) {
@@ -834,7 +834,7 @@ static void runCS35L41Machine(const CS35L41Machine& m, const platform::Amplifier
     assert(manager.startPlayback() == kIOReturnSuccess);
     assert(manager.stopPlayback() == kIOReturnSuccess);
 
-    // 7. Issue #25 simulation for SPI machines: offline SPI on suspend -> powerLost() -> wake fresh bringUp -> playback!
+    // 7. SPI machines: the controller is off at suspend, powerLost() runs, and wake brings the amplifier up again (#25)
     if (m.bus == core::BusTransportType::SPI) {
         chip0.offline = chip1.offline = true;
         manager.powerLost();

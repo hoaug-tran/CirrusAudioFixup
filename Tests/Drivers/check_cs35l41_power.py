@@ -4,12 +4,14 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Fixtures"))
+from driver_kernel_fixture import install
 import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 with tempfile.TemporaryDirectory(prefix="cirrus-power-") as directory:
     tmp = Path(directory)
+    install(tmp)
     (tmp / "test.cpp").write_text(r"""
 #include <cassert>
 #include <map>
@@ -20,8 +22,13 @@ with tempfile.TemporaryDirectory(prefix="cirrus-power-") as directory:
 using namespace cirrus::devices::amplifiers::cs35l41;
 struct Port:cirrus::core::RegisterIO {
  std::map<uint32_t,uint32_t> r;std::vector<uint32_t> writes;std::vector<std::pair<uint32_t,uint32_t>> attempts;unsigned calls=0,failAt=0;
+ bool pup=true,commandSent=false,readEarly=false;
  bool step(){return ++calls!=failAt;}
- bool read(uint32_t reg,uint32_t* out)override{if(!step())return false;*out=r[reg];return true;}
+ bool read(uint32_t reg,uint32_t* out)override{
+  // The status can still belong to the previous command, so it must not be read in the call that sent one.
+  if(reg==0x13004)readEarly|=commandSent;
+  if(!step())return false;
+  *out=r[reg];return true;}
  bool write(uint32_t reg,uint32_t value)override{
   // Linux CSPL commands used by this lifecycle
   if(reg==0x13020)assert(value==1||value==2||value==7);
@@ -29,7 +36,8 @@ struct Port:cirrus::core::RegisterIO {
   if(!step())return false;
   writes.push_back(reg);
   if(reg==0x10010)r[reg]&=~value;else r[reg]=value;
-  if(reg==0x2014)r[0x10010]|=(value&1)?0x01000000:0x00800000;
+  if(reg==0x2014&&(pup||!(value&1)))r[0x10010]|=(value&1)?0x01000000:0x00800000;
+  if(reg==0x13020)commandSent=true;
   if(reg==0x13020)r[0x13004]=(value==1)?1:0;
   return true;
  }
@@ -75,19 +83,24 @@ int main(){
  for(bool dsp:{false,true}){
   Port io;io.r[0x10098]=2;assert(switched.configure(io));PlaybackTransition playback{};
   PlaybackProgress result=PlaybackProgress::Pending;
-  for(uint64_t now=0;now<20&&result==PlaybackProgress::Pending;++now)
-   result=Playback::advance(io,playback,now,dsp,0x2b01,nullptr,switched);
+  unsigned passes=0;
+  for(uint64_t now=0;now<20&&result==PlaybackProgress::Pending;++now,++passes){
+   io.commandSent=io.readEarly=false;result=Playback::advance(io,playback,now,dsp,0x2b01,nullptr,switched);assert(!io.readEarly);}
+  // Only a mailbox command ends a pass when the hardware answers at once.
+  assert(passes==3);
   assert(result==PlaybackProgress::Prepared&&io.r[0x11008]==0x8001);
   assert(io.r[0x40]==0x33&&io.r[0x742c]==(dsp?0x79U:0xf9U));
   assert(Playback::commit(io,playback,17<<5,dsp,switched));
   ShutdownTransition shutdown{};result=PlaybackProgress::Pending;
-  for(uint64_t now=20;now<40&&result==PlaybackProgress::Pending;++now)
-   result=Playback::shutdown(io,shutdown,now,dsp,0x2b01,nullptr,switched);
+  passes=0;
+  for(uint64_t now=20;now<40&&result==PlaybackProgress::Pending;++now,++passes){
+   io.commandSent=io.readEarly=false;result=Playback::shutdown(io,shutdown,now,dsp,nullptr,switched);assert(!io.readEarly);}
+  assert(passes==2);
   assert(result==PlaybackProgress::Prepared&&io.r[0x11008]==1&&!(io.r[0x2014]&1));
   assert(switched.safeReset(io,[](uint32_t){}));
  }
  {
-  Port io;PlaybackTransition timeout{};
+  Port io;io.pup=false;PlaybackTransition timeout{};
   assert(switched.configure(io));
   while(timeout.phase<PlaybackPhase::Pup)
    assert(Playback::advance(io,timeout,0,true,0x2b01,nullptr,switched)==PlaybackProgress::Pending);
@@ -150,9 +163,9 @@ int main(){
   assert(std::find(legacy.writes.begin(),legacy.writes.end(),0x11008)!=legacy.writes.end());
   ShutdownTransition sa{},sb{},sc{};ar=br=cr=PlaybackProgress::Pending;
   for(uint64_t now=20;now<40;++now){
-   if(ar==PlaybackProgress::Pending)ar=Playback::shutdown(legacy,sa,now,dsp,0x2b01);
-   if(cr==PlaybackProgress::Pending)cr=Playback::shutdown(hp,sc,now,dsp,0x2b01,nullptr,internal);
-   if(br==PlaybackProgress::Pending)br=Playback::shutdown(explicitLegacy,sb,now,dsp,0x2b01,nullptr,kLegacyPowerConfiguration);
+   if(ar==PlaybackProgress::Pending)ar=Playback::shutdown(legacy,sa,now,dsp);
+   if(cr==PlaybackProgress::Pending)cr=Playback::shutdown(hp,sc,now,dsp,nullptr,internal);
+   if(br==PlaybackProgress::Pending)br=Playback::shutdown(explicitLegacy,sb,now,dsp,nullptr,kLegacyPowerConfiguration);
   }
   assert(legacy.r==explicitLegacy.r&&legacy.writes==explicitLegacy.writes);
   assert(legacy.calls==explicitLegacy.calls);
@@ -166,7 +179,7 @@ int main(){
   for(auto reg:io.writes)assert(reg!=0x742c&&reg!=0x7438&&reg!=0x7414&&reg!=0x11008);
   ShutdownTransition shutdown{};result=PlaybackProgress::Pending;
   for(uint64_t now=20;now<40&&result==PlaybackProgress::Pending;++now)
-   result=Playback::shutdown(io,shutdown,now,dsp,0x2b01,nullptr,internal);
+   result=Playback::shutdown(io,shutdown,now,dsp,nullptr,internal);
   assert(result==PlaybackProgress::Prepared&&!(io.r[0x2014]&1)&&!(io.r[0x2018]&0x3031));
   for(auto reg:io.writes)assert(reg!=0x742c&&reg!=0x7438&&reg!=0x7414&&reg!=0x11008);
  }
@@ -189,6 +202,7 @@ int main(){
                 "-Wextra",
                 "-Werror",
                 *flags,
+                "-I" + str(tmp),
                 "-I" + str(ROOT / "CirrusAudioFixup"),
                 str(tmp / "test.cpp"),
                 "-o",

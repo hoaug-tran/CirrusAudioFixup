@@ -1,11 +1,18 @@
-// Shared amplifier lifecycle. The owner serializes all
-// calls on a sleepable workloop and guarantees controller/platform lifetime.
-// Firmware formats, calibration, reset, boost and HDA routing stay in driver
-// and board/resource providers; no generic register cache is replayed on wake.
 #pragma once
+// Bring-up, playback and power sequence of one amplifier.
+// The owner calls everything from one workloop that may sleep.
+// See LICENSE for distribution terms.
+
 #include <IOKit/IOLib.h>
 #include <stdint.h>
 namespace cirrus::core {
+
+    /* Position in the lifecycle
+     *
+     * Identify to Shutdown name the step that is running. Suspended is a completed shutdown for
+     * system sleep. Waiting and DebugHalted are bring-ups that paused without a failure. Faulted
+     * is final until the amplifier has lost power or the driver is reloaded.
+     */
     enum class AmplifierStage {
         Detached,
         Identify,
@@ -23,7 +30,13 @@ namespace cirrus::core {
         Waiting,
         DebugHalted
     };
+    // Answer of a successful bring-up step: go on, retry later, or stop for debugging.
     enum class BringUpDisposition { Continue, Wait, DebugHalt };
+    /* Audio route and HDA stream at one point in time
+     *
+     * *generation* changes whenever the route changes, so a driver can detect that its checks are
+     * out of date. *nowMs* is the uptime in milliseconds.
+     */
     struct PlaybackContext {
         bool hasAudio{false}, eventRoute{false}, routePermitsPlayback{false}, streamActive{false};
         uint32_t generation{0};
@@ -31,25 +44,49 @@ namespace cirrus::core {
         uint16_t streamFormat{0};
         uint64_t nowMs{0};
     };
+    // Unmanaged: the driver does not track the playback state itself.
     enum class ObservedPlayback { Unmanaged, Idle, Active };
+    /* Summary for the published driver status
+     *
+     * *managed* is false for a driver that reports nothing. The verdicts are static strings or null.
+     */
     struct AmplifierReport {
         bool managed{false}, initialized{false}, faulted{false}, waiting{false}, present{true};
         const char* readyVerdict{nullptr};
         const char* waitingVerdict{nullptr};
     };
+
+    /* Operations that every amplifier driver implements
+     *
+     * Hooks return *kIOReturnSuccess* or an error. Bring-up calls identify, authorizeBoard,
+     * initialize, loadFirmware and verifyReady in this order and stops at the first error.
+     */
     class AmplifierLifecycleHooks {
       public:
         virtual ~AmplifierLifecycleHooks() = default;
         virtual AmplifierReport report() const { return {}; }
-        // Waiting resources are polled without resetting/replaying hardware. Success
-        // permits a complete group shutdown/reinitialize with the same owned state.
+
+        /* Checks whether a bring-up that returned Wait can be repeated. Must not reset the hardware.
+         * @nowMs Uptime in milliseconds
+         *
+         * @return *kIOReturnSuccess* to run the bring-up again, *kIOReturnNotReady* to keep waiting,
+         * another error to give up
+         */
         virtual IOReturn prepareBringUpRetry(uint64_t) { return kIOReturnNotReady; }
-        // Optional asynchronous preparation/health hooks. Silicon owns the register
-        // protocol; the runtime owns the all-member commit barrier.
+
+        /* @return *true* if runtimeTick prepares and ends playback itself, *false* if the runtime starts and stops it */
         virtual bool managesPlaybackTransitions() const { return false; }
+
+        /* Periodic work: health checks and, for a driver that manages transitions, playback preparation
+         *
+         * An error stops all amplifiers of the board.
+         */
         virtual IOReturn runtimeTick(const PlaybackContext&) { return kIOReturnSuccess; }
         virtual bool playbackNeedsPreparation() const { return observedPlayback() == ObservedPlayback::Idle; }
+
+        /* @return *true* if startPlayback returned *kIOReturnNotReady* only because the route changed */
         virtual bool playbackStartCancelled() const { return false; }
+        /* Playback starts once every amplifier reports prepared, none is pending and validatePlayback accepts the route */
         virtual bool playbackPrepared() const { return true; }
         virtual bool playbackPending() const { return false; }
         virtual bool playbackFaulted() const { return false; }
@@ -59,23 +96,28 @@ namespace cirrus::core {
         virtual void captureDiagnostics() {}
         virtual IOReturn configureInterrupt(bool) { return kIOReturnUnsupported; }
         virtual IOReturn handleInterrupt() { return kIOReturnUnsupported; }
+
+        /* Read after a successful initialize, loadFirmware or verifyReady */
         virtual BringUpDisposition disposition() const { return BringUpDisposition::Continue; }
-        // Read-only and reject unknown silicon.
+
+        /* Reads the device ID and rejects unknown silicon. Must not write registers. */
         virtual IOReturn identify() = 0;
-        // Exact wiring/resource/tuning validation.
+        /* Checks that board, wiring and firmware match. Must not write registers. */
         virtual IOReturn authorizeBoard() = 0;
         virtual IOReturn initialize() = 0;
-        // No-DSP drivers explicitly return success.
+        /* Loads the DSP firmware. A driver without a DSP returns *kIOReturnSuccess*. */
         virtual IOReturn loadFirmware() = 0;
         virtual IOReturn verifyReady() = 0;
-        // Includes board route and ready checks.
+        /* Checks the route again and enables the output */
         virtual IOReturn startPlayback() = 0;
         virtual IOReturn stopPlayback() = 0;
-        // Bounded, usable after partial initialization.
+        /* Silences and powers down the amplifier. Called after a failed or partial bring-up as well. */
         virtual IOReturn safeShutdown() = 0;
-        // Confirmed power removal/reset: clear live hardware state without bus IO.
+        /* Clears the driver state after the amplifier has lost power. Must not access the bus. */
         virtual void powerLost() {}
     };
+
+    // cleanupResult is the result of the shutdown that followed the latest failure.
     struct AmplifierLifecycleStatus {
         AmplifierStage stage{AmplifierStage::Detached};
         AmplifierStage firstFailureStage{AmplifierStage::Detached};
@@ -84,10 +126,22 @@ namespace cirrus::core {
         IOReturn cleanupResult{kIOReturnSuccess};
         uint32_t failures{0};
     };
+
+    /* Runs the hooks of one amplifier in the permitted order
+     *
+     * A call that does not fit the current stage returns *kIOReturnNotReady* and changes nothing,
+     * except where noted. After a failed step the hardware is shut down and the stage is Faulted.
+     */
     class AmplifierLifecycle {
       public:
         explicit AmplifierLifecycle(AmplifierLifecycleHooks& hooks) : mHooks(hooks) {}
         const AmplifierLifecycleStatus& status() const { return mStatus; }
+
+        /* Runs all bring-up steps
+         *
+         * @return *kIOReturnSuccess* in stage Ready, *kIOReturnNotReady* in stage Waiting or
+         * DebugHalted, or the error of the failed step
+         */
         IOReturn bringUp() {
             if (mStatus.stage != AmplifierStage::Detached) {
                 return kIOReturnNotReady;
@@ -138,6 +192,8 @@ namespace cirrus::core {
             }
             return ret;
         }
+
+        /* Stops playback and shuts the hardware down for sleep. *resume* restores playback if it was active. */
         IOReturn suspend() {
             if (mStatus.stage != AmplifierStage::Ready && mStatus.stage != AmplifierStage::Playing) {
                 return kIOReturnNotReady;
@@ -154,8 +210,8 @@ namespace cirrus::core {
             }
             return ret;
         }
-        // Owner restores bus/platform power before calling resume. Wake revalidates
-        // identity, board and firmware; stale cached coefficients are not replayed.
+
+        /* Runs the complete bring-up again after sleep. The bus must have power before this call. */
         IOReturn resume() {
             if (mStatus.stage != AmplifierStage::Suspended) {
                 return kIOReturnNotReady;
@@ -166,6 +222,8 @@ namespace cirrus::core {
             IOReturn ret = bringUp();
             return ret == kIOReturnSuccess && shouldResumePlayback ? startPlayback() : ret;
         }
+
+        /* Shuts the hardware down if it was touched and returns to Detached */
         IOReturn detach() {
             if (mStatus.stage == AmplifierStage::Faulted) {
                 return kIOReturnNotReady;
@@ -187,14 +245,22 @@ namespace cirrus::core {
             mStatus.stage = AmplifierStage::Detached;
             return kIOReturnSuccess;
         }
-        // Runtime/health failures need the same evidence and bounded cleanup as
-        // lifecycle operation failures. Never retry an already faulted shutdown.
+
+        /* Handles an error found outside of a step
+         * @result Error code; success is ignored
+         *
+         * The hardware is shut down once. A stage that is already Faulted is not shut down again.
+         *
+         * @return *result*
+         */
         IOReturn reportRuntimeFailure(IOReturn result) {
             if (result == kIOReturnSuccess || mStatus.stage == AmplifierStage::Faulted) {
                 return result;
             }
             return fail(result, mStatus.stage);
         }
+
+        /* Takes over the playback state of a driver that manages its own transitions */
         void refreshPlaybackState() {
             if (mStatus.stage != AmplifierStage::Ready && mStatus.stage != AmplifierStage::Playing) {
                 return;
@@ -207,8 +273,8 @@ namespace cirrus::core {
                 mStatus.stage = AmplifierStage::Playing;
             }
         }
-        // Explicit owner notification after confirmed power removal / reset.
-        // Avoid touching inaccessible hardware; preserve first-failure evidence.
+
+        /* Returns to Detached without bus access after the amplifier has lost power. The failure history is kept. */
         void powerLost() {
             mHardwareTouched = false;
             mResumePlayback = false;
@@ -225,8 +291,6 @@ namespace cirrus::core {
                 (stage == AmplifierStage::Initialize || stage == AmplifierStage::Firmware || stage == AmplifierStage::Verify)) {
                 const auto disposition = mHooks.disposition();
                 if (disposition != BringUpDisposition::Continue) {
-                    // A deliberate debug stop or pending identity is neither ready
-                    // nor a hardware failure. Owner may detach/reset before retry.
                     mStatus.stage = disposition == BringUpDisposition::Wait ? AmplifierStage::Waiting : AmplifierStage::DebugHalted;
                     return kIOReturnNotReady;
                 }
@@ -261,35 +325,4 @@ namespace cirrus::core {
         AmplifierLifecycleStatus mStatus{};
         bool mHardwareTouched{false}, mResumePlayback{false};
     };
-    // Synchronous owner adapter: callback references never escape this call.
-    // Playback remains unavailable until a persistent driver owns those hooks.
-    template <class Initialize, class Firmware, class Verify, class Cleanup, class Disposition>
-    AmplifierLifecycleStatus runAmplifierBringUp(Initialize& initialize, Firmware& firmware, Verify& verify, Cleanup& cleanup,
-                                                 Disposition& disposition) {
-        class Hooks final : public AmplifierLifecycleHooks {
-          public:
-            Hooks(Initialize& i, Firmware& f, Verify& v, Cleanup& c, Disposition& d) : init(i), fw(f), ready(v), shutdown(c), state(d) {}
-            // Owner already probed silicon.
-            IOReturn identify() override { return kIOReturnSuccess; }
-            // Owner gates before invocation.
-            IOReturn authorizeBoard() override { return kIOReturnSuccess; }
-            IOReturn initialize() override { return init(); }
-            IOReturn loadFirmware() override { return fw(); }
-            IOReturn verifyReady() override { return ready(); }
-            IOReturn safeShutdown() override { return shutdown(); }
-            IOReturn startPlayback() override { return kIOReturnNotReady; }
-            IOReturn stopPlayback() override { return kIOReturnNotReady; }
-            BringUpDisposition disposition() const override { return state(); }
-
-          private:
-            Initialize& init;
-            Firmware& fw;
-            Verify& ready;
-            Cleanup& shutdown;
-            Disposition& state;
-        } hooks(initialize, firmware, verify, cleanup, disposition);
-        AmplifierLifecycle lifecycle(hooks);
-        lifecycle.bringUp();
-        return lifecycle.status();
-    }
 }

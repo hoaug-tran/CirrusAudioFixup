@@ -1,84 +1,113 @@
-// Decode an evaluated GPIO _CRS connection by GPIO-resource and pin index.
-// Offsets follow ACPICA AML_RESOURCE_GPIO, not an unevaluated AML template.
 #pragma once
-#include <stddef.h>
-#include <stdint.h>
+#include "Platform/ACPI/ACPIResourceTemplate.hpp"
 
 namespace cirrus::transport {
+    /* Pin of a GpioIo resource
+     * @pin Pin number on the GPIO controller
+     * @source ACPI path of the GPIO controller, as written in the resource
+     */
     struct ACPIGPIOResource {
         uint16_t pin{0};
-        uint8_t sourceIndex{0};
-        char source[128]{};
+        char source[acpi::kResourceSourceBytes]{};
     };
+
+    /* What the caller wants to do with the pin. It decides which I/O restrictions are accepted.
+     *
+     * Output needs an exclusive pin marked output only. Input accepts any pin that is
+     * not output only, Reset any pin that is not input only. Both may be shared.
+     */
+    enum class GPIOUse { Output, Input, Reset };
+
+    namespace acpi::gpio {
+        // Byte offsets in the GPIO descriptor.
+        inline constexpr size_t kRevision = 3;
+        inline constexpr size_t kConnectionType = 4;
+        inline constexpr size_t kFlags = 5;
+        inline constexpr size_t kIOFlags = 7;
+        inline constexpr size_t kPinTableOffset = 14;
+        inline constexpr size_t kSourceIndex = 16;
+        inline constexpr size_t kSourceOffset = 17;
+        inline constexpr size_t kVendorOffset = 19;
+        inline constexpr size_t kVendorLength = 21;
+        inline constexpr size_t kHeaderBytes = 23;
+
+        inline constexpr uint8_t kConnectionIO = 1;
+        inline constexpr uint16_t kConsumer = 1;
+
+        inline constexpr uint16_t kRestrictionMask = 3;
+        inline constexpr uint16_t kInputOnly = 1;
+        inline constexpr uint16_t kOutputOnly = 2;
+        inline constexpr uint16_t kShared = 1U << 3;
+        inline constexpr uint16_t kWakeCapable = 1U << 4;
+
+        inline bool permits(uint16_t flags, GPIOUse use) {
+            const uint16_t restriction = flags & kRestrictionMask;
+            if (use == GPIOUse::Output) {
+                return flags == kOutputOnly;
+            }
+            if (flags & ~uint32_t(kRestrictionMask | kShared | kWakeCapable)) {
+                return false;
+            }
+            return restriction != (use == GPIOUse::Reset ? kInputOnly : kOutputOnly);
+        }
+    }
+
+    /* Finds a pin in an evaluated _CRS buffer
+     * @data Resource template
+     * @length Size of the template in bytes
+     * @resourceIndex Index among the GPIO descriptors of the template
+     * @pinIndex Index in the pin table of that descriptor
+     * @output Receives the pin, unchanged on failure
+     * @use Intended use of the pin
+     *
+     * @return *true* on success, *false* if the template is malformed, the pin does not
+     *         exist or the descriptor does not allow the intended use
+     */
     inline bool parseACPIGPIOResource(const uint8_t* data, size_t length, uint32_t resourceIndex, uint32_t pinIndex,
-                                      ACPIGPIOResource& output, bool outputOnly = true, bool resetOutput = false) {
+                                      ACPIGPIOResource& output, GPIOUse use = GPIOUse::Output) {
         if (!data || !length) {
             return false;
         }
-        auto le16 = [](const uint8_t* p) -> uint16_t { return uint16_t(p[0]) | uint16_t(p[1]) << 8; };
         ACPIGPIOResource parsed{};
         bool found = false;
         uint32_t index = 0;
-        for (size_t offset = 0; offset < length;) {
-            const auto* d = data + offset;
-            const bool large = (*d & 0x80) != 0;
-            const size_t header = large ? 3 : 1;
-            if (length - offset < header) {
+        acpi::ResourceDescriptor descriptor;
+        for (size_t offset = 0; offset < length; offset += descriptor.size) {
+            if (!acpi::readDescriptor(data, length, offset, descriptor) || descriptor.isDependentFunction()) {
                 return false;
             }
-            const size_t size = header + (large ? le16(d + 1) : (*d & 7));
-            if (size > length - offset) {
-                return false;
-            }
-            if (!large && (*d >> 3) == 15) {
-                if (size != 2 || offset + size != length || !found) {
+            if (descriptor.isEndTag()) {
+                if (!found || !acpi::isValidEndTag(data, length, descriptor)) {
                     return false;
-                }
-                if (d[1]) {
-                    uint8_t sum = 0;
-                    for (size_t i = 0; i < length; ++i) {
-                        sum = uint8_t(sum + data[i]);
-                    }
-                    if (sum) {
-                        return false;
-                    }
                 }
                 output = parsed;
                 return true;
             }
-            if (!large && ((*d >> 3) == 6 || (*d >> 3) == 7)) {
+            const auto* d = descriptor.data;
+            if (d[0] != acpi::kGPIODescriptor || index++ != resourceIndex) {
+                continue;
+            }
+            const size_t size = descriptor.size;
+            if (size < acpi::gpio::kHeaderBytes || d[acpi::gpio::kRevision] != 1 ||
+                d[acpi::gpio::kConnectionType] != acpi::gpio::kConnectionIO ||
+                acpi::readLE16(d + acpi::gpio::kFlags) != acpi::gpio::kConsumer ||
+                !acpi::gpio::permits(acpi::readLE16(d + acpi::gpio::kIOFlags), use) || d[acpi::gpio::kSourceIndex] != 0) {
                 return false;
             }
-            if (*d == 0x8c && index++ == resourceIndex) {
-                // Read-only sampling accepts input/unrestricted shared resources (including NoneAndPreserve);
-                // reset may be shared (None, OutputOnly, NoneAndPreserve); other output leases remain exclusive.
-                const uint16_t flags = le16(d + 7);
-                const bool validFlags = outputOnly ? (resetOutput ? (flags & ~uint16_t(0x1b)) == 0 && (flags & 3U) != 1U : flags == 2)
-                                                   : (flags & ~uint16_t(0x1b)) == 0 && (flags & 3U) != 2U;
-                if (size < 23 || d[3] != 1 || d[4] != 1 || le16(d + 5) != 1 || !validFlags || d[16] != 0) {
-                    return false;
-                }
-                const size_t pins = le16(d + 14), source = le16(d + 17);
-                const size_t vendor = le16(d + 19), vendorSize = le16(d + 21);
-                if (pins < 23 || source <= pins || source > size || ((source - pins) & 1) || pinIndex >= (source - pins) / 2 ||
-                    vendorSize || (vendor && vendor != size)) {
-                    return false;
-                }
-                const size_t sourceSize = size - source;
-                if (sourceSize < 2 || sourceSize > sizeof(parsed.source) || d[size - 1]) {
-                    return false;
-                }
-                for (size_t i = 0; i + 1 < sourceSize; ++i) {
-                    if (d[source + i] < 0x20 || d[source + i] > 0x7e) {
-                        return false;
-                    }
-                    parsed.source[i] = char(d[source + i]);
-                }
-                parsed.pin = le16(d + pins + pinIndex * 2);
-                parsed.sourceIndex = d[16];
-                found = true;
+            const size_t pins = acpi::readLE16(d + acpi::gpio::kPinTableOffset);
+            const size_t source = acpi::readLE16(d + acpi::gpio::kSourceOffset);
+            const size_t vendor = acpi::readLE16(d + acpi::gpio::kVendorOffset);
+            const size_t vendorBytes = acpi::readLE16(d + acpi::gpio::kVendorLength);
+            // The pin table ends where the source string starts. Vendor data is not supported.
+            if (pins < acpi::gpio::kHeaderBytes || source <= pins || source > size || ((source - pins) & 1) ||
+                pinIndex >= (source - pins) / 2 || vendorBytes || (vendor && vendor != size)) {
+                return false;
             }
-            offset += size;
+            if (!acpi::copyResourceSource(d + source, size - source, parsed.source)) {
+                return false;
+            }
+            parsed.pin = acpi::readLE16(d + pins + pinIndex * 2);
+            found = true;
         }
         return false;
     }

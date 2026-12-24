@@ -141,7 +141,7 @@ int main(){
  assert(r.result==0&&r.identified&&r.revisionSupported&&r.readMask==15&&r.deviceId==0xab035a56&&r.otpId==3);
  assert(bus.frames==std::vector<std::vector<uint8_t>>({{0x80,0,0,0,0,0},{0x80,0,0,4,0,0},{0x80,0,0,12,0,0},{0x80,0,0,16,0,0}}));
  unsigned before=bus.calls;uint8_t bytes[8]{};uint32_t value=0;
- assert(!io.write(0,0)&&!io.bulkWrite(0,bytes,4)&&!io.noIncrementWrite(0,bytes,4));
+ assert(!io.write(0,0)&&!io.bulkWrite(0,bytes,4));
  uint32_t resetRegisters[]={0x11020,0x11000},resetValues[]={0x02000007,0x0a000000};
  assert(!io.writeSequence(resetRegisters,resetValues,2,4700));
  assert(bus.calls==before&&io.lastReturn()==kIOReturnNotPermitted);

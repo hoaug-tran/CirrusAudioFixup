@@ -1,13 +1,11 @@
 """Check firmware CLI failures and collector structure without claiming macOS runtime coverage."""
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Fixtures"))
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 subprocess.run(
@@ -94,18 +92,11 @@ with tempfile.TemporaryDirectory(prefix="cirrus-tools-") as directory:
     assert "SHA256:" in imported and "l0_bincfg" in imported and "r0_bincfg" in imported
 
     def compile_profile(expected_right):
-        declarations = (
-            ROOT
-            / "CirrusAudioFixup/Devices/Amplifiers/CS35L41/Resources/ResourceSchema.hpp"
-        ).read_text(encoding="utf-8")
-        resource = declarations[
-            declarations.index("struct FirmwareResource {") : len(declarations)
-        ]
         cpp = tmp / "profile.cpp"
         cpp.write_text(
             "#include <cassert>\n#include <cstdint>\n#include <cstddef>\n"
+            '#include "Devices/Amplifiers/CS35L41/Resources/ResourceSchema.hpp"\n'
             '#include "Devices/Amplifiers/CS35L41/Resources/Tuning.hpp"\n'
-            + resource
             + imported
             + f"""
 int main() {{

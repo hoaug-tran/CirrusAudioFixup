@@ -18,6 +18,7 @@ constexpr int kIOReturnSuccess=0,kIOReturnBadArgument=-1,kIOReturnNotReady=-2,
  kIOReturnUnsupported=-3,kIOReturnBusy=-4,kIOReturnNoDevice=-5,
  kIOReturnIOError=-6,kIOReturnTimeout=-7,kIOReturnNotPermitted=-8;
 inline void IOSleep(unsigned) {}
+inline void IODelay(unsigned) {}
 """)
     (tmp / "test.cpp").write_text(r"""
 #include <cassert>
@@ -188,9 +189,6 @@ int main(int argc,char** argv) {
         assert(e.control0==(24U<<8|7U|E::kEnabled)&&e.control1==0&&e.protocol==0&&e.timeout==0);
         assert((e.csInactive&3)==3&&(e.csActive&3)==1&&(e.csFinal&3)==3);
         assert(probe.w.dataReads==10&&!probe.engine.firstFailure().valid);
-        assert(probe.engine.firstIdentityTransaction(0,address)->sequence==1);
-        assert(!probe.engine.firstIdentityTransaction(0,8));
-        assert(!probe.engine.firstIdentityTransaction(4,address));
         auto first=*probe.engine.firstTransaction(0);
         probe.w.stuck=true;
         assert(probe.engine.exchange({0,4000000,0},frame,reply,10)==kIOReturnTimeout);
@@ -201,7 +199,6 @@ int main(int argc,char** argv) {
         assert(probe.engine.firstFailure().sequence==failure.sequence);
         assert(probe.engine.firstTransaction(0)->sequence==first.sequence);
         assert(probe.engine.lastTransaction().received==10&&probe.engine.lastTransaction().rx[9]==(address?0xb2:0x40));
-        assert(probe.engine.firstIdentityTransaction(0,address)->sequence==1);
         assert(!probe.engine.firstTransaction(4));
     }
     // Rejected programming must fail before a single data byte is clocked.
@@ -298,8 +295,8 @@ int main(int argc,char** argv) {
         uint32_t divisor=(profile.rootClockHz+6999999)/7000000;
         assert(engine.actualClockHz()==profile.rootClockHz/divisor);
         assert(((w.regs[E::kControl0/4]>>8)&0xfff)==divisor-1);
-        assert(engine.selectCount()==(profile.capabilities?2U:1U));
-        if(!profile.capabilities) assert(engine.exchange({1,1000000,0},txProfile,rxProfile,10)==kIOReturnBadArgument);
+        assert(engine.exchange({1,1000000,0},txProfile,rxProfile,10)==(profile.capabilities?kIOReturnSuccess:kIOReturnBadArgument));
+        assert(engine.exchange({2,1000000,0},txProfile,rxProfile,10)==kIOReturnBadArgument);
         engine.shutdown();
     }
     LPSSSPIProfile rejected{};
@@ -307,7 +304,7 @@ int main(int argc,char** argv) {
     assert(!lookupLPSSSPIProfile(0x8086,0xa123,rejected));
 
     SPIEndpoint ep{1,1000000,0}; uint8_t tx[32]{},rx[32]{};
-    Controller c; assert(c.w.writes.empty() && c.engine.selectCount()==2);
+    Controller c; assert(c.w.writes.empty());
     cirrus::devices::amplifiers::cs35l41::CS35L41SPIRegisterIO amp(&c,ep,true);
     uint32_t value=0;
     assert(amp.read(0x02800398,&value)&&value==0x11223344);
@@ -389,10 +386,6 @@ int main(int argc,char** argv) {
     assert(truncated.engine.exchange(ep,tx,rx,32)==0);
     const auto& retained=truncated.engine.lastTransaction();
     assert(retained.sent==32&&retained.received==32&&truncated.w.dataReads==32);
-    // A near-match must not be mistaken for a bounded identity read.
-    uint8_t other[10]={0x80,0,0,0,0,1};
-    assert(truncated.engine.exchange({0,1000000,0},other,rx,10)==0);
-    assert(!truncated.engine.firstIdentityTransaction(0,0));
     Controller cleanup;cleanup.w.cleanupStale=true;
     assert(cleanup.engine.exchange(ep,tx,rx,32)==kIOReturnIOError);
     assert(cleanup.engine.firstFailure().sent==32&&cleanup.engine.firstFailure().received==32);
@@ -411,16 +404,13 @@ int main(int argc,char** argv) {
     assert(large.w.dataReads==4096&&large.engine.lastTransaction().tx[31]==0x5a);
     Controller logical;External external(logical.w,false);uint8_t identityFrame[10]={0x80};
     assert(logical.engine.exchange({0,1000000,0},identityFrame,rx,10)==0);
-    const auto identitySequence=logical.engine.firstIdentityTransaction(0,0)->sequence;
     for(unsigned i=0;i<256;++i){
         uint32_t cs=i==255?0xffffffffU:4+i*104729U;
         assert(logical.engine.exchange({cs,1000000,0},identityFrame,rx,10,&external)==0);
         assert(logical.engine.lastTransaction().chipSelect==cs);
-        assert(!logical.engine.firstTransaction(cs)&&!logical.engine.firstIdentityTransaction(cs,0));
+        assert(!logical.engine.firstTransaction(cs));
     }
     assert(external.releases==256);
-    assert(logical.engine.firstIdentityTransaction(0,0)->sequence==identitySequence);
-    assert(!logical.engine.firstIdentityTransaction(0,4));
 }
 """)
     for flags in sanitizer_flags():

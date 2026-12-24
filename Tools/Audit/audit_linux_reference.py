@@ -33,7 +33,7 @@ macros.update(re.findall(r"^\s*(CSPL_\w+)\s*=\s*([^,\n]+),", header, re.M))
 def number(expression, values, seen=None):
     if seen is None:
         seen = frozenset()
-    expression = re.sub(r"/\*.*?\*/", "", expression).strip()
+    expression = " ".join(re.sub(r"/\*.*?\*/", "", expression).split())
     expression = re.sub(r"\b(0[xX][0-9a-fA-F]+|\d+)[uUlL]+\b", r"\1", expression)
     node = ast.parse(expression, mode="eval").body
 
@@ -101,32 +101,23 @@ constants = dict(
         r"constexpr\s+(?:uint8_t|uint16_t|uint32_t)\s+(\w+)\s*=\s*([^;]+);", registers
     )
 )
+for name in ("kDspSampleRateRegisters", "kDspMpuAccessRegisters"):
+    values = re.search(name + r"\[\]\s*=\s*\{(.*?)\};", registers, re.S).group(1)
+    for index, value in enumerate(re.findall(r"0x[\da-fA-F]+", values)):
+        constants[f"{name}[{index}]"] = value
 registry = ast.parse((ROOT / "Tests/Drivers/check_registers.py").read_text(encoding="utf-8"))
-assignments = {
-    n.targets[0].id: ast.literal_eval(n.value)
+linux_registers = next(
+    ast.literal_eval(n.value)
     for n in registry.body
     if isinstance(n, ast.Assign)
     and isinstance(n.targets[0], ast.Name)
-    and n.targets[0].id in ("LEGACY_MACROS", "SPECIAL_NAMES")
-}
+    and n.targets[0].id == "LINUX_REGISTERS"
+)
 comparisons, uncovered, failures = [], [], []
-aliases = {
-    "CS35L41_SW_RESET": "CS35L41_SFT_RESET",
-    "HALO_CORE_RESET": "CS35L41_HALO_CORE_RESET",
-    "HALO_CORE_EN": "HALO_CORE_EN",
-    "CS35L41_SW_RESET_VAL": "CS35L41_SOFTWARE_RESET",
-}
 macros["CS35L41_PROTECTION_MASK"] = (
     "CS35L41_AMP_SHORT_ERR | CS35L41_BST_SHORT_ERR | CS35L41_TEMP_WARN | CS35L41_TEMP_ERR | CS35L41_BST_OVP_ERR | CS35L41_BST_DCM_UVP_ERR"
 )
-for linux_name, _ in assignments["LEGACY_MACROS"]:
-    upstream = aliases.get(linux_name, linux_name)
-    local = assignments["SPECIAL_NAMES"].get(linux_name)
-    if local is None:
-        name = re.sub(r"^(CS35L41_|CSPL_|HALO_)", "", linux_name)
-        local = "k" + "".join(
-            p.capitalize() if not p.isdigit() else p for p in name.split("_")
-        )
+for upstream, local, _ in linux_registers:
     if upstream not in macros or local not in constants:
         uncovered.append(
             dict(
@@ -210,10 +201,8 @@ for method_name, end, upstream in (
     body = power[power.index("bool " + method_name + "(") :]
     body = body[: body.index(end)]
     actual = [
-        (int(reg, 0), int(value, 0))
-        for reg, value in re.findall(
-            r"io.write\((0x[\da-fA-F]+), (0x[\da-fA-F]+|\d+)\)", body
-        )
+        (number(constants[reg], constants), number(constants[value], constants))
+        for reg, value in re.findall(r"io\.write\((kReg\w+), (kVal\w+)\)", body)
     ]
     # GPIO1 is disconnected before the protected Linux sequence.
     expected = [(number(macros["CS35L41_GPIO1_CTRL1"], macros), 1)] + [

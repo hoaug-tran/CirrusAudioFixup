@@ -1,13 +1,10 @@
 """Exercise the production hook, route policy, and mailbox code with an IOKit fixture."""
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Fixtures"))
-import re
 import plistlib
+import re
 import subprocess
 import tempfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 policy = (ROOT / "CirrusAudioFixup/Platform/HDA/AudioRoutePolicy.hpp").read_text(
@@ -131,8 +128,13 @@ struct IORegistryIterator : OSObject {
 #define OSDefineMetaClassAndStructors(T,B)
 #define OSSafeReleaseNULL(p) do { if(p) (p)->release(); (p)=nullptr; } while(0)
 #define ADDPR(a) CirrusAudioFixup_##a
-#define IOLog(...) ((void)0)
-bool checkKernelArgument(const char*) { return false; }
+bool gCirrusDebug=true;
+unsigned verboseLines=0;
+#define CIRRUS_LOG(...) do { if(gCirrusDebug) ++verboseLines; } while(0)
+#define CIRRUS_ERR(...) ((void)0)
+namespace cirrus::support { constexpr bool kDefaultVerboseLogging=false; }
+bool debugArgument=false;
+bool checkKernelArgument(const char* name) { return debugArgument && !strcmp(name,"-cirrusdbg"); }
 int updateResult=0;
 IOReturn baseUpdate(IOService* sender,OSObject* value) {
     if(!updateResult) sender->properties["IOAudioControlValue"]=value;
@@ -186,7 +188,12 @@ void stream(IOService& s,IOService& engine,uint32_t direction) {
     s.properties["IOAudioStreamDirection"]=new OSNumber(direction);
 }
 int main() {
+    // A Release build logs the module start only with -cirrusdbg.
     assert(CirrusAudioFixup_start(nullptr,nullptr)==KERN_SUCCESS);
+    assert(!gCirrusDebug && !verboseLines);
+    debugArgument=true;
+    assert(CirrusAudioFixup_start(nullptr,nullptr)==KERN_SUCCESS);
+    assert(gCirrusDebug && verboseLines);
     assert(AudioEventSource::hooksReady());
 
     // 1. Existing AppleHDA / SimpleHDA baseline (must remain unchanged without opt-in).

@@ -1,12 +1,9 @@
 """Run the real PowerShell collector helpers on fixture-only files and devices."""
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Fixtures"))
+import os
 import shutil
 import subprocess
-import os
+from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
 shell = shutil.which("powershell.exe") or shutil.which("pwsh")

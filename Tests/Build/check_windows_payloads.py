@@ -1,13 +1,10 @@
 """Test payload comparison without requiring OEM files."""
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Fixtures"))
-import importlib.util
 import base64
+import importlib.util
 import struct
 import tempfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location(

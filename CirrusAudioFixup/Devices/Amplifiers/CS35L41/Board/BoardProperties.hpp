@@ -1,9 +1,28 @@
-// Board facts from Linux sound/hda/codecs/side-codecs/cs35l41_hda_property.c.
-// GPIO fields are _CRS resource indices, never physical pins or MMIO addresses.
-// A table match does not authorize an unsupported topology or unmatched tuning.
+// Board data from sound/hda/codecs/side-codecs/cs35l41_hda_property.c in Linux.
 #pragma once
 #include <stdint.h>
 namespace cirrus::devices::amplifiers::cs35l41 {
+    // Values of the cirrus,boost-type property.
+    inline constexpr uint32_t kBoostInternal = 0;
+    inline constexpr uint32_t kBoostExternalWithSwitch = 1;
+    inline constexpr uint32_t kBoostExternalWithoutSwitch = 2;
+    // Values of cirrus,gpio1-func and cirrus,gpio2-func.
+    inline constexpr uint32_t kGPIO1HighImpedance = 0;
+    inline constexpr uint32_t kGPIO1BoostSwitch = 1;
+    inline constexpr uint32_t kGPIO2Interrupt = 2;
+
+    /* Amplifier wiring of one machine
+     * @subsystem Subsystem ID, vendor in the high and device in the low 16 bits
+     * @count Number of amplifiers. The driver supports boards with two.
+     * @internalBoost *true* if the amplifier uses its own boost converter
+     * @channels Channel of each amplifier, *0* is left and *1* is right
+     * @resetResource Index of the reset GPIO in the _CRS, *-1* if there is none
+     * @speakerResource Index of the speaker ID GPIO in the _CRS, *-1* if there is none
+     * @csResource Index of the chip select GPIO in the _CRS, *-1* if there is none
+     * @inductor Boost inductor in nH, *0* for an external boost converter
+     * @peak Boost peak current in mA, *0* for an external boost converter
+     * @capacitor Boost capacitor in uF, *0* for an external boost converter
+     */
     struct BoardProperties {
         uint32_t subsystem;
         uint8_t count;
@@ -11,8 +30,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         uint8_t channels[4];
         int8_t resetResource, speakerResource, csResource;
         uint32_t inductor, peak, capacitor;
-        constexpr uint32_t boostType() const { return internalBoost ? 0 : 1; }
-        constexpr uint32_t gpio1Function() const { return boostType() == 1 ? 1 : 0; }
+        constexpr uint32_t boostType() const { return internalBoost ? kBoostInternal : kBoostExternalWithSwitch; }
+        constexpr uint32_t gpio1Function() const { return internalBoost ? kGPIO1HighImpedance : kGPIO1BoostSwitch; }
     };
 
     inline constexpr BoardProperties kBoardProperties[] = {
@@ -76,6 +95,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         {0x17aa392b, 4, true, {1, 0, 1, 0}, 0, 2, -1, 1000, 4500, 24},
     };
 
+    /* @return Wiring of a machine, *nullptr* if it is not in the table */
     inline const BoardProperties* boardProperties(uint16_t vendor, uint16_t device) {
         const uint32_t subsystem = uint32_t(vendor) << 16 | device;
         for (const auto& properties : kBoardProperties) {

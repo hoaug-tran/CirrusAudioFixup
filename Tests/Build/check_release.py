@@ -1,17 +1,15 @@
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Fixtures"))
 import importlib.util
-import subprocess
-import shlex
-import re
+import json
 import os
+import plistlib
+import re
+import shlex
+import shutil
+import subprocess
+import sys
 import tempfile
 import textwrap
-import shutil
-import json
-import plistlib
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 bash = shutil.which("bash")

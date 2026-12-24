@@ -1,13 +1,24 @@
-// Coordinate borrowed amplifier lifecycles on the owner's serialized workloop.
-// Roll back healthy peers when one member fails; never start later members
-// after failure or automatically retry a faulted power sequence.
 #pragma once
+// See LICENSE for distribution terms.
+
 #include "AmplifierLifecycle.hpp"
 #include <stddef.h>
 namespace cirrus::core {
+    /* Runs the lifecycles of all amplifiers of a board together
+     *
+     * Members are started in order and stopped in reverse order. If one fails, the others are shut
+     * down and the group stays in stage Faulted. The members are borrowed and must outlive the group.
+     */
     class AmplifierGroup {
       public:
         static constexpr size_t kCapacity = 16;
+        /* Sets the members. Can be done once.
+         * @members                     Lifecycles in stage Detached
+         * @count                       Number of members, 1 to *kCapacity*
+         * @resumePlaybackAutomatically *true* to continue playback after sleep
+         *
+         * @return *true* on success, *false* for a second call, duplicate or unusable members
+         */
         bool configure(AmplifierLifecycle* const* members, size_t count, bool resumePlaybackAutomatically = true) {
             if (mCount || !members || !count || count > kCapacity) {
                 return false;
@@ -31,6 +42,9 @@ namespace cirrus::core {
         }
         AmplifierStage stage() const { return mStage; }
         IOReturn firstFailure() const { return mFirstFailure; }
+
+        /* These functions return *kIOReturnSuccess*, *kIOReturnNotReady* if the stage does not permit
+         * the call, or the first error of a member. */
         IOReturn bringUp() {
             if (!mCount || mStage != AmplifierStage::Detached) {
                 return kIOReturnNotReady;
@@ -124,7 +138,10 @@ namespace cirrus::core {
             mStage = AmplifierStage::Ready;
             return shouldResumePlayback ? startPlayback() : kIOReturnSuccess;
         }
+
+        /* Stops every member after a runtime error. @return *failure* */
         IOReturn failRuntime(IOReturn failure) { return fail(failure, mCount); }
+        /* Sets the stage to Playing if any member plays, to Ready otherwise */
         void refreshPlaybackState() {
             if (mStage != AmplifierStage::Ready && mStage != AmplifierStage::Playing) {
                 return;
@@ -151,6 +168,7 @@ namespace cirrus::core {
             mStage = AmplifierStage::Detached;
             return kIOReturnSuccess;
         }
+        /* Resets all members without bus access after the amplifiers have lost power */
         void powerLost() {
             for (size_t i = 0; i < mCount; ++i) {
                 mMembers[i]->powerLost();
@@ -160,16 +178,17 @@ namespace cirrus::core {
         }
 
       private:
+        /* Takes over the stage of a member that waits or was halted. @return *false* if it failed instead */
         bool deferred(size_t index) {
             const auto stage = mMembers[index]->status().stage;
             if (stage != AmplifierStage::Waiting && stage != AmplifierStage::DebugHalted) {
                 return false;
             }
-            // Prepared peers remain muted. No later member or playback is started.
-            // Owner detaches/resets before retry; do not invent a failure/cleanup.
+            // Members that are already prepared stay muted. The owner detaches all of them before a retry.
             mStage = stage;
             return true;
         }
+        /* Detaches the first *rollbackCount* members and enters Faulted. @return *result* */
         IOReturn fail(IOReturn result, size_t rollbackCount) {
             if (mFirstFailure == kIOReturnSuccess) {
                 mFirstFailure = result;

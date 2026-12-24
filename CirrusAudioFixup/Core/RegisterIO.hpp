@@ -1,8 +1,6 @@
-// Register access contract shared by device code and host tests.
-// Addresses and scalar values are in host byte order. The transport handles
-// wire encoding; bulk buffers contain bytes in the device's transfer order.
-// See LICENSE for distribution terms.
 #pragma once
+// Register access shared by the amplifier drivers, the service and the host tests.
+// See LICENSE for distribution terms.
 
 #include "Diagnostics/TraceTypes.hpp"
 #include <stddef.h>
@@ -10,27 +8,46 @@
 
 namespace cirrus::core {
 
+    /* Access to the registers of one amplifier
+     *
+     * Addresses and scalar values are in host byte order. Bulk buffers hold the bytes in the order
+     * in which the device transfers them. Every function that returns bool returns *true* on
+     * success and *false* on failure; *lastError* then holds the reason.
+     */
     class RegisterIO {
       public:
         virtual ~RegisterIO() = default;
 
-        // Native controller error when available; -1 is the legacy unspecified
-        // failure sentinel. Read immediately on failure, before cleanup transfers.
+        /* Error of the last failed access. Read it before the next transfer.
+         *
+         * @return An IOReturn code, or -1 if the implementation has no error code
+         */
         virtual int32_t lastError() const { return -1; }
 
         virtual bool read(uint32_t reg, uint32_t* value) = 0;
+        virtual bool write(uint32_t reg, uint32_t value) = 0;
 
-        // Drivers with precious/clear-on-read registers override diagnostic reads.
+        /* Reads for a register dump. Registers that change when read are refused. */
         virtual bool readForDiagnostic(uint32_t reg, uint32_t* value) { return read(reg, value); }
         virtual bool bulkReadForDiagnostic(uint32_t reg, uint8_t* data, size_t length) { return bulkRead(reg, data, length); }
-        virtual bool write(uint32_t reg, uint32_t value) = 0;
-        // Preflight all frames, then hold the bus across every write and delay,
-        // including the final delay. Attempt the remaining writes after a transfer
-        // error (reset delimiters may still be required), returning the first error.
-        // Unsupported transports reject the complete sequence without transfers.
-        virtual bool writeSequence(const uint32_t*, const uint32_t*, size_t, uint32_t) { return false; }
-        // Optional traced views keep operation provenance when an independent chip
-        // driver borrows the service port. Native transports need no tracing policy.
+
+        /* Writes several registers without other bus traffic in between
+         * @registers Register addresses
+         * @values    Values, in the same order
+         * @count     Number of registers
+         * @delayUs   Delay after every write, including the last one, in microseconds
+         *
+         * All frames are checked before the first transfer. After a failed write the remaining
+         * ones are still sent, because they can be needed to end a reset sequence.
+         *
+         * @return *true* if every write succeeded, *false* otherwise or if the bus has no such operation
+         */
+        virtual bool writeSequence(const uint32_t* registers, const uint32_t* values, size_t count, uint32_t delayUs) {
+            (void)registers, (void)values, (void)count, (void)delayUs;
+            return false;
+        }
+
+        /* Same accesses, labelled with their origin for the trace buffer. Buses without a trace ignore the label. */
         virtual bool readWithTrace(uint32_t reg, uint32_t* value, diagnostics::TraceSource source) {
             return source == diagnostics::TRACE_DUMP ? readForDiagnostic(reg, value) : read(reg, value);
         }
@@ -42,12 +59,23 @@ namespace cirrus::core {
             return bulkWrite(reg, data, n);
         }
 
+        /* Changes the bits in *mask* to those of *value* and keeps all others. An unchanged value is not written. */
         virtual bool updateBits(uint32_t reg, uint32_t mask, uint32_t value) = 0;
 
+        /* Transfer consecutive registers
+         * @reg    First register address
+         * @length Size in bytes, a multiple of the register size
+         */
         virtual bool bulkRead(uint32_t reg, uint8_t* data, size_t length) = 0;
-
         virtual bool bulkWrite(uint32_t reg, const uint8_t* data, size_t length) = 0;
 
+        /* Reads a register about once per millisecond until its masked bits match
+         * @mask      Bits to compare
+         * @targetVal Expected value of these bits
+         * @timeoutMs Number of attempts, which is roughly the time limit in milliseconds
+         *
+         * @return *true* on a match, *false* on timeout or a failed read
+         */
         virtual bool pollBit(uint32_t reg, uint32_t mask, uint32_t targetVal, uint32_t timeoutMs) = 0;
     };
 

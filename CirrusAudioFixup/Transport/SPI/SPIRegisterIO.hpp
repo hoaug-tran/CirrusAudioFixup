@@ -1,16 +1,15 @@
-// Own a SPI bus and register map; silicon modules supply framing/access policy.
 #pragma once
 #include "Core/RegisterMap.hpp"
 #include "Transport/SPI/SPIRegisterBus.hpp"
 
 namespace cirrus::transport {
+    /* Register access to one SPI device. The driver supplies the framing in *config*. */
     class SPIRegisterIO : public core::RegisterIO {
       public:
-        static constexpr size_t kHeaderBytes = 6;
-        static constexpr size_t kMaxPayloadBytes = 256;
         SPIRegisterIO(SPIController* controller, SPIEndpoint endpoint, const core::RegisterMapConfig& config, bool allowWrites,
                       core::RegisterOperationLock* lock)
             : mBus(controller, endpoint), mMap(mBus, config, allowWrites, lock) {}
+
         IOReturn lastReturn() const { return mMap.lastReturn(); }
         int32_t lastError() const override { return mMap.lastError(); }
         bool read(uint32_t reg, uint32_t* value) override { return mMap.read(reg, value); }
@@ -23,6 +22,7 @@ namespace cirrus::transport {
         }
 
       protected:
+        /* Writes registers in order with a delay after each one. The caller holds the operation lock. */
         bool writeLockedSequence(const uint32_t* registers, const uint32_t* values, size_t count, uint32_t delayUs) {
             return mMap.writeSequence(registers, values, count, delayUs);
         }

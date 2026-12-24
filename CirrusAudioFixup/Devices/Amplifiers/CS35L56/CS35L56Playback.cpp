@@ -14,7 +14,6 @@ namespace cirrus::devices::amplifiers::cs35l56 {
     }
     bool CS35L56Driver::validatePlayback(const core::PlaybackContext& context) {
         const auto stream = mHost.streamObservation();
-        // The HDA configuration is the Linux 48 kHz, stereo or 4-channel, 24-bit I2S contract.
         return writable() && mAmplifier.initialized && mAmplifier.firmwareValidated && mAmplifier.calibrated && !mAmplifier.faulted &&
                context.hasAudio && context.eventRoute && context.routePermitsPlayback && context.streamActive && context.streamTag &&
                platform::hda::HDAStreamWatcher::isFormatSupported(context.streamFormat) && stream.observed && stream.streamActive &&
@@ -44,7 +43,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
             return result;
         }
         const uint32_t expectedVersion = mAmplifier.firmwareVersion ? mAmplifier.firmwareVersion : registers::kFirmwareVersion;
-        if (version != expectedVersion || halo < 2 || halo >= 0xFFFF) {
+        if (version != expectedVersion || halo < registers::kHaloStateBooted || halo > registers::kHaloStateLast) {
             const auto result = fail(kIOReturnNotReady, diagnostics::DIAG_DSP_BOOT);
             stopPlayback();
             return result;
@@ -106,13 +105,13 @@ namespace cirrus::devices::amplifiers::cs35l56 {
             if (!mContext.io.read(kRegTransducerState, &state)) {
                 return transferFailure(diagnostics::DIAG_DSP_BOOT, kRegTransducerState);
             }
-            if (state == 0) {
+            if (state == kTransducerActive) {
                 ready = true;
                 break;
             }
             uint64_t elapsedNs = 0;
             absolutetime_to_nanoseconds(mach_absolute_time() - ps0Started, &elapsedNs);
-            if (elapsedNs / 1000 >= kPS0TimeoutUs || elapsed >= kPS0TimeoutUs) {
+            if (elapsedNs / kNanosecondsPerMicrosecond >= kPS0TimeoutUs || elapsed >= kPS0TimeoutUs) {
                 break;
             }
             delayUs(kPS0PollUs);
@@ -123,13 +122,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
         if (!mHost.routeUnchanged(mAmplifier.routeGeneration)) {
             return cancelStart();
         }
-        const uint32_t channel = (mContext.bindingIndex < mContext.board.count)
-                                     ? mContext.board.amplifiers[mContext.bindingIndex].channelIndex
-                                     : mContext.endpoint.spiChipSelect;
-        if (channel > 31) {
-            return fail(kIOReturnUnsupported, diagnostics::DIAG_PLAYBACK_INVARIANT);
-        }
-        const uint32_t aspMask = kAspReceiveMask | (1U << channel);
+        const uint32_t aspMask = kAspReceiveMask | (1U << binding().channelIndex);
         uint32_t enables = 0, mute = 1;
         if (!mContext.io.write(kRegAspEnables, aspMask) || !mContext.io.read(kRegAspEnables, &enables)) {
             return transferFailure(diagnostics::DIAG_PLAYBACK_INVARIANT);
@@ -164,12 +157,12 @@ namespace cirrus::devices::amplifiers::cs35l56 {
             return kIOReturnNotPermitted;
         }
         IOReturn result = kIOReturnSuccess;
-        auto failed = [&](uint32_t reg) {
-            const auto error = transferFailure(diagnostics::DIAG_IDLE_ROLLBACK, reg);
+        auto keepFirst = [&](IOReturn error) {
             if (result == kIOReturnSuccess) {
                 result = error;
             }
         };
+        auto failed = [&](uint32_t reg) { keepFirst(transferFailure(diagnostics::DIAG_IDLE_ROLLBACK, reg)); };
         // Attempt each mute/disable step even if an earlier cleanup transfer failed.
         if (!mContext.io.write(kRegUserMute, 1)) {
             failed(kRegUserMute);
@@ -184,18 +177,12 @@ namespace cirrus::devices::amplifiers::cs35l56 {
         if (!mContext.io.read(kRegUserMute, &mute)) {
             failed(kRegUserMute);
         } else if (mute != 1) {
-            const auto error = fail(kIOReturnNotReady, diagnostics::DIAG_IDLE_ROLLBACK, kRegUserMute, 1, mute);
-            if (result == kIOReturnSuccess) {
-                result = error;
-            }
+            keepFirst(fail(kIOReturnNotReady, diagnostics::DIAG_IDLE_ROLLBACK, kRegUserMute, 1, mute));
         }
         if (!mContext.io.read(kRegAspEnables, &enables)) {
             failed(kRegAspEnables);
         } else if (enables) {
-            const auto error = fail(kIOReturnNotReady, diagnostics::DIAG_IDLE_ROLLBACK, kRegAspEnables, 0, enables);
-            if (result == kIOReturnSuccess) {
-                result = error;
-            }
+            keepFirst(fail(kIOReturnNotReady, diagnostics::DIAG_IDLE_ROLLBACK, kRegAspEnables, 0, enables));
         }
         if (result == kIOReturnSuccess) {
             mAmplifier.playbackActive = false;

@@ -1,5 +1,4 @@
-// Host HDA audio driver classification and fail-closed speaker route policy.
-// Pure policy only: no IOKit locking, kext hooks or amplifier register access.
+// Rules that decide when the speaker amplifiers may play.
 // See LICENSE for distribution terms.
 #pragma once
 
@@ -9,17 +8,18 @@
 
 namespace cirrus::platform::hda {
 
-    // IOAudioTypes.h ABI FourCC constants.
-    inline constexpr uint32_t kSelectorType = 0x736C6374;
-    inline constexpr uint32_t kOutputControl = 0x6F757470;
-    inline constexpr uint32_t kInternalSpeaker = 0x6973706B;
-    // VoodooHDA maps HDA_CONFIG_DEFAULTCONF_DEVICE_SPEAKER to 'espk'.
-    inline constexpr uint32_t kExternalSpeaker = 0x6573706B;
-    inline constexpr uint32_t kHeadphones = 0x6864706E;
+    // Control and terminal types from IOAudioTypes.h.
+    inline constexpr uint32_t kSelectorType = 0x736C6374;    // 'slct'
+    inline constexpr uint32_t kOutputControl = 0x6F757470;   // 'outp'
+    inline constexpr uint32_t kInternalSpeaker = 0x6973706B; // 'ispk'
+    inline constexpr uint32_t kExternalSpeaker = 0x6573706B; // 'espk', used by VoodooHDA for the built-in speaker
+    inline constexpr uint32_t kHeadphones = 0x6864706E;      // 'hdpn'
+    // Values of the IOAudioEngineState and IOAudioStreamDirection properties.
     inline constexpr uint32_t kEngineRunning = 1;
     inline constexpr uint32_t kStreamDirectionOutput = 0;
     inline constexpr uint32_t kStreamDirectionInput = 1;
 
+    // Driver that owns the HDA controller. GenericIOAudio is any other third-party IOAudio driver.
     enum class AudioHostDriver : uint8_t {
         Unknown = 0,
         AppleHDA,
@@ -47,15 +47,16 @@ namespace cirrus::platform::hda {
         }
     }
 
+    /* @return *true* for a known driver other than AppleHDA. Playback with those is opt-in. */
     inline bool isAlternateAudioHost(AudioHostDriver driver) {
         return driver != AudioHostDriver::Unknown && driver != AudioHostDriver::AppleHDA;
     }
 
+    /* Combines two driver observations. AppleHDA always wins and a named driver replaces GenericIOAudio. */
     inline AudioHostDriver mergeHostDriver(AudioHostDriver current, AudioHostDriver detected) {
         if (detected == AudioHostDriver::Unknown) {
             return current;
         }
-        // Native AppleHDA (including SimpleHDA restoration) always takes precedence.
         if (current == AudioHostDriver::AppleHDA || detected == AudioHostDriver::AppleHDA) {
             return AudioHostDriver::AppleHDA;
         }
@@ -65,6 +66,13 @@ namespace cirrus::platform::hda {
         return current;
     }
 
+    /* Decodes the value of an output selector
+     * @driver Driver that published the selector
+     * @value Terminal type held by the selector
+     * @isSpeaker Set to *true* for the built-in speaker and *false* for headphones
+     *
+     * @return *true* if the value is one of these two outputs. *isSpeaker* is unchanged otherwise.
+     */
     inline bool selectorMatchesOutputRoute(AudioHostDriver driver, uint32_t value, bool& isSpeaker) {
         if (value == kInternalSpeaker) {
             isSpeaker = true;
@@ -125,10 +133,16 @@ namespace cirrus::platform::hda {
         return containsCaseInsensitive(text + (textLen - suffixLen), suffix);
     }
 
-    // NMXAudio publishes dedicated output/input engines per pin without
-    // IOAudioSelectorControl (e.g. "Realtek (0x0287) (Internal Analog)" with
-    // ":out" vs "Right Analog" for the 3.5mm jack). Require an unambiguous
-    // internal analog output stream and reject external/digital endpoints.
+    /* Tells whether an NMXAudio engine drives the built-in speaker
+     * @description IOAudioEngineDescription of the engine
+     * @globalUniqueId IOAudioEngineGlobalUniqueID of the engine, may be empty
+     *
+     * NMXAudio has one engine per pin and no output selector. The speaker engine is
+     * named like "Realtek (0x0287) (Internal Analog)" and its ID ends with ":out".
+     * The engine of a 3.5 mm jack is named like "Right Analog".
+     *
+     * @return *true* only for an output engine whose name cannot mean another pin
+     */
     inline bool isNMXInternalSpeakerOutput(const char* description, const char* globalUniqueId, bool hasOutputStream, bool hasInputStream) {
         if (!hasOutputStream || hasInputStream || !description || !description[0]) {
             return false;
@@ -150,6 +164,16 @@ namespace cirrus::platform::hda {
         return true;
     }
 
+    /* Output route and engine state seen by the event source
+     * @routeKnown *true* once an output selector or a dedicated speaker engine was found
+     * @speakers *true* if the route is the built-in speaker, valid if *routeKnown* is set
+     * @engineKnown *true* once the engine state was read
+     * @engineRunning *true* if the engine runs, valid if *engineKnown* is set
+     * @generation Incremented on every change
+     * @driver Driver that owns the HDA controller
+     * @ambiguous *true* if more than one engine claims the speaker
+     * @requiresRegistryPoll *true* if the driver does not trigger the IOAudioFamily hooks
+     */
     struct AudioEventState {
         bool routeKnown{false};
         bool speakers{false};
@@ -161,11 +185,26 @@ namespace cirrus::platform::hda {
         bool requiresRegistryPoll{false};
     };
 
+    /* @return *true* if both states describe the same route. The generation is not compared. */
+    inline bool sameObservation(const AudioEventState& a, const AudioEventState& b) {
+        return a.routeKnown == b.routeKnown && a.speakers == b.speakers && a.engineKnown == b.engineKnown &&
+               a.engineRunning == b.engineRunning && a.driver == b.driver && a.ambiguous == b.ambiguous &&
+               a.requiresRegistryPoll == b.requiresRegistryPoll;
+    }
+
     struct AudioRouteDecision {
         bool permitsPlayback{false};
         const char* policy{"UNKNOWN_OUTPUT_ROUTE"};
     };
 
+    /* Decides whether the amplifiers may play
+     * @allowAlternateHost *true* if the user enabled drivers other than AppleHDA
+     *
+     * Playback is permitted only if a running engine is known to feed the built-in
+     * speaker. Any unknown denies it.
+     *
+     * @return The decision and the name published in Cirrus_Playback_Route_Policy
+     */
     inline AudioRouteDecision evaluateAudioRoutePolicy(const AudioEventState& state, bool allowAlternateHost) {
         if (state.ambiguous) {
             return {false, "AMBIGUOUS_SPEAKER_ENGINE"};
@@ -188,6 +227,7 @@ namespace cirrus::platform::hda {
         return {true, "SPEAKER_OUTPUT_SELECTED"};
     }
 
+    /* @return How route changes are observed, as published in the I/O Registry */
     inline const char* audioEventModeName(const AudioEventState& state, bool allowAlternateHost, bool hooksReady) {
         if (isAlternateAudioHost(state.driver) && !allowAlternateHost) {
             return "ALT_AUDIO_DRIVER_OPT_IN_REQUIRED";

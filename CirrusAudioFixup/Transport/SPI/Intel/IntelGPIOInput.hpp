@@ -1,44 +1,50 @@
-// Read an existing host-owned GPIO input. Never change mux, direction, locks,
-// output state or interrupt routing to infer a speaker identity.
 #pragma once
 #include "Transport/SPI/Intel/IntelGPIOOutput.hpp"
 namespace cirrus::transport::intel {
+    /* Register values of the last read, published for diagnostics */
     struct IntelGPIOInputEvidence {
         const char* reason{"LAYOUT_REJECTED"};
         uint32_t revision{0}, padbar{0}, ownership{0}, config{0}, offset{0};
     };
+    /* Reads the logical level of a host-owned pad that is configured as GPIO input
+     * @window Registers of the community
+     * @bytes Size of the window
+     * @activeLow *true* to invert the level
+     * @value Receives *0* or *1*, *0* on failure
+     *
+     * Nothing is written.
+     *
+     * @return *kIOReturnSuccess* on success, an error code explained by *evidence.reason* otherwise
+     */
     inline IOReturn readIntelGPIOInput(IntelGPIOWindow& window, size_t bytes, const IntelGPIOPad& pad, bool activeLow, uint32_t& value,
                                        IntelGPIOInputEvidence& evidence) {
         value = 0;
         evidence = {};
-        if (bytes < 0x200 || pad.bit >= 32 || uint32_t(pad.ownershipBase) + 4 + uint32_t(pad.ownershipWord) * 4 > bytes) {
+        if (!isPadWindowValid(pad, bytes)) {
             return kIOReturnBadArgument;
         }
-        const uint32_t revision = window.read32(0), padbar = window.read32(0x0c);
-        evidence.revision = revision;
-        evidence.padbar = padbar;
-        if (revision == 0xffffffffU || revision >> 16 < 0x92 || revision >> 16 >= 0x110 || !padbar || (padbar & 3) || padbar > bytes ||
-            uint64_t(pad.pad) * 16 + 4 > bytes - padbar) {
+        uint32_t offset = 0;
+        if (!locatePadConfig(window, bytes, pad, evidence.revision, evidence.padbar, offset)) {
             return kIOReturnUnsupported;
         }
-        const uint32_t own = window.read32(pad.ownershipBase + uint32_t(pad.ownershipWord) * 4);
-        const uint32_t config = window.read32(padbar + uint32_t(pad.pad) * 16);
+        const uint32_t own = readPadOwnership(window, pad);
+        const uint32_t config = window.read32(offset);
         evidence.ownership = own;
         evidence.config = config;
-        evidence.offset = padbar + uint32_t(pad.pad) * 16;
-        if (own == 0xffffffffU || config == 0xffffffffU) {
+        evidence.offset = offset;
+        if (own == gpio_registers::kUnavailable || config == gpio_registers::kUnavailable) {
             evidence.reason = "REGISTER_UNAVAILABLE";
             return kIOReturnNoDevice;
         }
-        if (own & (0xfU << ((pad.bit % 8) * 4))) {
+        if (!isHostOwned(own, pad)) {
             evidence.reason = "PAD_NOT_HOST_OWNED";
             return kIOReturnNotPermitted;
         }
-        if ((config & ((0xfU << 10) | (1U << 9))) || !(config & (1U << 8))) {
+        if ((config & (gpio_registers::kModeMask | gpio_registers::kRxDisable)) || !(config & gpio_registers::kTxDisable)) {
             evidence.reason = "PAD_NOT_GPIO_INPUT";
             return kIOReturnNotPermitted;
         }
-        value = ((config >> 1) & 1U) ^ uint32_t(activeLow);
+        value = uint32_t((config & gpio_registers::kRxState) != 0) ^ uint32_t(activeLow);
         evidence.reason = "INPUT_READ_WITHOUT_WRITES";
         return kIOReturnSuccess;
     }

@@ -120,7 +120,7 @@ int main() {
             WMFWControlRef ref{};
             uint32_t reg = 0;
             assert(WMFWParser::findControl(&captured, name, ref));
-            assert(ref.control->type == WMFW_ADSP2_XM && ref.control->len == 4);
+            assert(ref.control->type == RegionType::XmUnpacked && ref.control->len == 4);
             assert(WMFWParser::resolveControl(captured, ref, reg));
             printf("PASS captured HP %s=0x%08X\n", name, reg);
         }
@@ -159,7 +159,7 @@ int main() {
         WMFWControlRef ref{};
         uint32_t reg = 0;
         assert(WMFWParser::findControl(&fw, name, ref));
-        assert(ref.algorithm->id == 0xCD && ref.control->type == WMFW_ADSP2_XM && ref.control->len == 4);
+        assert(ref.algorithm->id == 0xCD && ref.control->type == RegionType::XmUnpacked && ref.control->len == 4);
         assert(WMFWParser::resolveControl(fw, ref, reg));
         printf("PASS calibration metadata %s=0x%08X\n", name, reg);
     }
@@ -182,7 +182,7 @@ int main() {
         assert(mapped.regionCount == 2);
         for (unsigned i = 0; i < 2; i++) {
             UploadPlan p{};
-            assert(WMFWUploadPlanner::generatePlan(i, mapped.regions[i], {252, true, true}, p));
+            assert(WMFWUploadPlanner::generatePlan(mapped.regions[i], 252, p));
             unsigned expected = i ? 0x034016B0 : 0x02C0015C;
             assert(p.transactions[0].dspRegister == expected);
             unsigned bytes = 0;
@@ -216,7 +216,7 @@ int main() {
     putLE(bad, 44, 0xFFFFFFFF);
     assert(!WMFWParser::parseWMFW(bad.data(), bad.size(), &fw));
     bad.assign(wmfw, wmfw + 40);
-    for (unsigned i = 0; i < MAX_FIRMWARE_REGIONS + 1; i++) {
+    for (unsigned i = 0; i < cirrus::firmware::wmfw::kMaxFirmwareRegions + 1; i++) {
         size_t p = bad.size();
         bad.resize(p + 8);
         putLE(bad, unsigned(p), 0xFE000000);
@@ -227,9 +227,9 @@ int main() {
     putBE(table, 9, 32);
     assert(!WMFWParser::parseAlgorithmTable(table.data(), table.size(), fw));
     std::vector<uint8_t> payload(504, 0xAB);
-    MappedRegion r{RegionType::XM_UNPACKED, 0, 0x02800000, 504, {payload.data(), 504}};
+    MappedRegion r{RegionType::XmUnpacked, 0, 0x02800000, 504, {payload.data(), 504}};
     UploadPlan plan{};
-    assert(WMFWUploadPlanner::generatePlan(0, r, {252, true, true}, plan));
+    assert(WMFWUploadPlanner::generatePlan(r, 252, plan));
     assert(plan.transactionCount == 2);
     CS35L41Amp amp;
     for (unsigned mode = 0; mode < 6; mode++) {
@@ -245,10 +245,10 @@ int main() {
             bus.failWriteEnd = 3;
         }
         if (mode == 3) {
-            bus.failRead = 4;
+            bus.failRead = 2;
         }
         if (mode == 4) {
-            bus.corruptRead = 4;
+            bus.corruptRead = 2;
         }
         if (mode == 5) {
             bus.failWrite = 2;
@@ -256,13 +256,14 @@ int main() {
         }
         bool success = WMFWUploader::upload(amp.name, bus, plan);
         assert(success == (mode == 0));
-        if (mode == 1) {
-            assert(bus.writes == 0);
-        }
+        // Two chunks, each written and read back. Nothing is written after a failure except the one retry.
+        const unsigned expectedWrites[] = {2, 1, 3, 2, 2, 3};
+        const unsigned expectedReads[] = {2, 1, 1, 2, 2, 1};
+        assert(bus.writes == expectedWrites[mode] && bus.reads == expectedReads[mode]);
     }
-    MappedRegion r_pm{RegionType::PM_PACKED, 0, 0x03800000, 504, {payload.data(), 504}};
+    MappedRegion r_pm{RegionType::PmPacked, 0, 0x03800000, 504, {payload.data(), 504}};
     UploadPlan plan_pm{};
-    assert(WMFWUploadPlanner::generatePlan(0, r_pm, {252, true, true}, plan_pm));
+    assert(WMFWUploadPlanner::generatePlan(r_pm, 252, plan_pm));
     CirrusAudioFixup bus_pm;
     assert(WMFWUploader::upload(amp.name, bus_pm, plan_pm));
     assert(bus_pm.reads == 0 && bus_pm.writes == 2);
@@ -272,8 +273,8 @@ int main() {
     MappedImage mapped{};
     UploadSession session{};
     CirrusAudioFixup bus;
-    mapped.regionCount = MAX_MAPPED_REGIONS + 1;
-    for (unsigned i = 0; i < MAX_MAPPED_REGIONS; i++) {
+    mapped.regionCount = cirrus::firmware::wmfw::kMaxMappedRegions + 1;
+    for (unsigned i = 0; i < cirrus::firmware::wmfw::kMaxMappedRegions; i++) {
         mapped.regions[i] = r;
     }
     assert(!WMFWUploadScheduler::run(amp.name, bus, mapped, session));
@@ -281,18 +282,18 @@ int main() {
     mapped.regionCount = 32;
     assert(WMFWUploadScheduler::run(amp.name, bus, mapped, session));
     assert(session.complete && session.passCount == 32);
-    mapped.regionCount = MAX_MAPPED_REGIONS;
+    mapped.regionCount = cirrus::firmware::wmfw::kMaxMappedRegions;
     assert(WMFWUploadScheduler::run(amp.name, bus, mapped, session));
-    assert(session.complete && session.passCount == MAX_MAPPED_REGIONS);
+    assert(session.complete && session.passCount == cirrus::firmware::wmfw::kMaxMappedRegions);
     r.dspRegister = 0xFFFFFFFC;
-    assert(!WMFWUploadPlanner::generatePlan(0, r, {252, true, true}, plan));
+    assert(!WMFWUploadPlanner::generatePlan(r, 252, plan));
     assert(plan.transactionCount == 0);
     r.dspRegister = 0x02800001;
-    assert(!WMFWUploadPlanner::generatePlan(0, r, {252, true, true}, plan));
+    assert(!WMFWUploadPlanner::generatePlan(r, 252, plan));
     r.dspRegister = 0x02800000;
-    assert(!WMFWUploadPlanner::generatePlan(0, r, {0, true, true}, plan));
-    assert(!WMFWUploadPlanner::generatePlan(0, r, {256, true, true}, plan));
+    assert(!WMFWUploadPlanner::generatePlan(r, 0, plan));
+    assert(!WMFWUploadPlanner::generatePlan(r, 256, plan));
     r.data.begin = nullptr;
-    assert(!WMFWUploadPlanner::generatePlan(0, r, {252, true, true}, plan));
-    puts("PASS malformed parser, planner boundaries, configured-region preflight, backup/write/read/CRC/restore faults");
+    assert(!WMFWUploadPlanner::generatePlan(r, 252, plan));
+    puts("PASS malformed parser, planner boundaries, configured-region preflight, write/read/compare faults");
 }

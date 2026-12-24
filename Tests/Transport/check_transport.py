@@ -16,7 +16,7 @@ def function(name):
     return method(SOURCE, "CirrusAudioFixup", name)
 
 
-names = ["bulkRead", "bulkWrite", "readRegister", "writeRegister", "updateRegisterBits"]
+names = ["finishTransfer", "bulkRead", "bulkWrite", "readRegister", "writeRegister", "updateRegisterBits"]
 preamble = r"""
 
 #include "Core/RegisterIO.hpp"

@@ -33,6 +33,7 @@ with tempfile.TemporaryDirectory(prefix="cirrus-boot-evidence-") as directory:
     cpp.write_text(
         r"""
 #include "Fixture.hpp"
+#include "Support/TimeUnits.hpp"
 bool gCirrusDebug=true;
 uint64_t clockNs=1000;
 uint64_t mach_absolute_time(){return clockNs+=1000;}
@@ -72,6 +73,8 @@ int main(){
             "-Werror",
             "-I",
             str(tmp),
+            "-I",
+            str(ROOT / "CirrusAudioFixup"),
             str(cpp),
             "-o",
             str(exe),

@@ -46,7 +46,7 @@ def parse_l41_board_props() -> dict[str, dict]:
     text = BOARD_PROPS_HPP.read_text(encoding="utf-8")
     out: dict[str, dict] = {}
     for m in re.finditer(
-        r"\{0x([0-9a-fA-F]{8}),\s*(\d+),\s*(true|false),\s*\{([^}]+)\},\s*(-?\d+),\s*(-?\d+),\s*(-?\d+),\s*(\d+),\s*(\d+),\s*(\d+)\}",
+        r"\{0x([0-9a-fA-F]{8}),\s*(\d+),\s*(true|false),\s*\{([^}]+)\},\s*(-?\d+),\s*(-?\d+),\s*(-?\d+),\s*(\d+),\s*(\d+),\s*(\d+)(?:,\s*(-?\d+))?\}",
         text,
     ):
         raw = m.group(1).upper()
@@ -61,6 +61,7 @@ def parse_l41_board_props() -> dict[str, dict]:
             "inductor_nh": int(m.group(8)),
             "peak_ma": int(m.group(9)),
             "capacitor_uf": int(m.group(10)),
+            "second_speaker_resource": int(m.group(11) or -1),
         }
     return out
 
@@ -69,7 +70,7 @@ def parse_l56_board_props() -> dict[str, dict]:
     text = CS35L56_DISCOVERY_HPP.read_text(encoding="utf-8")
     out: dict[str, dict] = {}
     for m in re.finditer(
-        r"\{0x([0-9a-fA-F]{8}),\s*core::BusTransportType::(I2C|SPI),\s*(\d+),\s*\{([^}]+)\},\s*\{([^}]+)\},\s*(\d+),\s*(-?\d+)\}",
+        r"\{0x([0-9a-fA-F]{8}),\s*core::BusTransportType::(I2C|SPI),\s*(\d+),\s*\{([^}]+)\},\s*\{([^}]+)\},\s*(\d+|UINT32_MAX),\s*(-?\d+)\}",
         text,
     ):
         raw = m.group(1).upper()
@@ -79,7 +80,7 @@ def parse_l56_board_props() -> dict[str, dict]:
             "count": int(m.group(3)),
             "addresses": [int(x.strip(), 0) for x in m.group(4).split(",")],
             "channels": [int(x.strip()) for x in m.group(5).split(",")],
-            "speaker_id": int(m.group(6)),
+            "speaker_id": None if m.group(6) == "UINT32_MAX" else int(m.group(6)),
             "reset_resource": int(m.group(7)),
         }
     return out

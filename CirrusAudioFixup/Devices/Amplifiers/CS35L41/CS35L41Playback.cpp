@@ -38,8 +38,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             return;
         }
         if (amp.usesPeerSupply) {
-            const uint16_t user = uint16_t(1U << mContext.bindingIndex);
-            supply->users = uint16_t(active ? supply->users | user : supply->users & ~user);
+            supply->user = active ? this : nullptr;
         } else if (amp.power.switched()) {
             supply->enabled = active;
         }
@@ -51,6 +50,10 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             amp.playbackFaulted = true;
             recordDiagnosticFailure(amp, DIAG_PLAYBACK_INVARIANT, 0, 0, 0, kIOReturnNotReady, false);
             return false;
+        }
+        // The other amplifier must be powered down before this one opens the switch of their supply.
+        if (!amp.usesPeerSupply && mContext.supply && mContext.supply->user) {
+            mContext.supply->user->stopPlayback();
         }
         // Discard a prepared start first, so that it cannot be committed later.
         amp.playbackTransition = {};
@@ -143,13 +146,14 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             state = {};
             amp.playbackTransition = {};
             if (!amp.usesPeerSupply) {
+                // The other amplifier stops on its next tick.
                 updateSharedSupply(amp, false);
             }
             ++amp.cleanupAttempts;
             setDiagnosticStage(amp, STAGE_PLAYBACK_CLEANUP);
         }
         DriverRegisterIO io(this, amp, TRACE_PLAYBACK);
-        const bool supplyInUse = !amp.usesPeerSupply && mContext.supply && mContext.supply->users;
+        const bool supplyInUse = !amp.usesPeerSupply && mContext.supply && mContext.supply->user;
         auto result =
             Playback::shutdown(io, state, playbackTimeMilliseconds(), amp.dspAlive, playbackTimeMilliseconds, amp.power, supplyInUse);
         if (result == PlaybackProgress::Pending) {
@@ -396,7 +400,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 return;
             }
             if (transition.phase == PlaybackPhase::Idle) {
-                // All amplifiers must be in the safe state while the switch closes, so this one starts after it.
+                // Both amplifiers must be powered down while the switch closes, so this one starts after it.
                 if (supplyMissing) {
                     return;
                 }

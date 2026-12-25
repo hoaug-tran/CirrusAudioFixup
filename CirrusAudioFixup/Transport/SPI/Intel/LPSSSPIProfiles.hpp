@@ -1,4 +1,4 @@
-// PCI IDs and clocks from intel-lpss-pci.c, register layout from spi-pxa2xx.c, both in Linux v6.12.
+// PCI IDs and clocks from intel-lpss-pci.c, register layout from spi-pxa2xx.c, both in Linux at 7be4bc52fd9e.
 #pragma once
 #include <stdint.h>
 namespace cirrus::transport::intel {
@@ -16,9 +16,12 @@ namespace cirrus::transport::intel {
         bool forceClockGate;
         uint32_t selectMask;
     };
-    inline constexpr LPSSSPIProfile kSunrisePointProfile{120000000, false, false, 0};
-    inline constexpr LPSSSPIProfile kCannonLake100MHzProfile{100000000, true, true, 0x300};
-    inline constexpr LPSSSPIProfile kCannonLake120MHzProfile{120000000, true, true, 0x300};
+    inline constexpr uint32_t kClock100MHz = 100000000;
+    inline constexpr uint32_t kClock120MHz = 120000000;
+    inline constexpr uint32_t kNativeSelectMask = 3U << 8;
+    inline constexpr LPSSSPIProfile kSunrisePointProfile{kClock120MHz, false, false, 0};
+    inline constexpr LPSSSPIProfile kCannonLake100MHzProfile{kClock100MHz, true, true, kNativeSelectMask};
+    inline constexpr LPSSSPIProfile kCannonLake120MHzProfile{kClock120MHz, true, true, kNativeSelectMask};
 
     /* @return *true* and the profile of a PCI device, *false* if it is not a supported controller */
     inline bool lookupLPSSSPIProfile(uint16_t vendor, uint16_t device, LPSSSPIProfile& result) {
@@ -86,12 +89,18 @@ namespace cirrus::transport::intel {
         case 0x43ab:
         case 0x43fb:
         case 0x43fd:
+        case 0x4d27:
+        case 0x4d30:
+        case 0x4d46:
         case 0x51aa:
         case 0x51ab:
         case 0x51fb:
         case 0x54aa:
         case 0x54ab:
         case 0x54fb:
+        case 0x6e2a:
+        case 0x6e2b:
+        case 0x6e5e:
         case 0x7727:
         case 0x7730:
         case 0x7746:
@@ -113,6 +122,9 @@ namespace cirrus::transport::intel {
         case 0xa827:
         case 0xa830:
         case 0xa846:
+        case 0xd327:
+        case 0xd330:
+        case 0xd347:
         case 0xe327:
         case 0xe330:
         case 0xe346:

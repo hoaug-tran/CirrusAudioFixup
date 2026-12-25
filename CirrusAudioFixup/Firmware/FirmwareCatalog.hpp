@@ -192,8 +192,7 @@ namespace cirrus::firmware {
      * @device          PCI subsystem device ID
      * @speaker         Speaker ID, or UINT32_MAX if the board has none
      *
-     * The catalog is not searched for a board that has any production resource, even when its
-     * speaker is not covered there.
+     * The catalog is only used for a speaker that the production table does not cover.
      *
      * @return The resource, or *nullptr* if none matches or the match is ambiguous
      */
@@ -203,10 +202,8 @@ namespace cirrus::firmware {
         if (!vendor || !device || (productionCount && !production) || (catalogCount && !catalog)) {
             return nullptr;
         }
-        for (size_t i = 0; i < productionCount; ++i) {
-            if (production[i].subsystemVendor == vendor && production[i].subsystemDevice == device) {
-                return selectFirmwareResource(production, productionCount, vendor, device, speaker);
-            }
+        if (const auto* confirmed = selectFirmwareResource(production, productionCount, vendor, device, speaker)) {
+            return confirmed;
         }
         const Resource* selected = nullptr;
         for (size_t i = 0; i < catalogCount; ++i) {

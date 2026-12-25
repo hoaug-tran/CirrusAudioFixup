@@ -335,9 +335,9 @@ bool CirrusAudioFixup::synchronizeHdaStream() {
         clearHdaCache();
         return false;
     }
-    uint8_t inputStreams = (gcap >> 8) & 0x0F;
-    uint8_t outputStreams = (gcap >> 12) & 0x0F;
-    uint8_t bidirectionalStreams = (gcap >> 3) & 0x1F;
+    uint8_t inputStreams = (gcap >> registers::kInputStreamsShift) & registers::kStreamCountMask;
+    uint8_t outputStreams = (gcap >> registers::kOutputStreamsShift) & registers::kStreamCountMask;
+    uint8_t bidirectionalStreams = (gcap >> registers::kBidirectionalStreamsShift) & registers::kBidirectionalStreamsMask;
     uint8_t firstOutput = inputStreams;
     uint8_t descriptorCount = inputStreams + outputStreams + bidirectionalStreams;
     if (map->getLength() < registers::kStreamDescriptorBase + uint32_t(descriptorCount) * registers::kStreamDescriptorStride) {
@@ -360,7 +360,7 @@ bool CirrusAudioFixup::synchronizeHdaStream() {
         uint32_t sdCtl = *(volatile uint32_t*)(sd + registers::kStreamControl);
         bool bidirectionalOutput = !fixedOutput && ((sdCtl & registers::kStreamOutputDirection) != 0);
         if ((fixedOutput || bidirectionalOutput) && (sdCtl & (registers::kStreamReset | registers::kStreamRun)) == registers::kStreamRun) {
-            uint8_t candidateStream = (sdCtl >> 20) & 0x0F;
+            uint8_t candidateStream = (sdCtl >> registers::kStreamTagShift) & registers::kStreamTagMask;
             if (candidateStream != 0) {
                 activeStream = candidateStream;
                 activeFormat = *(volatile uint16_t*)(sd + registers::kStreamFormat);
@@ -642,7 +642,7 @@ void CirrusAudioFixup::runBackgroundMonitor() {
                 mAmplifierManager.cancelPlayback(i);
             }
         }
-    } else if (anyFault) {
+    } else if (anyFault || mAmplifierManager.playbackSplit()) {
         for (size_t i = 0; i < mAmplifierManager.count(); ++i) {
             mAmplifierManager.cancelPlayback(i);
         }

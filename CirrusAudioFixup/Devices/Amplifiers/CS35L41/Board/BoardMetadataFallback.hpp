@@ -18,12 +18,18 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         if (!identity.acpiHid || strcmp(identity.acpiHid, "CSC3551")) {
             return true;
         }
+        const bool speakerOnly = (uint32_t(identity.subsystemVendor) << 16 | identity.subsystemDevice) == kMissingSpeakerGPIOSubsystem;
         const auto* facts = boardProperties(identity.subsystemVendor, identity.subsystemDevice);
-        if (!facts) {
+        if (!facts && !speakerOnly) {
             return true;
         }
         if (!amplifier || !owner) {
             return false;
+        }
+        if (speakerOnly) {
+            support::ACPIBoardMetadata metadata;
+            return metadata.references(metadata.node(amplifier), "speaker-id-gpios", amplifier, kMissingSpeakerGPIOResource, 0, false, 2) &&
+                   metadata.publish(owner);
         }
         transport::ACPIDeviceProperties native;
         const auto nativeResult = native.load(amplifier);
@@ -31,7 +37,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             return false;
         }
         const bool mapGPIO = !native.hasNativeProperties();
-        if (!facts->internalBoost || facts->count != 2) {
+        if (facts->count != 2) {
             owner->setProperty("Cirrus_Board_Metadata_Reason", "CS35L41_BOARD_TOPOLOGY_UNIMPLEMENTED");
             return false;
         }

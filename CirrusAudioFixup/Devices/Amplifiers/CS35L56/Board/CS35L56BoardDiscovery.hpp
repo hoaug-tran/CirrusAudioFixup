@@ -1,7 +1,7 @@
 #pragma once
 #include "Devices/Amplifiers/CS35L56/Hardware/Registers.hpp"
 #include "Devices/Amplifiers/CS35L56/Resources/FirmwareData.hpp"
-#include "Devices/Amplifiers/CS35L56/Resources/FirmwareSelection.hpp"
+#include "Devices/Amplifiers/CS35L56/Resources/FirmwareResolver.hpp"
 #include "Platform/Board/BoardDiscovery.hpp"
 
 namespace cirrus::devices::amplifiers::cs35l56 {
@@ -16,6 +16,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
         uint16_t addresses[kAmplifiersPerBoard];
         // 0 is the left and 1 the right channel, in the order of *addresses*.
         uint8_t channels[kAmplifiersPerBoard];
+        // UINT32_MAX if the board has no speaker ID.
         uint32_t speakerId;
         // Index of the reset GPIO in the ACPI resources, or -1 if there is none.
         int8_t resetResource;
@@ -23,7 +24,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
 
     inline constexpr BoardProperties kBoardProperties[] = {
         {0x17aa391e, core::BusTransportType::I2C, 2, {0x31, 0x30}, {0, 1}, 0, -1},
-        {0x17aa390b, core::BusTransportType::I2C, 2, {0x31, 0x30}, {0, 1}, 0, -1},
+        {0x17aa390b, core::BusTransportType::I2C, 2, {0x31, 0x30}, {0, 1}, UINT32_MAX, -1},
         {0x10431b13, core::BusTransportType::I2C, 2, {0x31, 0x30}, {0, 1}, 0, -1},
     };
 
@@ -111,6 +112,22 @@ namespace cirrus::devices::amplifiers::cs35l56 {
         return true;
     }
 
+    /* Binds the I2C amplifiers whose addresses are listed in cirrus,dev-index, the left one first
+     *
+     * The _CRS can also hold a broadcast address, which is not an amplifier.
+     *
+     * @return *true* if both addresses exist on one controller
+     */
+    inline bool bindDescribedI2CBoard(const platform::BoardDiscoveryContext& context, const uint32_t (&addresses)[kAmplifiersPerBoard],
+                                      uint32_t speaker, CS35L56BoardDiscovery& board) {
+        if (addresses[0] == addresses[1] || !core::isI2CAddress(addresses[0], false) || !core::isI2CAddress(addresses[1], false)) {
+            return false;
+        }
+        const BoardProperties described{
+            0, core::BusTransportType::I2C, kAmplifiersPerBoard, {uint16_t(addresses[0]), uint16_t(addresses[1])}, {0, 1}, speaker, -1};
+        return bindKnownBoard(context, described, board);
+    }
+
     /* Binds the SPI amplifiers described by the ACPI device properties. @return *true* if the properties match the endpoints */
     inline bool bindDescribedBoard(const platform::BoardDiscoveryContext& context, const uint32_t (&indices)[kAmplifiersPerBoard],
                                    const uint32_t (&boost)[kAmplifiersPerBoard], uint32_t speaker, CS35L56BoardDiscovery& board) {
@@ -137,8 +154,8 @@ namespace cirrus::devices::amplifiers::cs35l56 {
      * @context Board identity, bus endpoints, ACPI properties and GPIO access
      * @reason  Receives a status string for the registry, on success as well
      *
-     * Boards in *kBoardProperties* use that table. All others must describe two SPI amplifiers and
-     * their speaker ID GPIOs in ACPI.
+     * Boards in *kBoardProperties* use that table. All others must describe two amplifiers in ACPI.
+     * SPI boards also need their speaker ID GPIOs there. An I2C board without them has no speaker ID.
      *
      * @return The board, or *nullptr* if it is incomplete, inconsistent or has no firmware. The caller owns it.
      */
@@ -152,6 +169,8 @@ namespace cirrus::devices::amplifiers::cs35l56 {
         const auto* facts = boardProperties(context.identity.subsystemVendor, context.identity.subsystemDevice);
         uint32_t indices[kAmplifiersPerBoard]{}, boost[kAmplifiersPerBoard]{};
         uint32_t speaker = 0;
+        const bool i2c = context.endpoints[0].transport == core::BusTransportType::I2C;
+        const bool hasSpeaker = context.properties.contains("spk-id-gpios");
         if (facts) {
             if (facts->transport != core::BusTransportType::I2C || facts->count != kAmplifiersPerBoard) {
                 reason = "CS35L56_BOARD_TOPOLOGY_UNIMPLEMENTED";
@@ -159,12 +178,15 @@ namespace cirrus::devices::amplifiers::cs35l56 {
             }
             speaker = facts->speakerId;
         } else {
-            if (context.count != kAmplifiersPerBoard || !context.gpio || !context.properties.contains("spk-id-gpios") ||
-                !context.properties.array("cirrus,dev-index", indices, kAmplifiersPerBoard) ||
-                !context.properties.array("cirrus,boost-type", boost, kAmplifiersPerBoard)) {
+            if ((!i2c && (context.count != kAmplifiersPerBoard || !hasSpeaker ||
+                          !context.properties.array("cirrus,boost-type", boost, kAmplifiersPerBoard))) ||
+                !context.gpio || !context.properties.array("cirrus,dev-index", indices, kAmplifiersPerBoard)) {
                 return nullptr;
             }
-            for (size_t i = 0; i < kAmplifiersPerBoard; ++i) {
+            if (!hasSpeaker) {
+                speaker = UINT32_MAX;
+            }
+            for (size_t i = 0; hasSpeaker && i < kAmplifiersPerBoard; ++i) {
                 uint32_t level = 0;
                 if (!context.gpio->read("spk-id-gpios", i, level) || level > 1 || (i && level != speaker)) {
                     reason = "CS35L56_SPEAKER_ID_UNAVAILABLE_OR_INCONSISTENT";
@@ -174,8 +196,9 @@ namespace cirrus::devices::amplifiers::cs35l56 {
             }
         }
 
-        const auto* resource = selectFirmwareResource(cs35l56Firmware, cs35l56FirmwareCount, context.identity.subsystemVendor,
-                                                      context.identity.subsystemDevice, speaker);
+        // The revision is not known yet. It is checked when the firmware is loaded.
+        const auto* resource =
+            resolveFirmwareResource(context.identity.subsystemVendor, context.identity.subsystemDevice, speaker, registers::kRevisionB0);
         if (!resource || resource->isDummy) {
             reason = "CS35L56_SPEAKER_TUNING_UNAVAILABLE";
             return nullptr;
@@ -185,7 +208,10 @@ namespace cirrus::devices::amplifiers::cs35l56 {
             reason = "CS35L56_CONFIGURATION_ALLOCATION_FAILED";
             return nullptr;
         }
-        if (!(facts ? bindKnownBoard(context, *facts, *result) : bindDescribedBoard(context, indices, boost, speaker, *result))) {
+        const bool bound = facts ? bindKnownBoard(context, *facts, *result)
+                           : i2c ? bindDescribedI2CBoard(context, indices, speaker, *result)
+                                 : bindDescribedBoard(context, indices, boost, speaker, *result);
+        if (!bound) {
             delete result;
             reason = "CS35L56_ENDPOINT_PROPERTIES_MISMATCH";
             return nullptr;

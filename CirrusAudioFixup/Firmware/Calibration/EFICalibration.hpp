@@ -17,6 +17,12 @@ namespace cirrus::firmware {
     struct EFICalibration {
         static constexpr size_t kHeaderBytes = 8;
         static constexpr size_t kRecordBytes = 20;
+        // Byte offsets in the header and in a record.
+        static constexpr size_t kRecordCountOffset = 4;
+        static constexpr size_t kTimeOffset = 8;
+        static constexpr size_t kAmbientOffset = 16;
+        static constexpr size_t kStatusOffset = 17;
+        static constexpr size_t kResistanceOffset = 18;
         static constexpr uint32_t kMaximumRecords = 128;
         static constexpr uint32_t kStatusValid = 1;
         static constexpr uint32_t kResistanceErased = 0xFFFF;
@@ -42,7 +48,7 @@ namespace cirrus::firmware {
             if (!data || bytes < kHeaderBytes) {
                 return false;
             }
-            const uint32_t declared = little32(data + 4);
+            const uint32_t declared = little32(data + kRecordCountOffset);
             if (declared > (bytes - kHeaderBytes) / kRecordBytes) {
                 return false;
             }
@@ -57,10 +63,13 @@ namespace cirrus::firmware {
         static uint64_t target(const uint8_t* record) { return uint64_t(little32(record)) | uint64_t(little32(record + 4)) << 32; }
 
         /* @return *true* if the record has a calibration time, *false* if the slot is unused */
-        static bool occupied(const uint8_t* record) { return little32(record + 8) || little32(record + 12); }
+        static bool occupied(const uint8_t* record) {
+            return little32(record + kTimeOffset) || little32(record + kTimeOffset + sizeof(uint32_t));
+        }
 
         static EFICalibration decode(const uint8_t* record) {
-            return {int8_t(record[16]), uint32_t(record[18]) | uint32_t(record[19]) << 8, record[17]};
+            return {int8_t(record[kAmbientOffset]), uint32_t(record[kResistanceOffset]) | uint32_t(record[kResistanceOffset + 1]) << 8,
+                    record[kStatusOffset]};
         }
 
         /* Tells whether selection needs the silicon UID

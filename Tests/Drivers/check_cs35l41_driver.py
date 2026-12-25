@@ -94,7 +94,8 @@ struct Fixture {
 };
 int main(){
     assert(resolveFirmwareResource(0x1025,0x182c,UINT32_MAX,0xb2));
-    assert(!protectionResourceAvailable(0x1025,0x182c,UINT32_MAX));
+    assert(protectionResourceAvailable(0x1025,0x182c,UINT32_MAX));
+    assert(!protectionResourceAvailable(0x1025,0xffff,UINT32_MAX));
     {
         Fixture f;
         const auto* registered = f.registry.find("CSC3551", 0x35a40, core::BusTransportType::SPI);
@@ -107,7 +108,7 @@ int main(){
     }
 
     // Exercise the real resource-discovery path, not a copied selector.
-    for(int speaker:{-1,0,1,256}){
+    for(int speaker:{-1,0,1,2,256}){
         Fixture f;f.host.bypass=false;f.host.arguments["-cirrusssid"]=0x17aa3847;
         f.binding.speakerId=UINT32_MAX;
         f.assets.target.speakerId=UINT32_MAX;
@@ -116,8 +117,8 @@ int main(){
         const auto& props=f.host.properties;
         if(speaker<0){assert(props.at("Cirrus_Speaker_ID_Source_owned-driver")=="UNKNOWN");
             assert(props.at("Cirrus_Phase5A_Status_owned-driver")=="SPEAKER_ID_REQUIRED");}
-        if(speaker==0)assert(props.at("Cirrus_Phase5A_Status_owned-driver")=="UNSUPPORTED_SSID_OR_SPEAKER");
-        if(speaker==1)assert(props.at("Cirrus_FW_Source_owned-driver")=="EmbeddedResource");
+        if(speaker==2)assert(props.at("Cirrus_Phase5A_Status_owned-driver")=="UNSUPPORTED_SSID_OR_SPEAKER");
+        if(speaker==0||speaker==1)assert(props.at("Cirrus_FW_Source_owned-driver")=="EmbeddedResource");
         if(speaker==256)assert(props.at("Cirrus_Phase5A_Status_owned-driver")=="INVALID_SPEAKER_ID_OVERRIDE");
     }
     {Fixture f;f.host.bypass=false;f.host.arguments["-cirrusssid"]=0x17aa3847;

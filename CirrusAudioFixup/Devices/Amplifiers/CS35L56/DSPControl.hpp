@@ -5,10 +5,9 @@
 #include "Firmware/WMFW/WMFWParser.hpp"
 #include "Firmware/WMFW/WMFWUploadPlan.hpp"
 #include "Support/BitUtils.hpp"
+#include "Support/TimeUnits.hpp"
 
 namespace cirrus::devices::amplifiers::cs35l56 {
-    constexpr uint64_t kNanosecondsPerMicrosecond = 1000;
-
     /* DSP commands and polls
      *
      * Functions that wait take a *delayUs* callback with a delay in microseconds. They fail when it
@@ -155,7 +154,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
                 uint64_t elapsedNs = 0;
                 absolutetime_to_nanoseconds(mach_absolute_time() - started, &elapsedNs);
                 // The iteration count still ends the loop if the clock does not advance.
-                if (elapsedNs / kNanosecondsPerMicrosecond >= timeoutUs || elapsed >= timeoutUs) {
+                if (elapsedNs / support::kNanosecondsPerMicrosecond >= timeoutUs || elapsed >= timeoutUs) {
                     return false;
                 }
                 delayUs(intervalUs);

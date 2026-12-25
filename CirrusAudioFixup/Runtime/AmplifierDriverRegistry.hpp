@@ -21,7 +21,7 @@ namespace cirrus::platform {
      * @platformContext Data for the bridge named by *platformContract*
      * @platformContract Name of a driver-specific bridge, *nullptr* if the driver needs only the fields above
      * @host Diagnostics and platform services of the kext
-     * @supply State of a supply shared by the group, set by *AmplifierManager*
+     * @supply Shared by the drivers of one board, set by *AmplifierManager*
      *
      * The references and pointers are borrowed and must outlive the instance.
      */

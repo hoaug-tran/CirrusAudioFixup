@@ -39,8 +39,8 @@ namespace cirrus::devices::amplifiers::cs35l56 {
         // SPI frames add a read flag to the address and two padding bytes after it.
         static constexpr core::RegisterMapConfig config() {
             auto c = i2cConfig();
-            c.paddingBytes = 2;
-            c.readFlag = 0x80;
+            c.paddingBytes = transport::kCirrusSPIPaddingBytes;
+            c.readFlag = transport::kCirrusSPIReadFlag;
             return c;
         }
     };

@@ -9,8 +9,8 @@
   "summary": {
     "total": 317,
     "level_3_production_supported": 16,
-    "level_2_technically_supportable": 47,
-    "level_1_recognized_candidate": 254,
+    "level_2_technically_supportable": 78,
+    "level_1_recognized_candidate": 223,
     "cs35l41": 242,
     "cs35l56": 75,
     "aliases": 2
@@ -41,7 +41,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_PREDATOR_SPK_CS35L41_I2C_2",
@@ -64,7 +64,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_PREDATOR_SPK_CS35L41_I2C_2",
@@ -87,7 +87,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_PREDATOR_SPK_CS35L41_I2C_2",
@@ -142,16 +142,21 @@
       "oem": "Dell",
       "model": "Dell XPS 15 9530 (2023)",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "SPI",
       "upstream_firmware_available": true,
-      "missing_reason": "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC289_FIXUP_DELL_CS35L41_SPI_2",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-10280beb-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10280beb-r0.bin",
+        "cirrus/cs35l41/v6.80.0/halo_cspl_RAM_revB2_29.82.0.wmfw"
       ]
     },
     {
@@ -928,7 +933,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -953,7 +958,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -978,7 +983,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -1003,7 +1008,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -1028,7 +1033,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -1053,7 +1058,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -1078,7 +1083,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2_HP_MUTE_LEDS",
@@ -1103,7 +1108,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -1246,7 +1251,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -1494,7 +1499,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -1519,7 +1524,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -1544,7 +1549,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -1569,7 +1574,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -1594,7 +1599,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -1619,7 +1624,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -1644,7 +1649,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -1669,7 +1674,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -1694,7 +1699,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -1719,7 +1724,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC245_FIXUP_CS35L41_I2C_2_MUTE_MICMUTE_LED",
@@ -1744,7 +1749,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -1769,7 +1774,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -1794,7 +1799,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2_HP_MUTE_LEDS",
@@ -1971,7 +1976,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -1996,7 +2001,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -2021,7 +2026,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -2046,7 +2051,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -2071,7 +2076,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -2123,15 +2128,23 @@
       "oem": "HP",
       "model": "HP Envy 16",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "REQUIRES_NATIVE_ACPI_DSD_OR_METADATA",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
+        "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-103c8c66-spkid0-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-103c8c66-spkid0-r0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-103c8c66-spkid1-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-103c8c66-spkid1-r0.bin",
+        "cirrus/cs35l41/v6.83.0/halo_cspl_RAM_revB2_29.85.0.wmfw"
       ]
     },
     {
@@ -2140,15 +2153,23 @@
       "oem": "HP",
       "model": "HP Envy 17",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "REQUIRES_NATIVE_ACPI_DSD_OR_METADATA",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
+        "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-103c8c67-spkid0-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-103c8c67-spkid0-r0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-103c8c67-spkid1-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-103c8c67-spkid1-r0.bin",
+        "cirrus/cs35l41/v6.83.0/halo_cspl_RAM_revB2_29.85.0.wmfw"
       ]
     },
     {
@@ -2157,15 +2178,23 @@
       "oem": "HP",
       "model": "HP Envy 17",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "REQUIRES_NATIVE_ACPI_DSD_OR_METADATA",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
+        "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-103c8c67-spkid0-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-103c8c67-spkid0-r0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-103c8c67-spkid1-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-103c8c67-spkid1-r0.bin",
+        "cirrus/cs35l41/v6.83.0/halo_cspl_RAM_revB2_29.85.0.wmfw"
       ]
     },
     {
@@ -2174,15 +2203,23 @@
       "oem": "HP",
       "model": "HP Envy 16",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "REQUIRES_NATIVE_ACPI_DSD_OR_METADATA",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
+        "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-103c8c66-spkid0-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-103c8c66-spkid0-r0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-103c8c66-spkid1-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-103c8c66-spkid1-r0.bin",
+        "cirrus/cs35l41/v6.83.0/halo_cspl_RAM_revB2_29.85.0.wmfw"
       ]
     },
     {
@@ -3058,16 +3095,23 @@
       "oem": "ASUS",
       "model": "ASUS UX582ZS",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "SPI",
       "upstream_firmware_available": true,
-      "missing_reason": "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC245_FIXUP_CS35L41_SPI_2",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-104312af-spkid0-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-104312af-spkid0-r0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-104312af-spkid1-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-104312af-spkid1-r0.bin",
+        "cirrus/cs35l41/v6.63.0/halo_cspl_RAM_revB2_29.65.0.wmfw"
       ]
     },
     {
@@ -3192,15 +3236,20 @@
       "oem": "ASUS",
       "model": "ASUS CSC3551 (1043:1473)",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "SPI",
       "upstream_firmware_available": true,
-      "missing_reason": "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-10431473-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431473-r0.bin",
+        "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
       ]
     },
     {
@@ -3209,15 +3258,20 @@
       "oem": "ASUS",
       "model": "ASUS CSC3551 (1043:1483)",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "SPI",
       "upstream_firmware_available": true,
-      "missing_reason": "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-10431483-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431483-r0.bin",
+        "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
       ]
     },
     {
@@ -3226,15 +3280,22 @@
       "oem": "ASUS",
       "model": "ASUS CSC3551 (1043:1493)",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "SPI",
       "upstream_firmware_available": true,
-      "missing_reason": "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-10431493-spkid0-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431493-spkid0-r0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431493-spkid1-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431493-spkid1-r0.bin",
+        "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
       ]
     },
     {
@@ -3243,16 +3304,23 @@
       "oem": "ASUS",
       "model": "ASUS G614JY/JZ/JG",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "SPI",
       "upstream_firmware_available": true,
-      "missing_reason": "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC245_FIXUP_CS35L41_SPI_2",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-10431c9f-spkid0-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431c9f-spkid0-r0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431c9f-spkid1-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431c9f-spkid1-r0.bin",
+        "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
       ]
     },
     {
@@ -3266,7 +3334,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -3291,7 +3359,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -3363,15 +3431,22 @@
       "oem": "ASUS",
       "model": "ASUS CSC3551 (1043:1573)",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "SPI",
       "upstream_firmware_available": true,
-      "missing_reason": "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-10431573-spkid0-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431573-spkid0-r0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431573-spkid1-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431573-spkid1-r0.bin",
+        "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
       ]
     },
     {
@@ -3461,15 +3536,20 @@
       "oem": "ASUS",
       "model": "ASUS CSC3551 (1043:1663)",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "SPI",
       "upstream_firmware_available": true,
-      "missing_reason": "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-10431483-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431483-r0.bin",
+        "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
       ]
     },
     {
@@ -3497,15 +3577,22 @@
       "oem": "ASUS",
       "model": "ASUS CSC3551 (1043:16A3)",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "SPI",
       "upstream_firmware_available": true,
-      "missing_reason": "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-10431e12-spkid0-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431e12-spkid0-r0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431e12-spkid1-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431e12-spkid1-r0.bin",
+        "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
       ]
     },
     {
@@ -3514,16 +3601,23 @@
       "oem": "ASUS",
       "model": "ASUS UX5304VA",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "SPI",
       "upstream_firmware_available": true,
-      "missing_reason": "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC245_FIXUP_CS35L41_SPI_2",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-104316d3-spkid0-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-104316d3-spkid0-r0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-104316d3-spkid1-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-104316d3-spkid1-r0.bin",
+        "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
       ]
     },
     {
@@ -3532,16 +3626,23 @@
       "oem": "ASUS",
       "model": "ASUS UX7602VI/BZ",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "SPI",
       "upstream_firmware_available": true,
-      "missing_reason": "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC245_FIXUP_CS35L41_SPI_2",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-104316f3-spkid0-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-104316f3-spkid0-r0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-104316f3-spkid1-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-104316f3-spkid1-r0.bin",
+        "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
       ]
     },
     {
@@ -3567,16 +3668,23 @@
       "oem": "ASUS",
       "model": "ASUS UX6404VI/VV",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "SPI",
       "upstream_firmware_available": true,
-      "missing_reason": "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC245_FIXUP_CS35L41_SPI_2",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-10431863-spkid0-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431863-spkid0-r0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431863-spkid1-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431863-spkid1-r0.bin",
+        "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
       ]
     },
     {
@@ -3590,7 +3698,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -3647,7 +3755,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -3702,16 +3810,23 @@
       "oem": "ASUS",
       "model": "ASUS G614JVR/JIR",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "SPI",
       "upstream_firmware_available": true,
-      "missing_reason": "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC245_FIXUP_CS35L41_SPI_2",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-10431b93-spkid0-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431b93-spkid0-r0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431b93-spkid1-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431b93-spkid1-r0.bin",
+        "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
       ]
     },
     {
@@ -3821,15 +3936,22 @@
       "oem": "ASUS",
       "model": "ASUS CSC3551 (1043:1CAF)",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "SPI",
       "upstream_firmware_available": true,
-      "missing_reason": "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-10431caf-spkid0-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431caf-spkid0-r0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431caf-spkid1-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431caf-spkid1-r0.bin",
+        "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
       ]
     },
     {
@@ -3838,16 +3960,23 @@
       "oem": "ASUS",
       "model": "ASUS G814JU/JV/JI",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "SPI",
       "upstream_firmware_available": true,
-      "missing_reason": "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC245_FIXUP_CS35L41_SPI_2",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-10431ccf-spkid0-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431ccf-spkid0-r0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431ccf-spkid1-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431ccf-spkid1-r0.bin",
+        "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
       ]
     },
     {
@@ -3856,16 +3985,23 @@
       "oem": "ASUS",
       "model": "ASUS G814JY/JZ/JG",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "SPI",
       "upstream_firmware_available": true,
-      "missing_reason": "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC245_FIXUP_CS35L41_SPI_2",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-10431ccf-spkid0-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431ccf-spkid0-r0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431ccf-spkid1-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431ccf-spkid1-r0.bin",
+        "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
       ]
     },
     {
@@ -3874,15 +4010,22 @@
       "oem": "ASUS",
       "model": "ASUS CSC3551 (1043:1CEF)",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "SPI",
       "upstream_firmware_available": true,
-      "missing_reason": "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-10431cef-spkid0-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431cef-spkid0-r0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431cef-spkid1-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431cef-spkid1-r0.bin",
+        "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
       ]
     },
     {
@@ -3910,16 +4053,23 @@
       "oem": "ASUS",
       "model": "ASUS UP6502ZA/ZD",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "SPI",
       "upstream_firmware_available": true,
-      "missing_reason": "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC245_FIXUP_CS35L41_SPI_2",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-10431da2-spkid0-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431da2-spkid0-r0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431da2-spkid1-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431da2-spkid1-r0.bin",
+        "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
       ]
     },
     {
@@ -3944,16 +4094,23 @@
       "oem": "ASUS",
       "model": "ASUS UX3402ZA",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "SPI",
       "upstream_firmware_available": true,
-      "missing_reason": "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC245_FIXUP_CS35L41_SPI_2",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-10431e02-spkid0-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431e02-spkid0-r0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431e02-spkid1-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431e02-spkid1-r0.bin",
+        "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
       ]
     },
     {
@@ -3967,7 +4124,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -4074,7 +4231,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -4094,16 +4251,21 @@
       "oem": "ASUS",
       "model": "ASUS H7604JI/JV/J3D",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "SPI",
       "upstream_firmware_available": true,
-      "missing_reason": "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC245_FIXUP_CS35L41_SPI_2",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-10431f1f-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431f1f-r0.bin",
+        "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
       ]
     },
     {
@@ -4128,16 +4290,23 @@
       "oem": "ASUS",
       "model": "ASUS UX7602ZM",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "SPI",
       "upstream_firmware_available": true,
-      "missing_reason": "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC245_FIXUP_CS35L41_SPI_2",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-10431f62-spkid0-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431f62-spkid0-r0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431f62-spkid1-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431f62-spkid1-r0.bin",
+        "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
       ]
     },
     {
@@ -4417,15 +4586,22 @@
       "oem": "ASUS",
       "model": "ASUS CSC3551 (1043:3A20)",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "SPI",
       "upstream_firmware_available": true,
-      "missing_reason": "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-10431b93-spkid0-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431b93-spkid0-r0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431b93-spkid1-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10431b93-spkid1-r0.bin",
+        "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
       ]
     },
     {
@@ -4434,15 +4610,22 @@
       "oem": "ASUS",
       "model": "ASUS CSC3551 (1043:3A30)",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "SPI",
       "upstream_firmware_available": true,
-      "missing_reason": "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-10433a30-spkid0-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10433a30-spkid0-r0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10433a30-spkid1-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10433a30-spkid1-r0.bin",
+        "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
       ]
     },
     {
@@ -4451,15 +4634,22 @@
       "oem": "ASUS",
       "model": "ASUS CSC3551 (1043:3A40)",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "SPI",
       "upstream_firmware_available": true,
-      "missing_reason": "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-10433a30-spkid0-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10433a30-spkid0-r0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10433a30-spkid1-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10433a30-spkid1-r0.bin",
+        "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
       ]
     },
     {
@@ -4468,15 +4658,22 @@
       "oem": "ASUS",
       "model": "ASUS CSC3551 (1043:3A50)",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "SPI",
       "upstream_firmware_available": true,
-      "missing_reason": "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-10433a50-spkid0-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10433a50-spkid0-r0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10433a50-spkid1-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10433a50-spkid1-r0.bin",
+        "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
       ]
     },
     {
@@ -4485,15 +4682,22 @@
       "oem": "ASUS",
       "model": "ASUS CSC3551 (1043:3A60)",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "SPI",
       "upstream_firmware_available": true,
-      "missing_reason": "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-10433a60-spkid0-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10433a60-spkid0-r0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10433a60-spkid1-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-10433a60-spkid1-r0.bin",
+        "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
       ]
     },
     {
@@ -5037,7 +5241,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -5060,7 +5264,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -5114,15 +5318,21 @@
       "oem": "Lenovo",
       "model": "Legion 7i 16IAX7",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 2,
+      "status": "TECHNICALLY_SUPPORTABLE",
       "amp_count": 2,
       "bus_hint": "I2C",
-      "upstream_firmware_available": false,
-      "missing_reason": "MISSING_UPSTREAM_FIRMWARE",
+      "upstream_firmware_available": true,
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
-        "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2"
+        "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
+        "linux-firmware:WHENCE"
+      ],
+      "upstream_firmware_files": [
+        "cirrus/cs35l41-dsp1-spk-prot-17aa3874-l0.bin",
+        "cirrus/cs35l41-dsp1-spk-prot-17aa3874-r0.bin",
+        "cirrus/cs35l41/v6.61.1/halo_cspl_RAM_revB2_29.63.1.wmfw"
       ]
     },
     {
@@ -5155,7 +5365,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -5178,7 +5388,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_MG_RTKC_CSAMP_CS35L41_I2C_THINKPAD",
@@ -5201,7 +5411,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_MG_RTKC_CSAMP_CS35L41_I2C_THINKPAD",
@@ -5224,7 +5434,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -5249,7 +5459,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -5274,7 +5484,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -5299,7 +5509,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_CS35L41_I2C_2",
@@ -5379,7 +5589,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "linux:cs35l41_hda_property",
         "linux:alc269:ALC287_FIXUP_MG_RTKC_CSAMP_CS35L41_I2C_THINKPAD",
@@ -5418,7 +5628,7 @@
       "amp_count": 2,
       "bus_hint": "I2C",
       "upstream_firmware_available": true,
-      "missing_reason": "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+      "missing_reason": "MISSING_HW_VALIDATION",
       "provenance": [
         "cirrusaudiofixup:cs35l56_board_props",
         "linux:cs35l56_hda",

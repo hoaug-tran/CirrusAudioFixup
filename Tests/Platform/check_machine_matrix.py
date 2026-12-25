@@ -375,9 +375,9 @@ int main(){
   assert(found->prepareHardware(gpio));
   assert(gpio.resets == 1 && gpio.lastReset == 0);
 
-  // 4. Validate amplifier endpoints, channels (endpoint 0 at 0x41 is Right/ch 1, endpoint 1 at 0x40 is Left/ch 0)
-  assert(found->configuration.amplifiers[0].channelIndex == 1);
-  assert(found->configuration.amplifiers[1].channelIndex == 0);
+  // 4. The channel follows the address as in Linux (0x40 is right, 0x41 is left), although the _CRS lists 0x41 first
+  assert(found->configuration.amplifiers[0].channelIndex == 0);
+  assert(found->configuration.amplifiers[1].channelIndex == 1);
   assert(found->configuration.amplifiers[0].speakerId == 1);
   assert(found->configuration.amplifiers[1].speakerId == 1);
 
@@ -479,7 +479,9 @@ int main(){
   for(size_t i=0;i<2;++i)assert(found->configuration.amplifiers[i].channelIndex==unknown[i].spiChipSelect);
   const auto* resource=l56::selectFirmwareResource(l56::cs35l56Firmware,l56::cs35l56FirmwareCount,0x1043,0x1c63,0);
   assert(resource);checkFirmware(*resource);recordL56(*resource);
-  gpio.speaker=1;assert(!l56::resolveBoardConfiguration({identity,unknown,2,p,&gpio},reason));
+  gpio.speaker=1;found.reset(l56::resolveBoardConfiguration({identity,unknown,2,p,&gpio},reason));
+  assert(found&&found->configuration.amplifiers[0].speakerId==1);
+  gpio.speaker=4;assert(!l56::resolveBoardConfiguration({identity,unknown,2,p,&gpio},reason));
   gpio.readable=false;assert(!l56::resolveBoardConfiguration({identity,unknown,2,p,&gpio},reason));
  }
  printf("PASS GU605MV issue #8: SPI order, distinct coefficients, speaker gates; hardware untested\n");
@@ -561,10 +563,10 @@ int main(){
   wrong.subsystemDevice ^= 1;
   assert(!found->configuration.permits(wrong));
 
-  // 7. Unsupported/unverified board (Yoga 9 17AA:390B) fails closed without tuning
-  const platform::BoardIdentity yoga9Identity{0x17aa, 0x390b, "CSC3556"};
-  assert(!l56::resolveBoardConfiguration({yoga9Identity, endpoints, 3, p, &gpio}, reason));
-  assert(!strcmp(reason, "CS35L56_SPEAKER_TUNING_UNAVAILABLE"));
+  // 7. An unknown board with the same amplifiers fails closed
+  const platform::BoardIdentity unknownIdentity{0x17aa, 0xffff, "CSC3556"};
+  assert(!l56::resolveBoardConfiguration({unknownIdentity, endpoints, 3, p, &gpio}, reason));
+  assert(!strcmp(reason, "CS35L56_PROPERTIES_INCOMPLETE"));
 
   printf("PASS Lenovo ThinkBook 16p G6 IAX issue #16: I2C dual-amp (0x31/0x30, 0x3C ignored), DSP software reset, firmware 17AA:391E\n");
  }

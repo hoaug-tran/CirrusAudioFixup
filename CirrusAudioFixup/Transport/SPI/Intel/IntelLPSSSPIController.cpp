@@ -7,6 +7,7 @@
 #include "Diagnostics/PropertyPublishing.hpp"
 #include "Support/Logging.hpp"
 #include "Transport/SPI/SPIPowerClient.hpp"
+#include "Transport/SPI/SPIRegisterIO.hpp"
 #endif
 
 namespace cirrus::transport::intel {
@@ -37,8 +38,9 @@ namespace cirrus::transport::intel {
             return ns;
         }
 
-        // A capability needs eight bytes below the end of the configuration space.
-        bool hasPMCSR(uint8_t capability) { return capability && capability <= 0xf8; }
+        // The power management capability has eight bytes and ends within the 256 bytes of configuration space.
+        constexpr uint8_t kLastPowerCapability = 0xf8;
+        bool hasPMCSR(uint8_t capability) { return capability && capability <= kLastPowerCapability; }
 
 #if defined(KERNEL)
         constexpr unsigned kMaxBootEvents = 128;
@@ -53,8 +55,10 @@ namespace cirrus::transport::intel {
         }
 
         // Read of register 0 (device ID) or 4 (revision) with the 10-byte frame of the Cirrus Logic amplifiers.
+        constexpr size_t kIdentityFrameBytes = 2 * sizeof(uint32_t) + kCirrusSPIPaddingBytes;
         bool isIdentityRead(const uint8_t* tx, size_t length) {
-            return tx && length == 10 && tx[0] == 0x80 && !tx[1] && !tx[2] && (tx[3] == 0 || tx[3] == 4) && !tx[4] && !tx[5];
+            return tx && length == kIdentityFrameBytes && tx[0] == kCirrusSPIReadFlag && !tx[1] && !tx[2] && (tx[3] == 0 || tx[3] == 4) &&
+                   !tx[4] && !tx[5];
         }
 #endif
     }
@@ -70,8 +74,8 @@ namespace cirrus::transport::intel {
                 if (index < kMaxBootEvents) {
                     char key[80]{}, value[192]{};
                     snprintf(key, sizeof(key), "Cirrus_SPI_Boot_Event_%03u", index);
-                    snprintf(value, sizeof(value), "uptime_us=%llu stage=%s ret=0x%08x", static_cast<unsigned long long>(uptimeNs() / 1000),
-                             stage, uint32_t(result));
+                    snprintf(value, sizeof(value), "uptime_us=%llu stage=%s ret=0x%08x",
+                             static_cast<unsigned long long>(uptimeNs() / support::kNanosecondsPerMicrosecond), stage, uint32_t(result));
                     owner->setProperty(key, value);
                     diagnostics::publishNumber(*owner, "Cirrus_SPI_Boot_Event_Count", index + 1);
                 } else {
@@ -151,7 +155,7 @@ namespace cirrus::transport::intel {
 #endif
     }
 
-    uint64_t IntelLPSSSPIController::MMIOWindow::nowUs() { return uptimeNs() / 1000; }
+    uint64_t IntelLPSSSPIController::MMIOWindow::nowUs() { return uptimeNs() / support::kNanosecondsPerMicrosecond; }
     void IntelLPSSSPIController::MMIOWindow::stage(const char* phase, IOReturn result) {
         lastPhase = phase;
         if (result != kIOReturnSuccess && !firstFailedPhase) {
@@ -206,7 +210,7 @@ namespace cirrus::transport::intel {
         mOwner->setProperty("Cirrus_SPI_Power_Status", phase);
         number("Deadline_MS", kPowerTimeoutMs);
         number("Attempt", attempt);
-        number("Elapsed_US", nowNs >= startedNs ? (nowNs - startedNs) / 1000 : 0);
+        number("Elapsed_US", nowNs >= startedNs ? (nowNs - startedNs) / support::kNanosecondsPerMicrosecond : 0);
         number("Return", uint32_t(result));
         number("PCI_Identity", (uint32_t(mPCI->configRead16(kPCIVendor)) << 16) | mPCI->configRead16(kPCIDevice));
         number("PCI_Command", mPCI->configRead16(kIOPCIConfigCommand));
@@ -426,7 +430,7 @@ namespace cirrus::transport::intel {
                 }
             }
         }
-        if (nowNs - startedNs < kPowerTimeoutMs * 1000000) {
+        if (nowNs - startedNs < kPowerTimeoutMs * support::kNanosecondsPerMillisecond) {
             if (attempt == 0) {
                 traceStage(mOwner, "POWER_DOMAIN_PENDING");
             }

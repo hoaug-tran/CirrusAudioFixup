@@ -4,6 +4,7 @@
 #pragma once
 #include "Core/RegisterIO.hpp"
 #include "Devices/Amplifiers/CS35L41/Hardware/Registers.hpp"
+#include "Support/BitUtils.hpp"
 #include <string.h>
 
 namespace cirrus::devices::amplifiers::cs35l41 {
@@ -12,6 +13,10 @@ namespace cirrus::devices::amplifiers::cs35l41 {
     constexpr uint32_t kMaximumBoostPeakMilliamp = 4500;
     constexpr uint32_t kBoostPeakStepMilliamp = 50;
     constexpr uint32_t kBoostPeakCodeBase = 0x10;
+    // Supported inductors in nH. The position is the value of the inductor field.
+    inline constexpr uint32_t kBoostInductors[] = {1000, 1200, 1500, 2200};
+    // Largest output capacitance in uF of each coefficient column. The last column has no limit.
+    inline constexpr uint32_t kBoostCapacitorLimits[] = {19, 50, 100, 200};
 
     /* Source of the speaker supply VSPK. With a switch, GPIO1 connects the external converter. */
     enum class BoostTopology : uint8_t { ExternalWithoutSwitch, Internal, ExternalWithSwitch };
@@ -40,9 +45,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             if (topology == BoostTopology::ExternalWithoutSwitch || switched()) {
                 return !inductorNanohenry && !peakMilliamp && !capacitorMicrofarad;
             }
-            return internal() &&
-                   (inductorNanohenry == 1000 || inductorNanohenry == 1200 || inductorNanohenry == 1500 || inductorNanohenry == 2200) &&
-                   peakMilliamp >= kMinimumBoostPeakMilliamp && peakMilliamp <= kMaximumBoostPeakMilliamp && capacitorMicrofarad;
+            return internal() && inductorIndex() < support::arraySize(kBoostInductors) && peakMilliamp >= kMinimumBoostPeakMilliamp &&
+                   peakMilliamp <= kMaximumBoostPeakMilliamp && capacitorMicrofarad;
         }
 
         /* Disconnects the external VSPK supply before a reset, like cs35l41_safe_reset in Linux
@@ -104,12 +108,11 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             if (!io.read(kRegPowerControl1, &globalPower) || (globalPower & kMaskGlobalEnable)) {
                 return false;
             }
-            const unsigned inductor = inductorNanohenry == 1000 ? 0 : inductorNanohenry == 1200 ? 1 : inductorNanohenry == 1500 ? 2 : 3;
-            const unsigned capacitor = capacitorMicrofarad < 20     ? 0
-                                       : capacitorMicrofarad <= 50  ? 1
-                                       : capacitorMicrofarad <= 100 ? 2
-                                       : capacitorMicrofarad <= 200 ? 3
-                                                                    : 4;
+            const size_t inductor = inductorIndex();
+            size_t capacitor = 0;
+            while (capacitor < support::arraySize(kBoostCapacitorLimits) && capacitorMicrofarad > kBoostCapacitorLimits[capacitor]) {
+                ++capacitor;
+            }
             // Loop coefficients by inductor (row) and capacitor (column), and slope by inductor.
             static constexpr uint8_t k1[][5] = {{0x24, 0x32, 0x32, 0x4f, 0x57},
                                                 {0x24, 0x32, 0x32, 0x4f, 0x57},
@@ -121,7 +124,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                                                 {0x48, 0x49, 0x66, 0xa3, 0xea}};
             static constexpr uint8_t slope[] = {0x75, 0x6b, 0x3b, 0x28};
             const uint32_t coefficients = uint32_t(k1[inductor][capacitor]) | uint32_t(k2[inductor][capacitor]) << 8;
-            const uint32_t slopeValue = uint32_t(slope[inductor]) << 8 | inductor;
+            const uint32_t slopeValue = uint32_t(slope[inductor]) << 8 | uint32_t(inductor);
             const uint32_t peak = (peakMilliamp - kMinimumBoostPeakMilliamp) / kBoostPeakStepMilliamp + kBoostPeakCodeBase;
             if (!io.updateBits(kRegBoostCoeff, kMaskBoostCoefficients, coefficients) ||
                 !io.updateBits(kRegBoostSlopeLbst, kMaskBoostSlopeAndInductor, slopeValue) ||
@@ -132,6 +135,15 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             return io.read(kRegBoostCoeff, &actual) && (actual & kMaskBoostCoefficients) == coefficients &&
                    io.read(kRegBoostSlopeLbst, &actual) && (actual & kMaskBoostSlopeAndInductor) == slopeValue &&
                    io.read(kRegBoostPeakCurrent, &actual) && (actual & kMaskBoostPeakCurrent) == peak;
+        }
+
+      private:
+        size_t inductorIndex() const {
+            size_t index = 0;
+            while (index < support::arraySize(kBoostInductors) && kBoostInductors[index] != inductorNanohenry) {
+                ++index;
+            }
+            return index;
         }
     };
     inline constexpr PowerConfiguration kLegacyPowerConfiguration{};

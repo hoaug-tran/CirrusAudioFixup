@@ -67,12 +67,13 @@ struct IOACPIPlatformDevice {
         '#pragma once\n#include "IOKit/IOLib.h"\ninline uint64_t mach_absolute_time(){return ++now;}\n'
     )
     (p / "test.cpp").write_text(r"""
+#include <initializer_list>
 #include "Transport/SPI/AMD/AMDSPIController.hpp"
 using namespace cirrus::transport;using namespace cirrus::transport::amd;
 int main(){
  IOService owner;SPIEndpoint ep{0,1000000,0};uint8_t tx[6]{},rx[4]{};
- for(unsigned revision=1;revision<=2;++revision){
-  IOACPIPlatformDevice acpi;acpi.hid.value=revision==1?"AMDI0061":"AMDI0062";
+ for(const char* hid:{"AMDI0061","AMDI0062","AMDI0063"}){
+  IOACPIPlatformDevice acpi;acpi.hid.value=hid;
   AMDSPIController bus;assert(bus.bind(&acpi,&owner)==0&&acpi.refs==2&&acpi.opened);
   assert(bus.bind(&acpi,&owner)==kIOReturnBusy);bus.suspend();
   assert(bus.command(ep,tx,6,rx,4)==kIOReturnNotReady);

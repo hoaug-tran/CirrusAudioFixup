@@ -1,4 +1,5 @@
 #include "SPIPowerClient.hpp"
+#include "Support/TimeUnits.hpp"
 
 #if defined(KERNEL)
 #include <kern/clock.h>
@@ -27,7 +28,7 @@ CirrusSPIPowerClient::Event CirrusSPIPowerClient::event(unsigned long ordinal, u
     Event value{};
     uint64_t ns = 0;
     absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
-    value.uptimeUs = ns / 1000;
+    value.uptimeUs = ns / cirrus::support::kNanosecondsPerMicrosecond;
     value.threadId = thread_tid(current_thread());
     value.ordinal = ordinal;
     value.deviceId = deviceId;

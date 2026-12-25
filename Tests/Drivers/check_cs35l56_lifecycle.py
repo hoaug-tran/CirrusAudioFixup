@@ -180,15 +180,26 @@ int main(){
   auto* board=resolveBoardConfiguration(c,reason);assert(board&&board->configuration.permits(c.identity));
   assert(board->configuration.amplifiers[0].channelIndex==1&&board->configuration.amplifiers[1].channelIndex==0);
   assert(board->configuration.amplifiers[0].endpoint.controllerPath!=endpoints[0].controllerPath);delete board;
-  gpio.speaker[1]=1;assert(!resolveBoardConfiguration(c,reason));gpio.speaker[0]=1;assert(!resolveBoardConfiguration(c,reason));
+  gpio.speaker[1]=1;assert(!resolveBoardConfiguration(c,reason));gpio.speaker[0]=1;delete (board=resolveBoardConfiguration(c,reason));assert(board);
   gpio.speaker[0]=gpio.speaker[1]=0;props.boost[0]=1;assert(!resolveBoardConfiguration(c,reason));props.boost[0]=0;
   props.indices[1]=0;assert(!resolveBoardConfiguration(c,reason));props.indices[1]=1;
   endpoints[1].spiChipSelect=1;assert(!resolveBoardConfiguration(c,reason));endpoints[1].spiChipSelect=0;
   c.identity.subsystemDevice=0xffff;assert(!resolveBoardConfiguration(c,reason));
-  // Upstream firmware cannot replace the production discovery authorization.
-  c.identity.subsystemVendor=0x17aa;c.identity.subsystemDevice=0x390b;
-  assert(resolveFirmwareResource(0x17aa,0x390b,UINT32_MAX,0xb0));
-  assert(!resolveBoardConfiguration(c,reason));}
+  // I2C boards are described by the addresses in cirrus,dev-index. A broadcast address is ignored.
+  core::BusEndpoint i2c[3]{{core::BusTransportType::I2C,"\\_SB.I2C9",0x3a},{core::BusTransportType::I2C,"\\_SB.I2C9",0x30},
+                          {core::BusTransportType::I2C,"\\_SB.I2C9",0x31}};
+  props.indices[0]=0x31;props.indices[1]=0x30;
+  platform::BoardDiscoveryContext described{{0x1043,0x1024,"CSC3556"},i2c,3,props,&gpio};
+  board=resolveBoardConfiguration(described,reason);assert(board&&board->configuration.count==2);
+  for(uint32_t i:{0U,1U}){const auto& amp=board->configuration.amplifiers[i];
+   assert(amp.endpoint.i2cAddress==0x31-i&&amp.channelIndex==i&&amp.speakerId==0);}
+  delete board;
+  props.indices[1]=0x32;assert(!resolveBoardConfiguration(described,reason));
+  props.indices[1]=0x31;assert(!resolveBoardConfiguration(described,reason));
+  props.valid=false;assert(!resolveBoardConfiguration(described,reason));
+  // Yoga Book 9i has no speaker ID. Its dev-index is wrong, so the table is used.
+  described.identity={0x17aa,0x390b,"CSC3556"};
+  board=resolveBoardConfiguration(described,reason);assert(board&&board->configuration.amplifiers[0].speakerId==UINT32_MAX);delete board;}
  {Fixture f;f.data.bytes.assign(capturedCalibration,capturedCalibration+sizeof(capturedCalibration));
   const auto result=f.lifecycle.bringUp();
   if(result)fprintf(stderr,"captured readback replay: stage=%u result=0x%08x reg0xe0dc=0x%08x\n",unsigned(f.lifecycle.status().stage),uint32_t(result),f.io.regs[kRegIrqMask20]);

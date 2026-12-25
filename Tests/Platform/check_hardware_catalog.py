@@ -67,7 +67,7 @@ def verify_catalog_sync_and_json():
         if entry["level"] >= 2:
             assert entry["amp_count"] == 2
         if entry["level"] == 2:
-            assert entry["bus_hint"] == "I2C"
+            assert entry["bus_hint"] in ("I2C", "SPI")
             assert entry["upstream_firmware_available"] is True
             assert len(entry.get("upstream_firmware_files", [])) >= 3
         assert entry["family"] in ("CS35L41", "CS35L56")
@@ -97,7 +97,7 @@ def verify_catalog_sync_and_json():
 def verify_onboarding_tool():
     tool = str(ROOT / "Tools/Hardware/onboard_board.py")
     out = subprocess.check_output([sys.executable, tool, "--list-ready"], cwd=ROOT, text=True)
-    assert "Technically supportable (Level 2) boards: 47" in out
+    assert "Technically supportable (Level 2) boards: 78" in out
     assert "103C:8A28" in out and "17AA:390B" in out
 
     insp = subprocess.check_output(
@@ -118,8 +118,8 @@ def verify_onboarding_tool():
         assert manifest["board_properties"]["boost_type"] == "internal"
         assert len(manifest["import_commands"]) == 2
 
-        # Two SPI boards and one with four amplifiers (17AA:38C7) cannot be staged.
-        for rejected in ("1028:0BEB", "17AA:38C7", "1043:14D3"):
+        # Four amplifiers, and an unknown bus
+        for rejected in ("17AA:38C7", "103C:8BE9"):
             res = subprocess.run(
                 [sys.executable, tool, "--stage", rejected, "--out-dir", str(Path(td) / "bad")],
                 cwd=ROOT,
@@ -238,35 +238,35 @@ int main(){
  assert(!service.mPlatformAuthorized);
  assert(!service.boolProps["Cirrus_Platform_Authorized"]);
  assert(service.numProps["Cirrus_Candidate_Subsystem"]==0x103C8A28U);
- assert(service.strProps["Cirrus_Candidate_Status"]=="TECHNICALLY_SUPPORTABLE_NO_EMBEDDED_FW");
+ assert(service.strProps["Cirrus_Candidate_Status"]=="TECHNICALLY_SUPPORTABLE");
  assert(service.strProps["Cirrus_Candidate_Family"]=="CS35L41");
  assert(service.numProps["Cirrus_Candidate_Amp_Count"]==2);
- assert(service.strProps["Cirrus_Candidate_Missing"]=="MISSING_EMBEDDED_FW_AND_HW_VALIDATION");
+ assert(service.strProps["Cirrus_Candidate_Missing"]=="MISSING_HW_VALIDATION");
  assert(service.strProps["Cirrus_Candidate_Match_Source"]=="PRIMARY");
 
  // 4. Level 2 Acer CS35L41 candidate (1025:1826).
  amp.sub.value="10251826";audio.ssid=0x10251826U;
  service.resolvePlatformProfile();
  assert(!service.mPlatformAuthorized);
- assert(service.strProps["Cirrus_Candidate_Status"]=="TECHNICALLY_SUPPORTABLE_NO_EMBEDDED_FW");
+ assert(service.strProps["Cirrus_Candidate_Status"]=="TECHNICALLY_SUPPORTABLE");
  assert(service.strProps["Cirrus_Candidate_Family"]=="CS35L41");
 
  // 5. Level 2 Lenovo Yoga Book 9i CS35L56 candidate (17AA:390B) must stay unauthorized.
  amp.hid.value="CSC3554";amp.sub.value="17AA390B";audio.ssid=0x17AA390BU;
  service.resolvePlatformProfile();
  assert(!service.mPlatformAuthorized);
- assert(service.strProps["Cirrus_Candidate_Status"]=="TECHNICALLY_SUPPORTABLE_NO_EMBEDDED_FW");
+ assert(service.strProps["Cirrus_Candidate_Status"]=="TECHNICALLY_SUPPORTABLE");
  assert(service.strProps["Cirrus_Candidate_Family"]=="CS35L56");
  assert(service.numProps["Cirrus_Candidate_Amp_Count"]==2);
 
- // 6. Downgraded SPI candidates (1028:0BEB, 1043:14D3) & ambiguous-bus candidates (103C:8BE9, 1043:1433) must stay Level 1.
+ // 6. SPI candidates (1028:0BEB, 1043:14D3) are Level 2, ambiguous-bus candidates (103C:8BE9, 1043:1433) stay Level 1.
  for(uint32_t spiId : {0x10280BEBU, 0x104314D3U}){
   char hex[9];snprintf(hex,sizeof(hex),"%08X",spiId);
   amp.hid.value="CSC3551";amp.sub.value=hex;audio.ssid=spiId;
   service.resolvePlatformProfile();
   assert(!service.mPlatformAuthorized);
-  assert(service.strProps["Cirrus_Candidate_Status"]=="RECOGNIZED_CANDIDATE");
-  assert(service.strProps["Cirrus_Candidate_Missing"]=="SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW");
+  assert(service.strProps["Cirrus_Candidate_Status"]=="TECHNICALLY_SUPPORTABLE");
+  assert(service.strProps["Cirrus_Candidate_Missing"]=="MISSING_HW_VALIDATION");
  }
  for(uint32_t ambId : {0x103C8BE9U, 0x10431433U}){
   char hex[9];snprintf(hex,sizeof(hex),"%08X",ambId);

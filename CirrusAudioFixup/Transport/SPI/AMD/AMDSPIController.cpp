@@ -1,4 +1,5 @@
 #include "AMDSPIController.hpp"
+#include "Support/TimeUnits.hpp"
 #include <kern/clock.h>
 #include <libkern/c++/OSString.h>
 #include <mach/mach_time.h>
@@ -24,7 +25,7 @@ namespace cirrus::transport::amd {
     uint64_t AMDSPIController::MMIOWindow::nowUs() {
         uint64_t ns = 0;
         absolutetime_to_nanoseconds(mach_absolute_time(), &ns);
-        return ns / 1000;
+        return ns / support::kNanosecondsPerMicrosecond;
     }
     bool AMDSPIController::providerIsD0() const {
         if (!mProvider) {
@@ -48,7 +49,7 @@ namespace cirrus::transport::amd {
             if (hid->isEqualTo("AMDI0061")) {
                 supported = true;
                 revision = AMDSPIRevision::V1;
-            } else if (hid->isEqualTo("AMDI0062")) {
+            } else if (hid->isEqualTo("AMDI0062") || hid->isEqualTo("AMDI0063")) {
                 supported = true;
                 revision = AMDSPIRevision::V2;
             }

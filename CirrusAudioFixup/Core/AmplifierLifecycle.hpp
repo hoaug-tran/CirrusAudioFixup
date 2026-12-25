@@ -44,14 +44,6 @@ namespace cirrus::core {
         uint16_t streamFormat{0};
         uint64_t nowMs{0};
     };
-    /* Speaker supply that one amplifier switches for the whole group
-     * @enabled *true* while the switch is closed. It is cleared before the switch opens, so that the others stop first.
-     * @users   Amplifiers that draw from the supply without switching it, one bit for each board binding
-     */
-    struct SharedSupply {
-        bool enabled{false};
-        uint16_t users{0};
-    };
     // Unmanaged: the driver does not track the playback state itself.
     enum class ObservedPlayback { Unmanaged, Idle, Active };
     /* Summary for the published driver status
@@ -123,6 +115,18 @@ namespace cirrus::core {
         virtual IOReturn safeShutdown() = 0;
         /* Clears the driver state after the amplifier has lost power. Must not access the bus. */
         virtual void powerLost() {}
+    };
+
+    /* Speaker supply of two amplifiers that only one of them can switch
+     *
+     * The switch may open or close only while the other amplifier is powered down.
+     *
+     * @enabled *true* while the other amplifier may draw from the supply. Cleared before the switch opens.
+     * @user    The other amplifier while it draws from the supply, *nullptr* otherwise
+     */
+    struct SharedSupply {
+        bool enabled{false};
+        AmplifierLifecycleHooks* user{nullptr};
     };
 
     // cleanupResult is the result of the shutdown that followed the latest failure.

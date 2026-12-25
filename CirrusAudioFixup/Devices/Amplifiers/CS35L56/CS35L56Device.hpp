@@ -5,6 +5,7 @@
 #include "Devices/Amplifiers/CS35L56/Hardware/Registers.hpp"
 #include "Devices/Amplifiers/CS35L56/InstanceState.hpp"
 #include "Support/BitUtils.hpp"
+#include "Support/Delay.hpp"
 
 namespace cirrus::devices::amplifiers::cs35l56 {
 
@@ -29,7 +30,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
             if ((revision & registers::kRevisionIdMask) != registers::kRevisionB0) {
                 return kIOReturnUnsupported;
             }
-            if (DSPControl::waitForBoot(io, [](uint32_t us) { IOSleep((us + 999) / 1000); })) {
+            if (DSPControl::waitForBoot(io, support::delayUs)) {
                 return kIOReturnSuccess;
             }
             return io.lastError() == kIOReturnSuccess ? kIOReturnTimeout : io.lastError();

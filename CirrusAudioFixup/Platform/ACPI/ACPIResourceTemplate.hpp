@@ -8,6 +8,18 @@ namespace cirrus::transport::acpi {
     inline constexpr uint8_t kGPIODescriptor = 0x8c;
     inline constexpr uint8_t kSerialBusDescriptor = 0x8e;
 
+    // Tag byte: large descriptors have the top bit set and a 16-bit length. Small ones hold type and length in the tag.
+    inline constexpr uint8_t kLargeDescriptorFlag = 0x80;
+    inline constexpr size_t kLargeHeaderBytes = 3;
+    inline constexpr size_t kSmallHeaderBytes = 1;
+    inline constexpr uint8_t kSmallLengthMask = 7;
+    inline constexpr uint32_t kSmallTypeShift = 3;
+    inline constexpr uint8_t kStartDependentFunctions = 6;
+    inline constexpr uint8_t kEndDependentFunctions = 7;
+    inline constexpr uint8_t kEndTag = 15;
+    // The tag and a checksum.
+    inline constexpr size_t kEndTagBytes = 2;
+
     // Longest ResourceSource string, including the terminator.
     inline constexpr size_t kResourceSourceBytes = 128;
 
@@ -41,13 +53,15 @@ namespace cirrus::transport::acpi {
         const uint8_t* data{nullptr};
         size_t size{0};
 
-        bool isLarge() const { return (data[0] & 0x80) != 0; }
-        bool isEndTag() const { return !isLarge() && smallType() == 15; }
+        bool isLarge() const { return (data[0] & kLargeDescriptorFlag) != 0; }
+        bool isEndTag() const { return !isLarge() && smallType() == kEndTag; }
         // Start or end of a list of alternatives. Choosing one is not supported.
-        bool isDependentFunction() const { return !isLarge() && (smallType() == 6 || smallType() == 7); }
+        bool isDependentFunction() const {
+            return !isLarge() && (smallType() == kStartDependentFunctions || smallType() == kEndDependentFunctions);
+        }
 
       private:
-        uint8_t smallType() const { return data[0] >> 3; }
+        uint8_t smallType() const { return data[0] >> kSmallTypeShift; }
     };
 
     /* Reads the descriptor at *offset*
@@ -59,11 +73,11 @@ namespace cirrus::transport::acpi {
      */
     inline bool readDescriptor(const uint8_t* data, size_t length, size_t offset, ResourceDescriptor& output) {
         output.data = data + offset;
-        const size_t header = output.isLarge() ? 3 : 1;
+        const size_t header = output.isLarge() ? kLargeHeaderBytes : kSmallHeaderBytes;
         if (length - offset < header) {
             return false;
         }
-        output.size = header + (output.isLarge() ? readLE16(output.data + 1) : output.data[0] & 7);
+        output.size = header + (output.isLarge() ? readLE16(output.data + 1) : output.data[0] & kSmallLengthMask);
         return output.size <= length - offset;
     }
 
@@ -74,7 +88,7 @@ namespace cirrus::transport::acpi {
      * @return *true* if the end tag is the last descriptor and the checksum matches
      */
     inline bool isValidEndTag(const uint8_t* data, size_t length, const ResourceDescriptor& endTag) {
-        if (endTag.size != 2 || endTag.data + endTag.size != data + length) {
+        if (endTag.size != kEndTagBytes || endTag.data + endTag.size != data + length) {
             return false;
         }
         if (!endTag.data[1]) {
@@ -98,7 +112,7 @@ namespace cirrus::transport::acpi {
             return false;
         }
         for (size_t i = 0; i + 1 < bytes; ++i) {
-            if (text[i] < 0x20 || text[i] > 0x7e) {
+            if (text[i] < ' ' || text[i] > '~') {
                 return false;
             }
             output[i] = char(text[i]);

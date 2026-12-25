@@ -1,4 +1,4 @@
-// AMD GPIO controller registers, see pinctrl-amd.c and pinctrl-amd.h in Linux v6.12.
+// AMD GPIO controller registers, see pinctrl-amd.c and pinctrl-amd.h in Linux at 7be4bc52fd9e.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -9,6 +9,11 @@ namespace cirrus::transport::amd {
     // Every pin has one 32-bit register at pin * 4.
     inline constexpr uint32_t kPinRegisterBytes = 4;
 
+    // Controller registers between the pin registers.
+    inline constexpr uint32_t kInterruptMasterRegister = 0xfc;
+    inline constexpr uint32_t kWakeStatusRegister0 = 0x2f8;
+    inline constexpr uint32_t kWakeStatusRegister1 = 0x2fc;
+
     inline constexpr uint32_t kPinInputLevel = 1U << 16;
     inline constexpr uint32_t kPinOutputLevel = 1U << 22;
     inline constexpr uint32_t kPinOutputEnable = 1U << 23;
@@ -17,19 +22,18 @@ namespace cirrus::transport::amd {
     inline constexpr uint32_t kPinWakeStatus = 1U << 29;
 
     inline bool supportsGPIO(const char* hid) {
-        return hid && (!strcmp(hid, "AMD0030") || !strcmp(hid, "AMDI0030") || !strcmp(hid, "AMDI0031"));
+        return hid && (!strcmp(hid, "AMD0030") || !strcmp(hid, "AMDI0030") || !strcmp(hid, "AMDI0031") || !strcmp(hid, "AMDI0033"));
     }
 
     /* Checks that a pin has a register of its own
      * @bytes Size of the register window
      *
-     * The registers at 0xfc, 0x2f8 and 0x2fc belong to the controller, not to a pin.
-     *
      * @return *true* if the pin can be accessed
      */
     inline bool validGPIOOffset(size_t bytes, uint16_t pin) {
         const size_t offset = size_t(pin) * kPinRegisterBytes;
-        return offset <= bytes && bytes - offset >= kPinRegisterBytes && offset != 0xfc && offset != 0x2f8 && offset != 0x2fc;
+        return offset <= bytes && bytes - offset >= kPinRegisterBytes && offset != kInterruptMasterRegister &&
+               offset != kWakeStatusRegister0 && offset != kWakeStatusRegister1;
     }
 
     /* Reads the logical level of a pin that the firmware configured as input

@@ -287,7 +287,7 @@ int main(int argc,char** argv) {
         for(auto entry:cold.writes)assert(entry.first>=0x200);
         assert(cold.regs[E::kReset/4]==4&&cold.regs[E::kClock/4]==0);
     }
-    for (uint16_t id : {uint16_t(0x9d29),uint16_t(0x1ac2),uint16_t(0xa32a),uint16_t(0x51aa),uint16_t(0x7aaa)}) {
+    for (uint16_t id : {uint16_t(0x9d29),uint16_t(0x1ac2),uint16_t(0xa32a),uint16_t(0x51aa),uint16_t(0x7aaa),uint16_t(0x4d27),uint16_t(0x6e2a),uint16_t(0xd327)}) {
         LPSSSPIProfile profile{}; assert(lookupLPSSSPIProfile(0x8086,id,profile));
         Window w; E engine(w); assert(engine.initialize(profile)==0);
         uint8_t txProfile[10]{},rxProfile[10]{};

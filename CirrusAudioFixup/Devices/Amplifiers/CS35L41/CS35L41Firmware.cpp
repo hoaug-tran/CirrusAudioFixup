@@ -119,7 +119,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
     }
 
     bool protectionResourceAvailable(uint16_t vendor, uint16_t device, uint32_t speaker) {
-        const auto* resource = selectFirmwareResource(cs35l41Firmware, cs35l41FirmwareCount, vendor, device, speaker);
+        // The revision is not known yet. It is checked when the firmware is loaded.
+        const auto* resource = resolveFirmwareResource(vendor, device, speaker, registers::kRevisionB2);
         size_t left = 0, right = 0;
         return resource && resource->wmfw && resource->wmfwSize && !(resource->wmfwSize % 4) &&
                selectChannelCoefficients(*resource, false, left) && selectChannelCoefficients(*resource, true, right);

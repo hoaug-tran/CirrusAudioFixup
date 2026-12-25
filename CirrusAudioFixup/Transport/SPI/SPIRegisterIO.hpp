@@ -3,6 +3,10 @@
 #include "Transport/SPI/SPIRegisterBus.hpp"
 
 namespace cirrus::transport {
+    // Control port frame of the Cirrus Logic amplifiers: address, padding, data. The flag in the first address byte marks a read.
+    inline constexpr uint8_t kCirrusSPIReadFlag = 0x80;
+    inline constexpr uint8_t kCirrusSPIPaddingBytes = 2;
+
     /* Register access to one SPI device. The driver supplies the framing in *config*. */
     class SPIRegisterIO : public core::RegisterIO {
       public:

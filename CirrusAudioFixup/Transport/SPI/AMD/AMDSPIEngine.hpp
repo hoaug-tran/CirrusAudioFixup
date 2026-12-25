@@ -1,4 +1,4 @@
-// AMD SPI controller with ACPI ID AMDI0061 or AMDI0062, see spi-amd.c in Linux v6.12.
+// AMD SPI controller with ACPI ID AMDI0061, AMDI0062 or AMDI0063, see spi-amd.c in Linux at 7be4bc52fd9e.
 #pragma once
 #include "Transport/SPI/SPIController.hpp"
 namespace cirrus::transport::amd {
@@ -13,7 +13,7 @@ namespace cirrus::transport::amd {
         virtual uint64_t nowUs() = 0;
         virtual void delayUs(uint32_t delay) = 0;
     };
-    // V1 is AMDI0061, V2 is AMDI0062.
+    // V1 is AMDI0061. V2 is AMDI0062 and AMDI0063, whose DMA engine for flash memory is not used.
     enum class AMDSPIRevision { V1, V2 };
     /* Runs half-duplex transfers through the command FIFO
      *

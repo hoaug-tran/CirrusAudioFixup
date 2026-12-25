@@ -132,7 +132,7 @@ def parse_local_production_sources() -> dict:
     board_props_text = BOARD_PROPS_HPP.read_text(encoding="utf-8")
     l41_board_props: dict[int, dict] = {}
     for m in re.finditer(
-        r"\{0x([0-9a-fA-F]{8}),\s*(\d+),\s*(true|false),\s*\{([^}]+)\},\s*(-?\d+),\s*(-?\d+),\s*(-?\d+),\s*(\d+),\s*(\d+),\s*(\d+)\}",
+        r"\{0x([0-9a-fA-F]{8}),\s*(\d+),\s*(true|false),\s*\{([^}]+)\},\s*(-?\d+),\s*(-?\d+),\s*(-?\d+),\s*(\d+),\s*(\d+),\s*(\d+)(?:,\s*(-?\d+))?\}",
         board_props_text,
     ):
         ssid = int(m.group(1), 16)
@@ -146,12 +146,13 @@ def parse_local_production_sources() -> dict:
             "inductor_nh": int(m.group(8)),
             "peak_ma": int(m.group(9)),
             "capacitor_uf": int(m.group(10)),
+            "second_speaker_resource": int(m.group(11) or -1),
         }
 
     l56_text = CS35L56_DISCOVERY_HPP.read_text(encoding="utf-8")
     l56_board_props: dict[int, dict] = {}
     for m in re.finditer(
-        r"\{0x([0-9a-fA-F]{8}),\s*core::BusTransportType::(I2C|SPI),\s*(\d+),\s*\{([^}]+)\},\s*\{([^}]+)\},\s*(\d+),\s*(-?\d+)\}",
+        r"\{0x([0-9a-fA-F]{8}),\s*core::BusTransportType::(I2C|SPI),\s*(\d+),\s*\{([^}]+)\},\s*\{([^}]+)\},\s*(\d+|UINT32_MAX),\s*(-?\d+)\}",
         l56_text,
     ):
         ssid = int(m.group(1), 16)
@@ -160,7 +161,7 @@ def parse_local_production_sources() -> dict:
             "count": int(m.group(3)),
             "addresses": [int(x.strip(), 0) for x in m.group(4).split(",")],
             "channels": [int(x.strip()) for x in m.group(5).split(",")],
-            "speaker_id": int(m.group(6)),
+            "speaker_id": None if m.group(6) == "UINT32_MAX" else int(m.group(6)),
             "reset_resource": int(m.group(7)),
         }
 
@@ -455,18 +456,14 @@ def fetch_and_generate() -> None:
                     level = 1
                     status = "RECOGNIZED_CANDIDATE"
                     missing_reason = "SPEAKER_ID_GPIO_MISMATCH"
-                elif bus == "SPI" or row["cs_resource"] >= 0:
-                    level = 1
-                    status = "RECOGNIZED_CANDIDATE"
-                    missing_reason = "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW"
-                elif bus != "I2C":
+                elif bus not in ("I2C", "SPI"):
                     level = 1
                     status = "RECOGNIZED_CANDIDATE"
                     missing_reason = "AMBIGUOUS_BUS_TOPOLOGY"
                 else:
                     level = 2
                     status = "TECHNICALLY_SUPPORTABLE"
-                    missing_reason = "MISSING_EMBEDDED_FW_AND_HW_VALIDATION"
+                    missing_reason = "MISSING_HW_VALIDATION"
                     picked = set(fw41["wmfw"])
                     for sk in valid_pairs:
                         picked.update(fw41["spkids"][sk]["l0"])
@@ -493,7 +490,7 @@ def fetch_and_generate() -> None:
             elif in_l56_board and fw56 and fw56["wmfw"] and fw56["amp1"] and fw56["amp2"]:
                 level = 2
                 status = "TECHNICALLY_SUPPORTABLE"
-                missing_reason = "MISSING_EMBEDDED_FW_AND_HW_VALIDATION"
+                missing_reason = "MISSING_HW_VALIDATION"
                 fw_files = sorted({resolved_whence[p] for p in (fw56["wmfw"] | fw56["amp1"] | fw56["amp2"])})
             elif has_b0_2amp_fw:
                 level = 1
@@ -583,8 +580,10 @@ def write_board_properties_hpp(rows: dict[int, dict]) -> None:
     for ssid, r in sorted(rows.items()):
         channels = ", ".join(str(x) for x in r["channels"])
         boost = "true" if r["internal_boost"] else "false"
+        second_speaker = r.get("second_speaker_resource", -1)
+        tail = f", {second_speaker}" if second_speaker >= 0 else ""
         lines.append(
-            f"        {{0x{ssid:08x}, {r['count']}, {boost}, {{{channels}}}, {r['reset_resource']}, {r['speaker_resource']}, {r['cs_resource']}, {r['inductor_nh']}, {r['peak_ma']}, {r['capacitor_uf']}}},\n"
+            f"        {{0x{ssid:08x}, {r['count']}, {boost}, {{{channels}}}, {r['reset_resource']}, {r['speaker_resource']}, {r['cs_resource']}, {r['inductor_nh']}, {r['peak_ma']}, {r['capacitor_uf']}{tail}}},\n"
         )
     text, count = re.subn(
         r"(kBoardProperties\[\] = \{\n).*?(    \};\n)",
@@ -598,17 +597,13 @@ def write_board_properties_hpp(rows: dict[int, dict]) -> None:
 
 MISSING_REASON_ENUM = {
     "NONE": ("MissingReason::None", "NONE"),
-    "MISSING_EMBEDDED_FW_AND_HW_VALIDATION": (
-        "MissingReason::MissingEmbeddedFwAndHwValidation",
-        "MISSING_EMBEDDED_FW_AND_HW_VALIDATION",
+    "MISSING_HW_VALIDATION": (
+        "MissingReason::MissingHwValidation",
+        "MISSING_HW_VALIDATION",
     ),
     "UNSUPPORTED_QUAD_AMP": ("MissingReason::UnsupportedQuadAmp", "UNSUPPORTED_QUAD_AMP"),
     "UNSUPPORTED_SINGLE_AMP": ("MissingReason::UnsupportedSingleAmp", "UNSUPPORTED_SINGLE_AMP"),
     "UNSUPPORTED_SILICON_REV_B2": ("MissingReason::UnsupportedSiliconRevB2", "UNSUPPORTED_SILICON_REV_B2"),
-    "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW": (
-        "MissingReason::SpiRequiresNativeAcpiDsdAndFw",
-        "SPI_REQUIRES_NATIVE_ACPI_DSD_AND_FW",
-    ),
     "AMBIGUOUS_BUS_TOPOLOGY": ("MissingReason::AmbiguousBusTopology", "AMBIGUOUS_BUS_TOPOLOGY"),
     "REQUIRES_NATIVE_ACPI_DSD_OR_METADATA": (
         "MissingReason::RequiresNativeAcpiDsdOrMetadata",
@@ -635,7 +630,7 @@ def render_catalog_hpp(catalog: dict) -> str:
     aliases = catalog.get("aliases", [])
     lines = [
         "// Generated by Tools/Hardware/sync_hardware_catalog.py. Do not edit.",
-        "// Known machines with a CS35L41 or CS35L56, for diagnostics only. The driver never enables a board because of this list.",
+        "// Known machines with a CS35L41 or CS35L56, for diagnostics only. Board data and firmware decide whether the driver starts the amplifiers.",
         "#pragma once",
         "#include <stddef.h>",
         "#include <stdint.h>",
@@ -655,11 +650,10 @@ def render_catalog_hpp(catalog: dict) -> str:
         "    /* What prevents a machine from being supported */",
         "    enum class MissingReason : uint8_t {",
         "        None = 0,",
-        "        MissingEmbeddedFwAndHwValidation,",
+        "        MissingHwValidation,",
         "        UnsupportedQuadAmp,",
         "        UnsupportedSingleAmp,",
         "        UnsupportedSiliconRevB2,",
-        "        SpiRequiresNativeAcpiDsdAndFw,",
         "        AmbiguousBusTopology,",
         "        RequiresNativeAcpiDsdOrMetadata,",
         "        MissingAcpiDsdOrBoardProperties,",
@@ -706,7 +700,7 @@ def render_catalog_hpp(catalog: dict) -> str:
         "        case SupportLevel::ProductionSupported:",
         '            return "PRODUCTION_SUPPORTED";',
         "        case SupportLevel::TechnicallySupportable:",
-        '            return "TECHNICALLY_SUPPORTABLE_NO_EMBEDDED_FW";',
+        '            return "TECHNICALLY_SUPPORTABLE";',
         "        case SupportLevel::RecognizedCandidate:",
         '            return "RECOGNIZED_CANDIDATE";',
         "        default:",
@@ -817,7 +811,7 @@ def verify_offline() -> None:
         assert e["level"] in (1, 2, 3)
         assert e["missing_reason"] in MISSING_REASON_ENUM
         if e["level"] == 2:
-            assert e["bus_hint"] == "I2C", f"Level 2 board {e['subsystem']} must be confirmed I2C, got {e['bus_hint']}"
+            assert e["bus_hint"] in ("I2C", "SPI"), f"Level 2 board {e['subsystem']} must have a known bus, got {e['bus_hint']}"
             assert e["amp_count"] == 2, f"Level 2 board {e['subsystem']} must be 2-amp"
             assert e["upstream_firmware_available"] is True
             assert e.get("upstream_firmware_files"), f"Level 2 board {e['subsystem']} missing firmware file list"

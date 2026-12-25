@@ -997,6 +997,7 @@
 		CAFE00240000000000000005 = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = MappedGPIOWindow.hpp; sourceTree = "<group>"; };
 		CAFE00240000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = ResetPulse.hpp; sourceTree = "<group>"; };
 		CAFE00240000000000000007 = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = Delay.hpp; sourceTree = "<group>"; };
+		CAFE00240000000000000099 = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = TimeUnits.hpp; sourceTree = "<group>"; };
 		CAFE00230000000000000001 = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.cpp.h;
@@ -1080,6 +1081,7 @@
 				5563407EB45C332E7AEB7810,
 				AC9100000000000000000001,
 				CAFE00240000000000000007,
+				CAFE00240000000000000099,
 				3F48B8D834B119A4E1829C1E,
 				F9963AE58EE1C4D8FCF9F098,
 				7A7D5D354EF58708D990F756,

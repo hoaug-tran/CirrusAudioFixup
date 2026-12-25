@@ -11,6 +11,7 @@
 #include "Service/ServiceTiming.hpp"
 #include "Support/CPUIdentity.hpp"
 #include "Support/KernelDeviceCast.hpp"
+#include "Support/TimeUnits.hpp"
 
 #include <IOKit/IOMemoryDescriptor.h>
 #include <IOKit/pci/IOPCIDevice.h>
@@ -96,8 +97,8 @@ namespace {
         if (count < kMaxBootCheckpoints) {
             char key[80]{}, value[160]{};
             snprintf(key, sizeof(key), "Cirrus_Boot_Checkpoint_%03u", count);
-            snprintf(value, sizeof(value), "uptime_us=%llu stage=%s ret=0x%08x", static_cast<unsigned long long>(ns / 1000), stage,
-                     uint32_t(result));
+            snprintf(value, sizeof(value), "uptime_us=%llu stage=%s ret=0x%08x",
+                     static_cast<unsigned long long>(ns / cirrus::support::kNanosecondsPerMicrosecond), stage, uint32_t(result));
             service->setProperty(key, value);
             service->setProperty("Cirrus_Boot_Checkpoint_Count", uint64_t(count + 1), 32);
         } else {
@@ -208,5 +209,5 @@ class ServiceRegisterIO : public cirrus::core::RegisterIO {
 inline uint64_t playbackTimeMilliseconds() {
     uint64_t nanos = 0;
     absolutetime_to_nanoseconds(mach_absolute_time(), &nanos);
-    return nanos / 1000000;
+    return nanos / cirrus::support::kNanosecondsPerMillisecond;
 }

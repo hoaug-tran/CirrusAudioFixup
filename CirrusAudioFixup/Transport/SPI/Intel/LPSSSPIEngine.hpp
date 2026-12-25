@@ -94,6 +94,8 @@ namespace cirrus::transport::intel {
         // Longest time a frame may take on the wire, and the time allowed on top of it.
         static constexpr uint64_t kMaxWireUs = 200000;
         static constexpr uint64_t kTransferMarginUs = 10000;
+        static constexpr uint64_t kMicrosecondsPerSecond = 1000000;
+        static constexpr uint64_t kSelectSettleClocks = 2;
 
         /* Record of one transfer, published for diagnostics
          * @externalCS *true* if an *SPIChipSelect* was used
@@ -382,7 +384,7 @@ namespace cirrus::transport::intel {
             mActualClockHz = static_cast<uint32_t>(clockNumerator / actualDenominator);
             mTransaction.actualHz = mActualClockHz;
             uint64_t bitCount = uint64_t(length) * 8;
-            uint64_t wireUs = (bitCount * actualDenominator * 1000000ULL + clockNumerator - 1) / clockNumerator;
+            uint64_t wireUs = (bitCount * actualDenominator * kMicrosecondsPerSecond + clockNumerator - 1) / clockNumerator;
             if (wireUs > kMaxWireUs) {
                 return kIOReturnUnsupported;
             }
@@ -403,8 +405,8 @@ namespace cirrus::transport::intel {
                                 (external ? 0 : endpoint.chipSelect << kSelectOutputShift) | kSelectInactive;
             mWindow.write32(kChipSelect, inactive);
             mTransaction.csInactive = mWindow.read32(kChipSelect);
-            // The new selection takes effect after two input clock cycles.
-            uint64_t selectDelay = (2000000ULL * denominator + clockNumerator - 1) / clockNumerator;
+            // The new selection takes effect after kSelectSettleClocks input clock cycles.
+            uint64_t selectDelay = (kSelectSettleClocks * kMicrosecondsPerSecond * denominator + clockNumerator - 1) / clockNumerator;
             mWindow.delayUs(static_cast<uint32_t>(selectDelay ? selectDelay : 1));
             const auto drained = drainRx(true);
             if (drained != kIOReturnSuccess) {

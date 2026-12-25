@@ -22,7 +22,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
     // Support scripts and user reports read this property, so the name is kept for compatibility.
     constexpr const char* kFirmwareStatusProperty = "Cirrus_Phase5A_Status";
     constexpr uint64_t kNanosecondsPerMicrosecond = 1000;
-    constexpr uint64_t kNanosecondsPerMillisecond = 1000000;
+    using support::kNanosecondsPerMillisecond;
 
     /* @return Monotonic time in milliseconds */
     inline uint64_t playbackTimeMilliseconds() {

@@ -135,7 +135,8 @@ int main(){
  // Synthesized GPIO descriptors exercise the real ACPI/MMIO reader. Physical pin
  // and live register values were not captured; they are not presented as a dump.
  assert(transport::amd::supportsGPIO("AMD0030")&&transport::amd::supportsGPIO("AMDI0030")&&
-        transport::amd::supportsGPIO("AMDI0031")&&!transport::amd::supportsGPIO("AMDI0032"));
+        transport::amd::supportsGPIO("AMDI0031")&&
+        transport::amd::supportsGPIO("AMDI0033")&&!transport::amd::supportsGPIO("AMDI0032"));
  auto gpioDescriptor=[](unsigned pin,unsigned restriction){
   const char source[]="\\_SB.GPIO";std::vector<uint8_t> d(25+sizeof(source));
   d[0]=0x8c;d[1]=uint8_t(d.size()-3);d[3]=1;d[4]=1;d[5]=1;d[7]=restriction;

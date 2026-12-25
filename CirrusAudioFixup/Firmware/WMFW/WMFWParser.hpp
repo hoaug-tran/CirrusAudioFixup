@@ -119,28 +119,33 @@ class WMFWMemoryMapper {
      * if the result does not fit in 32 bits
      */
     static MappingStatus mapPackedAddress(RegionType type, uint32_t wordOffset, uint32_t byteOffset, uint32_t& regAddress) {
-        constexpr uint64_t kPackedXmYmStride = 3;
+        // Register windows of the HALO DSP memories, the same in every supported amplifier.
+        constexpr uint64_t kXmPackedBase = 0x02000000, kXmUnpackedBase = 0x02800000;
+        constexpr uint64_t kYmPackedBase = 0x02C00000, kYmUnpackedBase = 0x03400000;
+        constexpr uint64_t kPmPackedBase = 0x03800000;
+        // Register bytes per DSP word.
+        constexpr uint64_t kPmStride = 5, kPackedXmYmStride = 3, kUnpackedStride = 4;
         uint64_t base = 0, stride = 0;
         switch (type) {
         case RegionType::PmPacked:
-            base = 0x03800000;
-            stride = 5;
+            base = kPmPackedBase;
+            stride = kPmStride;
             break;
         case RegionType::XmPacked:
-            base = 0x02000000;
+            base = kXmPackedBase;
             stride = kPackedXmYmStride;
             break;
         case RegionType::YmPacked:
-            base = 0x02C00000;
+            base = kYmPackedBase;
             stride = kPackedXmYmStride;
             break;
         case RegionType::XmUnpacked:
-            base = 0x02800000;
-            stride = 4;
+            base = kXmUnpackedBase;
+            stride = kUnpackedStride;
             break;
         case RegionType::YmUnpacked:
-            base = 0x03400000;
-            stride = 4;
+            base = kYmUnpackedBase;
+            stride = kUnpackedStride;
             break;
         default:
             return MappingStatus::UnsupportedRegion;

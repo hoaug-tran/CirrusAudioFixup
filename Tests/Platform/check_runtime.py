@@ -45,7 +45,6 @@ names.extend(
         "validateCS35L41Playback",
         "commitCS35L41Playback",
         "snapshotDiagnostics",
-        "updateSharedSupply",
         "stopRuntimePlayback",
         "configureAmplifierInterrupt",
         "amplifierInterruptReceived",
@@ -273,7 +272,8 @@ public:
     Provider* mProvider=nullptr;
     bool mPowerAvailable=true,mStopping=false,mStartupFailed=false,mNeedsReinitialization=false,mResumePending=false,mWakeFailed=false,mStartupPending=false;
     bool mDebugPhaseHalted=false;
-    struct { unsigned bindingIndex=0; cirrus::core::SharedSupply* supply=nullptr; } mContext;
+    struct { cirrus::core::SharedSupply* supply=nullptr; } mContext;
+    void updateSharedSupply(const CS35L41Amp&,bool) {}
     void clearHdaCache() {}
     struct DummyPci { void release() {} };
     struct DummyMap { void release() {} };

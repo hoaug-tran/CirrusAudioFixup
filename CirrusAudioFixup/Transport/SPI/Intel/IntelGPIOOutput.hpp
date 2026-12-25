@@ -75,7 +75,14 @@ namespace cirrus::transport::intel {
             {128, 75, 24, 67, 1, 1, 1},   {160, 99, 21, 67, 1, 2, 4},   {192, 120, 24, 67, 1, 3, 7},  {224, 144, 27, 67, 1, 4, 10},
             {256, 171, 24, 171, 2, 0, 0}, {288, 195, 25, 171, 2, 1, 3}, {320, 226, 25, 171, 2, 3, 8}, {352, 260, 8, 260, 3, 0, 0},
         };
-        // pinctrl-alderlake.c, Linux v6.12.
+        // tglh_communities in pinctrl-tigerlake.c, Linux commit 7be4bc52fd9e.
+        static constexpr IntelGPIOGroup tigerLakeH[] = {
+            {0, 0, 25, 0, 0, 0, 0},       {32, 25, 20, 0, 0, 1, 4},     {64, 45, 26, 0, 0, 2, 7},     {96, 71, 8, 0, 0, 3, 11},
+            {128, 79, 26, 79, 1, 0, 0},   {160, 105, 24, 79, 1, 1, 4},  {192, 129, 8, 79, 1, 2, 7},   {224, 137, 17, 79, 1, 3, 8},
+            {256, 154, 27, 79, 1, 4, 11}, {288, 181, 13, 181, 2, 0, 0}, {320, 194, 24, 181, 2, 1, 2}, {352, 218, 24, 218, 3, 0, 0},
+            {384, 242, 10, 218, 3, 1, 3}, {416, 252, 15, 218, 3, 2, 5}, {448, 267, 15, 267, 4, 0, 0},
+        };
+        // adls_communities in pinctrl-alderlake.c, Linux v6.12.
         static constexpr IntelGPIOGroup alderLake[] = {
             {0, 0, 25, 0, 0, 0, 0},       {32, 25, 23, 0, 0, 1, 4},     {64, 48, 12, 0, 0, 2, 7},     {96, 60, 27, 0, 0, 3, 9},
             {128, 87, 8, 0, 0, 4, 13},    {160, 95, 24, 95, 1, 0, 0},   {192, 119, 8, 95, 1, 1, 3},   {224, 127, 24, 95, 1, 2, 4},
@@ -89,15 +96,40 @@ namespace cirrus::transport::intel {
             {256, 170, 14, 103, 2, 3, 10}, {288, 184, 8, 184, 3, 0, 0},  {320, 192, 12, 184, 3, 1, 1}, {352, 204, 25, 204, 4, 0, 0},
             {384, 229, 25, 204, 4, 1, 4},  {416, 254, 32, 204, 4, 2, 8}, {448, 286, 3, 204, 4, 3, 12},
         };
+        // adln_communities in pinctrl-alderlake.c, Linux commit 7be4bc52fd9e.
+        static constexpr IntelGPIOGroup alderLakeN[] = {
+            {0, 0, 26, 0, 0, 0, 0},       {32, 26, 16, 0, 0, 1, 4},     {64, 42, 25, 0, 0, 2, 6},     {96, 67, 8, 67, 1, 0, 0},
+            {128, 75, 20, 67, 1, 1, 1},   {160, 95, 24, 67, 1, 2, 4},   {192, 119, 21, 67, 1, 3, 7},  {224, 140, 29, 67, 1, 4, 10},
+            {256, 169, 24, 169, 2, 0, 0}, {288, 193, 25, 169, 2, 1, 3}, {320, 224, 25, 169, 2, 3, 8}, {352, 249, 8, 249, 3, 0, 0},
+        };
+        // mtls_communities in pinctrl-meteorlake.c, Linux commit 7be4bc52fd9e.
+        static constexpr IntelGPIOGroup meteorLakeS[] = {
+            {0, 0, 28, 0, 0, 0, 0},    {32, 28, 19, 0, 0, 1, 4},   {64, 47, 27, 0, 0, 2, 7},     {96, 74, 20, 74, 1, 0, 0},
+            {128, 94, 2, 74, 1, 1, 3}, {160, 96, 24, 74, 1, 2, 4}, {192, 120, 16, 120, 2, 0, 0}, {224, 136, 12, 120, 2, 1, 2},
+        };
+        // mtps_communities in pinctrl-meteorpoint.c, Linux commit 7be4bc52fd9e.
+        static constexpr IntelGPIOGroup meteorPointS[] = {
+            {0, 0, 25, 0, 0, 0, 0},        {32, 25, 14, 0, 0, 1, 4},     {64, 39, 18, 0, 0, 2, 6},     {96, 57, 31, 0, 0, 3, 9},
+            {128, 88, 15, 88, 1, 0, 0},    {160, 103, 12, 88, 1, 1, 2},  {192, 115, 22, 88, 1, 2, 4},  {224, 137, 9, 137, 2, 0, 0},
+            {256, 146, 24, 137, 2, 1, 2},  {288, 170, 20, 137, 2, 2, 5}, {320, 190, 4, 137, 2, 3, 8},  {352, 194, 8, 137, 2, 4, 9},
+            {384, 202, 31, 137, 2, 5, 10}, {416, 233, 8, 233, 3, 0, 0},  {448, 241, 23, 233, 3, 1, 1}, {480, 264, 14, 233, 3, 2, 4},
+            {512, 278, 24, 233, 3, 3, 6},  {544, 302, 21, 302, 4, 0, 0}, {576, 323, 16, 302, 4, 1, 3},
+        };
         static constexpr IntelGPIOLayout tigerLakeLayout{tigerLakeLP, support::arraySize(tigerLakeLP), 0x20, 0x84};
         static constexpr IntelGPIOLayout alderLakeLayout{alderLake, support::arraySize(alderLake), 0xa0, 0x114};
         static constexpr IntelGPIOLayout meteorLakeLayout{meteorLakeP, support::arraySize(meteorLakeP), 0xb0, 0x114};
+        static constexpr IntelGPIOLayout tigerLakeHLayout{tigerLakeH, support::arraySize(tigerLakeH), 0x20, 0x94};
+        static constexpr IntelGPIOLayout alderLakeNLayout{alderLakeN, support::arraySize(alderLakeN), 0x20, 0x84};
+        static constexpr IntelGPIOLayout meteorLakeSLayout{meteorLakeS, support::arraySize(meteorLakeS), 0xb0, 0xf4};
+        static constexpr IntelGPIOLayout meteorPointSLayout{meteorPointS, support::arraySize(meteorPointS), 0xb0, 0x114};
         static constexpr struct {
             const char* hid;
             const IntelGPIOLayout& layout;
         } controllers[] = {
-            {"INTC1055", tigerLakeLayout}, {"INT34C5", tigerLakeLayout},   {"INTC1056", alderLakeLayout},
-            {"INTC1085", alderLakeLayout}, {"INTC1083", meteorLakeLayout}, {"INTC105E", meteorLakeLayout},
+            {"INTC1055", tigerLakeLayout},    {"INT34C5", tigerLakeLayout},   {"INTC1056", alderLakeLayout},
+            {"INTC1085", alderLakeLayout},    {"INTC1083", meteorLakeLayout}, {"INTC105E", meteorLakeLayout},
+            {"INT34C6", tigerLakeHLayout},    {"INTC1057", alderLakeNLayout}, {"INTC1082", meteorLakeSLayout},
+            {"INTC1084", meteorPointSLayout},
         };
         for (const auto& controller : controllers) {
             if (hid && !strcmp(hid, controller.hid)) {

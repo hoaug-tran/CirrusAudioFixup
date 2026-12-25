@@ -16,6 +16,9 @@ namespace cirrus::devices::amplifiers::cs35l41::tuning {
 
     constexpr uint32_t kMagic = 0x109A4A35;
     constexpr uint32_t kVersion = 1;
+    // Byte offsets in the file header and in a record.
+    constexpr size_t kVersionOffset = 4, kFileSizeOffset = 8, kEntryCountOffset = 12;
+    constexpr size_t kRecordTypeOffset = 4, kRecordSizeOffset = 8;
     constexpr size_t kMaximumSize = 65536;
     constexpr size_t kHeaderSize = 16;
     constexpr size_t kRecordHeaderSize = 12;
@@ -52,10 +55,10 @@ namespace cirrus::devices::amplifiers::cs35l41::tuning {
             return true;
         }
         if (!data || size < kHeaderSize || size > kMaximumSize || (size & 3) || readLittle32(data) != kMagic ||
-            readLittle32(data + 4) != kVersion || readLittle32(data + 8) != size) {
+            readLittle32(data + kVersionOffset) != kVersion || readLittle32(data + kFileSizeOffset) != size) {
             return false;
         }
-        const uint32_t entries = readLittle32(data + 12);
+        const uint32_t entries = readLittle32(data + kEntryCountOffset);
         if (entries > (size - kHeaderSize) / kRecordHeaderSize) {
             return false;
         }
@@ -65,8 +68,8 @@ namespace cirrus::devices::amplifiers::cs35l41::tuning {
             if (size - offset < kRecordHeaderSize) {
                 return false;
             }
-            const uint32_t type = readLittle32(data + offset + 4);
-            const uint32_t recordSize = readLittle32(data + offset + 8);
+            const uint32_t type = readLittle32(data + offset + kRecordTypeOffset);
+            const uint32_t recordSize = readLittle32(data + offset + kRecordSizeOffset);
             if (recordSize < kRecordHeaderSize || (recordSize & 3) || recordSize > size - offset) {
                 return false;
             }

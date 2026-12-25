@@ -185,7 +185,16 @@ int main(){
 
     clang = shutil.which("clang++")
     if clang:
-        common = [clang, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-fsyntax-only"]
+        common = [
+            clang,
+            "-std=c++17",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-fsyntax-only",
+            "-I",
+            str(ROOT / "CirrusAudioFixup"),
+        ]
         subprocess.run([*common, str(SOURCE)], check=True)
         sdk = ROOT / "MacKernelSDK/Headers"
         if sdk.is_dir():

@@ -97,13 +97,22 @@ namespace cirrus::platform {
     // Boards with CLSA0100 whose reset, interrupt and speaker wiring is known. Read by sync_hardware_catalog.py.
     static constexpr uint32_t kVerifiedCLSA0100Subsystems[] = {0x17AA382B, 0x17AA3847};
 
+    // I2C addresses of the CS35L41, selected by its address pins.
+    static constexpr uint8_t kCs35l41FirstAddress = 0x40;
+    static constexpr uint8_t kCs35l41SecondAddress = 0x41;
     static constexpr AmplifierEndpoint kCs35l41StereoEndpoints[] = {
-        {"left", 0x40, core::AudioChannel::Left},
-        {"right", 0x41, core::AudioChannel::Right},
+        {"left", kCs35l41FirstAddress, core::AudioChannel::Left},
+        {"right", kCs35l41SecondAddress, core::AudioChannel::Right},
     };
 
+    // GPIO 6 of the AMD controller, see AMDGPIOInput.hpp for the bits.
     static constexpr ResetControllerQuirk kAmdAmdi0030Reset = {
-        "AMDI0030", 6, 22, 23, 0x400, 5,
+        .controllerName = "AMDI0030",
+        .registerIndex = 6,
+        .assertClearBit = 22,
+        .outputEnableBit = 23,
+        .minMemoryLength = 0x400,
+        .settleMs = 5,
     };
 
     static constexpr PlatformProfile kPlatformProfiles[] = {

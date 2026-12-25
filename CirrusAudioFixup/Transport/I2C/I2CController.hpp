@@ -1,16 +1,13 @@
 #pragma once
+#include "Core/BusEndpoint.hpp"
 #include "Core/RegisterBus.hpp"
 namespace cirrus::transport {
-    // Highest valid addresses.
-    inline constexpr uint16_t kMaxI2CAddress = 0x7f;
-    inline constexpr uint16_t kMaxI2CAddress10Bit = 0x3ff;
-
     /* Address of an I2C device, without the read/write bit */
     struct I2CEndpoint {
         uint16_t address;
         bool tenBit{false};
 
-        bool valid() const { return address <= (tenBit ? kMaxI2CAddress10Bit : kMaxI2CAddress); }
+        bool valid() const { return core::isI2CAddress(address, tenBit); }
     };
     /* Synchronous I2C controller. Calls may sleep. */
     class I2CController {

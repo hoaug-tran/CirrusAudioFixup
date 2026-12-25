@@ -15,9 +15,9 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             : transport::SPIRegisterIO(controller, endpoint, config(), allowWrites, lock) {}
         static constexpr core::RegisterMapConfig config() {
             core::RegisterMapConfig c{};
-            c.paddingBytes = 2;
+            c.paddingBytes = transport::kCirrusSPIPaddingBytes;
             c.maxRegister = registers::kLastRegister;
-            c.readFlag = 0x80;
+            c.readFlag = transport::kCirrusSPIReadFlag;
             return c;
         }
     };

@@ -99,6 +99,15 @@ int main(){
   assert(result==PlaybackProgress::Prepared&&io.r[0x11008]==1&&!(io.r[0x2014]&1));
   assert(switched.safeReset(io,[](uint32_t){}));
  }
+ // A supply in use stays on until it is released, or until the deadline if it never is.
+ for(bool released:{false,true}){
+  Port io;io.r[0x11008]=0x8001;ShutdownTransition shutdown{};
+  for(uint64_t now=0;now<100;now+=50)
+   assert(Playback::shutdown(io,shutdown,now,false,nullptr,switched,true)==PlaybackProgress::Pending&&io.r[0x11008]==0x8001);
+  assert(Playback::shutdown(io,shutdown,released?60:100,false,nullptr,switched,!released)==PlaybackProgress::Pending);
+  assert(io.r[0x11008]==1);
+  assert(Playback::shutdown(io,shutdown,101,false,nullptr,switched)==PlaybackProgress::Prepared);
+ }
  {
   Port io;io.pup=false;PlaybackTransition timeout{};
   assert(switched.configure(io));

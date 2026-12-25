@@ -796,7 +796,7 @@ static void runCS35L41Machine(const CS35L41Machine& m, const platform::Amplifier
     // 4. Drive real Playback::advance state machine -> validatePlayback -> startPlayback (48kHz stereo 0x0031)
     auto drivePrepare = [&](uint16_t fmt, uint32_t gen) {
         host0.format = host1.format = fmt;
-        for (unsigned step = 0; step < 24; ++step) {
+        for (unsigned step = 0; step < 16; ++step) {
             fixtureTimeMs += 2;
             core::PlaybackContext pb{true, true, true, true, gen, 1, fmt, fixtureTimeMs};
             assert(manager.runtimeTick(0, pb) == kIOReturnSuccess);
@@ -840,19 +840,14 @@ static void runCS35L41Machine(const CS35L41Machine& m, const platform::Amplifier
     assert(manager.stage() == core::AmplifierStage::Ready);
     assert(!manager.report(0).faulted && !manager.report(1).faulted);
     assert(chip0.regs[kRegAmplifierDigitalVolumeControl] == kValMutedDigitalVolume);
-    // The amplifier that controls a shared switch starts first, so here member 1 cancels before member 0 has started.
-    assert(m.sharedSwitch || (chip0.regs[kRegPowerControl1] & kMaskGlobalEnable) == 0);
-    assert(manager.cancelPlayback(0) == kIOReturnSuccess && manager.cancelPlayback(1) == kIOReturnSuccess);
-    for (unsigned step = 0; step < 16 && (manager.playbackPending(0) || manager.playbackPending(1)); ++step) {
+    assert((chip0.regs[kRegPowerControl1] & kMaskGlobalEnable) == 0);
+    assert(manager.cancelPlayback(1) == kIOReturnSuccess);
+    for (unsigned step = 0; step < 16 && manager.playbackPending(1); ++step) {
         fixtureTimeMs += 2;
         core::PlaybackContext cancelPb{false, true, false, false, 2, 1, 0x0031, fixtureTimeMs};
-        assert(manager.runtimeTick(0, cancelPb) == kIOReturnSuccess);
         assert(manager.runtimeTick(1, cancelPb) == kIOReturnSuccess);
     }
-    for (size_t i = 0; i < 2; ++i) {
-        assert(!manager.playbackPending(i) && !manager.report(i).faulted);
-    }
-    assert((chip0.regs[kRegPowerControl1] & kMaskGlobalEnable) == 0);
+    assert(!manager.playbackPending(1) && !manager.report(1).faulted);
     assert(chip1.regs[kRegAmplifierDigitalVolumeControl] == kValMutedDigitalVolume);
     assert((chip1.regs[kRegPowerControl1] & kMaskGlobalEnable) == 0);
     host1.routeValid = true;
@@ -860,6 +855,44 @@ static void runCS35L41Machine(const CS35L41Machine& m, const platform::Amplifier
     drivePrepare(0x0033, 3);
     assert(manager.startPlayback() == kIOReturnSuccess);
     assert(manager.stage() == core::AmplifierStage::Playing);
+    assert(manager.stopPlayback() == kIOReturnSuccess);
+
+    // A prepared amplifier waits for the other one, also when the monitor runs late.
+    host0.format = host1.format = 0x0031;
+    chip1.regs[kRegIrq1RawStatus3] = 0;
+    for (unsigned step = 0; step < 16 && !manager.playbackPrepared(0); ++step) {
+        const core::PlaybackContext waiting{true, true, true, true, 6, 1, 0x0031, ++fixtureTimeMs};
+        assert(manager.runtimeTick(0, waiting) == kIOReturnSuccess && manager.runtimeTick(1, waiting) == kIOReturnSuccess);
+    }
+    assert(manager.playbackPrepared(0) && !manager.playbackPrepared(1));
+    chip1.regs[kRegIrq1RawStatus3] = kMaskPllLock;
+    fixtureTimeMs += 200;
+    drivePrepare(0x0031, 6);
+    assert(manager.startPlayback() == kIOReturnSuccess);
+    assert(manager.stopPlayback() == kIOReturnSuccess);
+
+    // One amplifier loses its clock for a moment while the other one plays: both start again together.
+    drivePrepare(0x0031, 6);
+    assert(manager.startPlayback() == kIOReturnSuccess);
+    chip1.regs[kRegIrq1RawStatus3] = 0;
+    bool restarted = false;
+    for (unsigned step = 0; step < 200 && !restarted; ++step) {
+        fixtureTimeMs += 2;
+        if (step == 4) {
+            chip1.regs[kRegIrq1RawStatus3] = kMaskPllLock;
+        }
+        const core::PlaybackContext playing{true, true, true, true, 6, 1, 0x0031, fixtureTimeMs};
+        assert(manager.runtimeTick(0, playing) == kIOReturnSuccess && manager.runtimeTick(1, playing) == kIOReturnSuccess);
+        manager.refreshPlaybackState();
+        if (manager.playbackSplit()) {
+            assert(manager.cancelPlayback(0) == kIOReturnSuccess && manager.cancelPlayback(1) == kIOReturnSuccess);
+        } else if (manager.stage() == core::AmplifierStage::Ready && manager.playbackPrepared(0) && manager.playbackPrepared(1)) {
+            assert(manager.startPlayback() == kIOReturnSuccess);
+            restarted = true;
+        }
+        manager.refreshPlaybackState();
+    }
+    assert(restarted && chip0.powered() && chip1.powered() && !manager.playbackFaulted(0) && !manager.playbackFaulted(1));
     assert(manager.stopPlayback() == kIOReturnSuccess);
 
     // 5b. The stream ends while the user of a shared switch is slow to power down: the switch opens after it.
@@ -893,6 +926,35 @@ static void runCS35L41Machine(const CS35L41Machine& m, const platform::Amplifier
             assert(manager.runtimeTick(0, early) == kIOReturnSuccess);
         }
         assert(chip0.writes == idleWrites && !manager.playbackPending(0));
+
+        // The route changes while the user is being unmuted.
+        drivePrepare(0x0031, 9);
+        host0.routeValid = false;
+        assert(manager.startPlayback() == kIOReturnNotReady);
+        assert(manager.cancelPlayback(0) == kIOReturnSuccess && manager.cancelPlayback(1) == kIOReturnSuccess);
+        for (unsigned step = 0; step < 16 && (manager.playbackPending(0) || manager.playbackPending(1)); ++step) {
+            fixtureTimeMs += 2;
+            const core::PlaybackContext cancelled{false, true, false, false, 9, 1, 0x0031, fixtureTimeMs};
+            assert(manager.runtimeTick(0, cancelled) == kIOReturnSuccess);
+            assert(manager.runtimeTick(1, cancelled) == kIOReturnSuccess);
+        }
+        host0.routeValid = true;
+        assert(!chip0.powered() && !chip1.powered() && !chip1.switchClosed());
+
+        // A blocking stop while the user is prepared again but does not play yet.
+        drivePrepare(0x0031, 10);
+        assert(manager.startPlayback() == kIOReturnSuccess);
+        assert(manager.cancelPlayback(0) == kIOReturnSuccess);
+        for (unsigned step = 0; step < 16 && !manager.playbackPrepared(0); ++step) {
+            fixtureTimeMs += 2;
+            const core::PlaybackContext playing{true, true, true, true, 10, 1, 0x0031, fixtureTimeMs};
+            assert(manager.runtimeTick(0, playing) == kIOReturnSuccess);
+        }
+        manager.refreshPlaybackState();
+        assert(manager.playbackPrepared(0) && chip0.powered() && chip1.switchClosed());
+        assert(manager.stopPlayback() == kIOReturnSuccess);
+        assert(!chip0.powered() && !chip1.powered() && !chip1.switchClosed());
+        assert(!manager.report(0).faulted && !manager.report(1).faulted);
     }
 
     // 6. Normal suspend / resume + playback again
@@ -1132,13 +1194,12 @@ static void checkRejectedBoards() {
     platform::BoardDiscoveryContext dellQuad{{0x1028, 0x0C4D, "CSC3551"}, i2c4, 4, props, &gpio};
     assert(!l41::resolveBoardConfiguration(dellQuad, cs35l41ResourceCheck, reason));
 
-    // 3. Catalog-only boards lacking embedded curated protection bundles must fail closed
-    assert(!l41::protectionResourceAvailable(0x1025, 0x182C, UINT32_MAX));
+    // 3. A CS35L56 board without speaker ID and dev-index in ACPI must fail closed
     core::BusEndpoint i2c2[2] = {
         {core::BusTransportType::I2C, "\\_SB.I2C0", 0x31},
         {core::BusTransportType::I2C, "\\_SB.I2C0", 0x30},
     };
-    platform::BoardDiscoveryContext cat56{{0x17AA, 0x390B, "CSC3556"}, i2c2, 2, props, &gpio};
+    platform::BoardDiscoveryContext cat56{{0x1043, 0x1024, "CSC3556"}, i2c2, 2, props, &gpio};
     assert(!l56::resolveBoardConfiguration(cat56, reason));
 
     // 4. Unknown vendor/device fail closed
@@ -1147,7 +1208,7 @@ static void checkRejectedBoards() {
     platform::BoardDiscoveryContext unknown56{{0xFFFF, 0xFFFF, "CSC3556"}, i2c2, 2, props, &gpio};
     assert(!l56::resolveBoardConfiguration(unknown56, reason));
 
-    printf("PASS negative/rejected boards: G614JV, Dell quad-amp, catalog-only, and unknown SSIDs fail closed\n");
+    printf("PASS negative/rejected boards: G614JV, Dell quad-amp, undescribed CS35L56, and unknown SSIDs fail closed\n");
 }
 
 int main() {
@@ -1201,6 +1262,13 @@ int main() {
          false, l41::BoostTopology::ExternalWithSwitch, 0, 0, 1, true},
         {"Lenovo Legion Slim 7 Gen 7 (SSID quirk 385C->3877)", 0x17AA, 0x385C, 0x3877, "CSC3551", core::BusTransportType::I2C, 0x40, 0x41,
          UINT32_MAX, false, true, false, l41::BoostTopology::ExternalWithSwitch, 0, 0, 1, true},
+        // Laptops that nobody has tested: wiring from the Linux table, firmware from the catalog
+        {"ASUS CSC3551 (external boost over SPI)", 0x1043, 0x1F62, 0x1F62, "CSC3551", core::BusTransportType::SPI, 0, 1, 1, false, false,
+         true, l41::BoostTopology::ExternalWithSwitch, 0, 0, 1, false},
+        {"HP Envy x360 15-fh0xxx", 0x103C, 0x8BE5, 0x8BE5, "CSC3551", core::BusTransportType::I2C, 0x40, 0x41, 1, false, true, false,
+         l41::BoostTopology::Internal, 4100, 0, 1, false},
+        {"HP Envy 16", 0x103C, 0x8C66, 0x8C66, "CSC3551", core::BusTransportType::I2C, 0x40, 0x41, 0, false, true, false,
+         l41::BoostTopology::Internal, 4100, 0, 1, false},
         // 13. Lenovo ThinkBook 16P G5 IRX (Issue #24, swapped addresses 0x40=Right / 0x41=Left, spkid 1 + SSID quirk 3D3B->38F9)
         {"Lenovo ThinkBook 16P G5 IRX", 0x17AA, 0x38F9, 0x38F9, "CSC3551", core::BusTransportType::I2C, 0x40, 0x41, 1, false, true, false,
          l41::BoostTopology::ExternalWithSwitch, 0, 1, 0, true},

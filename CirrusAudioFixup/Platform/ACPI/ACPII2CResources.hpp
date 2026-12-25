@@ -1,4 +1,5 @@
 #pragma once
+#include "Core/BusEndpoint.hpp"
 #include "Platform/ACPI/ACPIResourceTemplate.hpp"
 #include <string.h>
 
@@ -25,8 +26,6 @@ namespace cirrus::transport {
         inline constexpr size_t kAddress = serial_bus::kTypeData + 4;
         inline constexpr size_t kSource = serial_bus::kTypeData + 6;
         inline constexpr uint16_t kTenBitAddress = 1;
-        inline constexpr uint16_t kLastAddress = 0x7f;
-        inline constexpr uint16_t kLastTenBitAddress = 0x3ff;
     }
 
     /* Reads the I2C devices from an evaluated _CRS buffer
@@ -82,7 +81,7 @@ namespace cirrus::transport {
             endpoint.clockHz = acpi::readLE32(d + acpi::i2c::kSpeed);
             endpoint.address = acpi::readLE16(d + acpi::i2c::kAddress);
             endpoint.tenBit = (typeFlags & acpi::i2c::kTenBitAddress) != 0;
-            if (!endpoint.clockHz || endpoint.address > (endpoint.tenBit ? acpi::i2c::kLastTenBitAddress : acpi::i2c::kLastAddress) ||
+            if (!endpoint.clockHz || !core::isI2CAddress(endpoint.address, endpoint.tenBit) ||
                 !acpi::copyResourceSource(d + acpi::i2c::kSource, descriptor.size - acpi::i2c::kSource, endpoint.source)) {
                 return false;
             }

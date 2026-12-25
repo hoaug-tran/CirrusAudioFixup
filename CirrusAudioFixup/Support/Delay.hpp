@@ -1,4 +1,5 @@
 #pragma once
+#include "Support/TimeUnits.hpp"
 #include <IOKit/IOLib.h>
 #include <stdint.h>
 
@@ -9,10 +10,10 @@ namespace cirrus::support {
      * so no simple lock may be held.
      */
     inline void delayUs(uint32_t us) {
-        if (us < 1000) {
+        if (us < kMicrosecondsPerMillisecond) {
             IODelay(us);
         } else {
-            IOSleep(us / 1000 + (us % 1000 != 0));
+            IOSleep(us / kMicrosecondsPerMillisecond + (us % kMicrosecondsPerMillisecond != 0));
         }
     }
 }

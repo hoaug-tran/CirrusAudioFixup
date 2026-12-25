@@ -24,7 +24,7 @@ lines = [
     item.strip()
     for line in match_body.group(1).splitlines()
     for item in re.findall(
-        r"\{0x[0-9a-fA-F]{8},\s*[24],\s*(?:true|false),\s*\{[01](?:,\s*[01]){3}\},\s*-?\d+,\s*-?\d+,\s*-?\d+,\s*\d+,\s*\d+,\s*\d+\}",
+        r"\{0x[0-9a-fA-F]{8},\s*[24],\s*(?:true|false),\s*\{[01](?:,\s*[01]){3}\},\s*-?\d+,\s*-?\d+,\s*-?\d+,\s*\d+,\s*\d+,\s*\d+(?:,\s*\d+)?\}",
         line,
     )
 ]
@@ -32,7 +32,7 @@ assert len(lines) > 0, "No board properties found"
 
 row_pattern = re.compile(
     r"^\{0x([0-9a-fA-F]{8}),\s*([24]),\s*(true|false),\s*\{([01](?:,\s*[01]){3})\},\s*"
-    r"(-?\d+),\s*(-?\d+),\s*(-?\d+),\s*(\d+),\s*(\d+),\s*(\d+)\}$"
+    r"(-?\d+),\s*(-?\d+),\s*(-?\d+),\s*(\d+),\s*(\d+),\s*(\d+)(?:,\s*\d+)?\}$"
 )
 ssids = set()
 for line in lines:
@@ -218,9 +218,18 @@ int main(){
   IOService unknown;assert(prepareBoardMetadata({0x1043,0xffff,"CSC3551"},&amp,&unknown));
   assert(!unknown.getProperty("Cirrus_Board_Metadata"));
   IOService unsupported;
-  assert(!prepareBoardMetadata({0x1043,0x1683,"CSC3551"},&amp,&unsupported));
-  assert(!unsupported.getProperty("Cirrus_Board_Metadata"));
   assert(!prepareBoardMetadata({0x17aa,0x38c7,"CSC3551"},&amp,&unsupported));
+  assert(!unsupported.getProperty("Cirrus_Board_Metadata"));
+  // SPI board with an external boost converter
+  {IOService external;assert(prepareBoardMetadata({0x1043,0x1f62,"CSC3551"},&amp,&external));
+   transport::ACPIDeviceProperties p;assert(p.load(&amp,&external)==0);
+   transport::ACPIPlatformProperties values(p);uint32_t boost[2]{},gpio1[2]{};
+   assert(values.array("cirrus,boost-type",boost,2)&&boost[0]==1&&boost[1]==1);
+   assert(values.array("cirrus,gpio1-func",gpio1,2)&&gpio1[0]==1&&gpio1[1]==1);}
+  // UX3405MA: only the speaker ID GPIO is added, the electrical values stay with the _DSD
+  {IOService speakerOnly;assert(prepareBoardMetadata({0x1043,0x1a63,"CSC3551"},&amp,&speakerOnly));
+   transport::ACPIDeviceProperties p;assert(p.load(&amp,&speakerOnly)==0);
+   assert(p.get("speaker-id-gpios")&&!p.get("cirrus,boost-type")&&!p.get("reset-gpios"));}
   amp.dsdValidation=0;amp.values["_DSD"]=make<OSNumber>(0);amp.dsdNullResult=true;
   IOService hpOwner;const platform::BoardIdentity hpIdentity{0x103c,0x89c6,"CSC3551"};
   assert(prepareBoardMetadata(hpIdentity,&amp,&hpOwner));

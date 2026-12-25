@@ -91,11 +91,12 @@ void bundles(const Resource* production, size_t productionCount, const Entry* en
         assert(WMFWParser::parseBIN(resource.binRight,resource.binRightSize,image.get()));
         assert(WMFWMemoryMapper::mapCoefficients(*image,*mapped));
         if(resource.subsystemVendor && resource.subsystemDevice) {
-            // Production resources deliberately shadow all upstream speakers.
+            // A production resource replaces the upstream one for the same speaker.
             const auto* selected=resolve(resource.subsystemVendor,resource.subsystemDevice,speaker,revision);
             bool shadowed=false;
             for(size_t p=0; p<productionCount; ++p)
-                if(production[p].subsystemVendor==resource.subsystemVendor && production[p].subsystemDevice==resource.subsystemDevice) shadowed=true;
+                if(production[p].subsystemVendor==resource.subsystemVendor && production[p].subsystemDevice==resource.subsystemDevice &&
+                   (production[p].genericSpeaker || matchesSpeaker(production[p],speaker))) shadowed=true;
             if(selected) assert(selected->subsystemVendor==resource.subsystemVendor && selected->subsystemDevice==resource.subsystemDevice);
             if (!entry.runtimeEligible) assert(!selected);
             else if (!shadowed) assert(selected == &resource);
@@ -144,7 +145,10 @@ int main(int argc,char** argv) {
     assert(!l56::resolveFirmwareResource(0x1043,0x1c63,0,0xb2));
     assert(!l41::resolveFirmwareResource(0,0,0,0xb2));
     assert(!l56::resolveFirmwareResource(0xffff,0xffff,0,0xb0));
-    assert(!l56::resolveFirmwareResource(0x1043,0x1c63,1,0xb0));
+    // The other speaker of a laptop with a confirmed one comes from the catalog.
+    const auto* otherSpeaker=l56::resolveFirmwareResource(0x1043,0x1c63,1,0xb0);
+    assert(otherSpeaker&&otherSpeaker!=l56::selectFirmwareResource(l56::cs35l56Firmware,l56::cs35l56FirmwareCount,0x1043,0x1c63,1));
+    assert(otherSpeaker->spkid==1&&l56::requiredFirmwareVersion(otherSpeaker));
     assert(!l56::resolveFirmwareResource(0x1028,0x0d12,0,0xb0));
     assert(!l41::resolveFirmwareResource(0x1025,0x182c,1,0xb2));
     auto* added=l41::resolveFirmwareResource(0x1025,0x182c,UINT32_MAX,0xb2);

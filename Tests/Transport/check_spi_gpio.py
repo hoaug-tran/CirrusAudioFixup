@@ -55,7 +55,7 @@ int main(){
  bad=bytes;bad[17]=0xff;assert(!parseACPIGPIOResource(bad.data(),bad.size(),0,0,output));
  bad=bytes;bad[bad.size()-1]=1;assert(!parseACPIGPIOResource(bad.data(),bad.size(),0,0,output));
  IntelGPIOPad pad{};assert(lookupIntelGPIOPad("INTC1056",19,pad)&&pad.memoryIndex==0&&pad.pad==19);
- assert(!lookupIntelGPIOPad("INTC1057",19,pad));
+ assert(!lookupIntelGPIOPad("INTC1058",19,pad));
  assert(!lookupIntelGPIOPad("INTC1056",31,pad));
  assert(lookupIntelGPIOPad("INTC1085",224,pad)&&pad.memoryIndex==1&&pad.pad==32&&pad.group==2);
  assert(lookupIntelGPIOPad("INTC1056",19,pad));
@@ -103,7 +103,6 @@ int main(){
  input.r[(0xb0+4)/4]=1;
  assert(readIntelGPIOInput(input,sizeof(input.r),pad,false,level,evidence)==kIOReturnNotPermitted&&input.writes.empty());
  for(unsigned pin:{5U,31U,121U,127U,153U,159U,451U,65535U})assert(!lookupIntelGPIOPad("INTC1083",pin,pad));
- assert(!lookupIntelGPIOPad("INTC1082",0x82,pad));
  assert(lookupIntelGPIOPad("INTC105E",0x82,pad));
  // Tiger Lake-LP: Linux pinctrl-tigerlake.c tgllp_soc_data, PAD_OWN=0x20, PADCFGLOCKTX=0x84.
  assert(lookupIntelGPIOPad("INTC1055",304,pad));
@@ -118,6 +117,16 @@ int main(){
  assert(!lookupIntelGPIOPad("INTC1055",26,pad));
  assert(!lookupIntelGPIOPad("INTC1055",360,pad));
  assert(!lookupIntelGPIOPad("INTC1054",304,pad));
+ // Last pin of the last pad group, and the register bases, of the other layouts in Linux.
+ const struct {const char* hid;uint16_t gpio,pad;uint8_t memory,group,word;uint16_t ownership,lock;} others[]={
+  {"INT34C6",448+14,14,4,0,1,0x20,0x94},{"INTC1057",352+7,7,3,0,0,0x20,0x84},
+  {"INTC1082",224+11,27,2,1,3,0xb0,0xf4},{"INTC1084",576+15,36,4,1,4,0xb0,0x114}};
+ for(const auto& other:others){
+  assert(lookupIntelGPIOPad(other.hid,other.gpio,pad));
+  assert(pad.pad==other.pad&&pad.memoryIndex==other.memory&&pad.group==other.group&&pad.ownershipWord==other.word);
+  assert(pad.ownershipBase==other.ownership&&pad.lockTxBase==other.lock);
+  assert(!lookupIntelGPIOPad(other.hid,uint16_t(other.gpio+1),pad));
+ }
  lookupIntelGPIOPad("INTC1055",304,pad);
  Window tgl;const auto tglCsOffset=0x700+40*16;tgl.r[tglCsOffset/4]=0x84000201;
  tgl.r[(0xa0+4*5)/4]=0xffffffff;tgl.r[(0x114+1*8)/4]=0xffffffff;

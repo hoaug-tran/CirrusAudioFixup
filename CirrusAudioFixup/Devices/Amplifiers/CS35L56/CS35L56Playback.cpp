@@ -111,7 +111,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
             }
             uint64_t elapsedNs = 0;
             absolutetime_to_nanoseconds(mach_absolute_time() - ps0Started, &elapsedNs);
-            if (elapsedNs / kNanosecondsPerMicrosecond >= kPS0TimeoutUs || elapsed >= kPS0TimeoutUs) {
+            if (elapsedNs / support::kNanosecondsPerMicrosecond >= kPS0TimeoutUs || elapsed >= kPS0TimeoutUs) {
                 break;
             }
             delayUs(kPS0PollUs);

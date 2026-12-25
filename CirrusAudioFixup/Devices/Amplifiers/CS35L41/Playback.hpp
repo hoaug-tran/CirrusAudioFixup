@@ -11,11 +11,10 @@
 
 namespace cirrus::devices::amplifiers::cs35l41 {
 
-    // Time limits of the single phases. A prepared amplifier has to be unmuted within kPreparedLifetimeMs.
+    // Time limits of the single phases
     constexpr uint64_t kPowerTransitionTimeoutMs = 100;
     constexpr uint64_t kMailboxTimeoutMs = 5;
     constexpr uint64_t kPllLockTimeoutMs = 20;
-    constexpr uint64_t kPreparedLifetimeMs = 100;
     // Linux CS35L41_FIRMWARE_OLD_VERSION. Later firmware enables the speaker
     // output through a mailbox command instead of the protected registers.
     constexpr uint32_t kLastRegisterControlledFirmware = 0x001C00;
@@ -39,8 +38,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
     enum class PlaybackPhase : uint8_t { Idle, Resume, Power, Pup, Output, Pll, Prepared, Active, Failed };
     /* Result of one step. Prepared also reports a completed shutdown. */
     enum class PlaybackProgress : uint8_t { Pending, Prepared, Failed };
-    /* Steps of a playback stop: mute and power down, wait for power-down, wait for the users of a shared
-     * supply before it is switched off, wait for the DSP to pause, verify */
+    /* Steps of a playback stop: mute and power down, wait for power-down, wait until the
+     * other amplifier no longer uses a shared supply, wait for the DSP to pause, verify */
     enum class ShutdownPhase : uint8_t { Idle, Pdn, Supply, Pause, Finish, Complete, Failed };
 
     /* Progress of one playback stop. A default-constructed value starts a new one.
@@ -248,7 +247,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 [[fallthrough]];
             }
             case ShutdownPhase::Supply: {
-                // Switch off at the deadline in any case, so that a failed user cannot keep the supply on.
+                // An amplifier that does not power down in time must not keep the supply on.
                 if (supplyInUse && sampleTime(now, clock) < state.deadlineMs) {
                     return PlaybackProgress::Pending;
                 }
@@ -459,13 +458,10 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                     return fail(state, DIAG_PLAYBACK_INVARIANT);
                 }
                 state.phase = PlaybackPhase::Prepared;
-                state.deadlineMs = sampleTime(now, clock) + kPreparedLifetimeMs;
                 return PlaybackProgress::Prepared;
             }
             case PlaybackPhase::Prepared:
-                if (sampleTime(now, clock) >= state.deadlineMs) {
-                    return fail(state, diagnostics::DIAG_PLAYBACK_INVARIANT);
-                }
+                // The other amplifier may need several attempts to lock its PLL. *commit* checks everything again.
                 return PlaybackProgress::Prepared;
             case PlaybackPhase::Failed:
                 return PlaybackProgress::Failed;

@@ -67,6 +67,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             {"cirrus,boost-peak-milliamp", peak, "CS35L41_PROPERTIES_INCOMPLETE:cirrus,boost-peak-milliamp"},
             {"cirrus,boost-cap-microfarad", capacitor, "CS35L41_PROPERTIES_INCOMPLETE:cirrus,boost-cap-microfarad"},
         };
+        // The lower I2C address belongs to the first amplifier, whatever the order in the _CRS.
+        const bool reversed = context.count == 2 && context.endpoints[1].i2cAddress < context.endpoints[0].i2cAddress;
         const auto* facts = boardProperties(context.identity.subsystemVendor, context.identity.subsystemDevice);
         for (size_t fieldIndex = 0; fieldIndex < support::arraySize(required); ++fieldIndex) {
             const auto& field = required[fieldIndex];
@@ -91,8 +93,14 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                     reason = field.failure;
                     return nullptr;
                 }
-                const uint32_t defaults[]{uint32_t(i),     facts->channels[i], facts->boostType(), facts->gpio1Function(),
-                                          kGPIO2Interrupt, facts->inductor,    facts->peak,        facts->capacitor};
+                const uint32_t defaults[]{context.endpoints[reversed ? context.count - 1 - i : i].i2cAddress,
+                                          facts->channels[i],
+                                          facts->boostType(),
+                                          facts->gpio1Function(),
+                                          kGPIO2Interrupt,
+                                          facts->inductor,
+                                          facts->peak,
+                                          facts->capacitor};
                 field.values[i] = defaults[fieldIndex];
             }
         }
@@ -122,7 +130,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 speakerKnown = true;
             }
             if (!speakerKnown && facts && facts->speakerResource >= 0) {
-                if (!context.gpio || !context.gpio->readResource(uint32_t(facts->speakerResource), 0, false, speakers[i])) {
+                const int8_t resource = i && facts->secondSpeakerResource >= 0 ? facts->secondSpeakerResource : facts->speakerResource;
+                if (!context.gpio || !context.gpio->readResource(uint32_t(resource), 0, false, speakers[i])) {
                     reason = context.gpio ? "CS35L41_SPEAKER_ID_UNREADABLE" : "CS35L41_SPEAKER_ID_REQUIRED";
                     return nullptr;
                 }

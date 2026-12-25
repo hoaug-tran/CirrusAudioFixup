@@ -159,6 +159,14 @@ namespace cirrus::platform {
             }
         }
         IOReturn bringUp() { return mGroup ? mGroup->bringUp() : kIOReturnNotReady; }
+        /* @return *true* if an amplifier is prepared while another one plays. They only start together, so playback has to begin again. */
+        bool playbackSplit() const {
+            bool waiting = false;
+            for (size_t i = 0; i < mCount; ++i) {
+                waiting |= mSlots[i].lifecycle->status().stage == core::AmplifierStage::Ready && mSlots[i].hooks->playbackPrepared();
+            }
+            return waiting && stage() == core::AmplifierStage::Playing;
+        }
         IOReturn startPlayback() { return mGroup ? mGroup->startPlayback() : kIOReturnNotReady; }
         IOReturn stopPlayback() { return mGroup ? mGroup->stopPlayback() : kIOReturnNotReady; }
         IOReturn suspend() { return mGroup ? mGroup->suspend() : kIOReturnNotReady; }
@@ -225,7 +233,6 @@ namespace cirrus::platform {
                 return rejectBind("GROUP_ALLOCATION_FAILED", kIOReturnNoMemory);
             }
             core::AmplifierLifecycle* members[kCapacity]{};
-            size_t memberCount = 0;
             for (size_t i = 0; i < count; ++i) {
                 auto& slot = mSlots[i];
                 // Own partial slot state from this point onward.
@@ -246,16 +253,9 @@ namespace cirrus::platform {
                     releaseSlots();
                     return rejectBind("LIFECYCLE_ALLOCATION_FAILED", kIOReturnNoMemory, i);
                 }
+                members[i] = slot.lifecycle;
             }
-            // The group stops in reverse order, so an amplifier that switches a shared supply comes before its users.
-            for (unsigned user = 0; user < 2; ++user) {
-                for (size_t i = 0; i < count; ++i) {
-                    if (board.amplifiers[mSlots[i].context->bindingIndex].usesPeerSupply == bool(user)) {
-                        members[memberCount++] = mSlots[i].lifecycle;
-                    }
-                }
-            }
-            if (!mGroup->configure(members, memberCount, mResumeAutomatically)) {
+            if (!mGroup->configure(members, count, mResumeAutomatically)) {
                 releaseSlots();
                 return rejectBind("GROUP_CONFIGURATION_FAILED", kIOReturnBadArgument);
             }

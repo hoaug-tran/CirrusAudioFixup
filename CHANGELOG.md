@@ -15,17 +15,18 @@
 ### CS35L41
 
 - Added Lenovo Legion 7 16IAX7 (2022) support (`17AA:386F`, I2C) ([#28](https://github.com/hoaug-tran/CirrusAudioFixup/issues/28)).
-- Added HP Elite x360 830 G10 support (`103C:8B43`, SPI). Not tested on the laptop yet ([#32](https://github.com/hoaug-tran/CirrusAudioFixup/issues/32)).
-- Added support for laptops where one amplifier controls the external boost switch of both.
-- Added the CS35L41 firmware from `linux-firmware`.
+- Added HP Elite x360 830 G10 support (`103C:8B43`, SPI) ([#32](https://github.com/hoaug-tran/CirrusAudioFixup/issues/32)).
+- Added the CS35L41 firmware from `linux-firmware`. Laptops with known wiring use it without being listed in the README, but are untested.
 - Fixed swapped left and right calibration on laptops whose first amplifier is the right speaker, such as ThinkBook 16P G5 IRX and HP ZBook Fury 16 G9.
+- Fixed swapped left and right speakers on ThinkBook 16P G5 IRX.
+- Fixed playback stopping when only one amplifier loses its clock for a moment.
 - Fixed calibration being rejected when its temperature is below 0 °C.
 - Fixed external boost without a switch being configured as external boost with a switch.
 - Fixed wrong fault names in `Cirrus_Protection_Fault_<channel>`.
 
 ### CS35L56
 
-- Added the CS35L56 firmware from `linux-firmware`.
+- Added the CS35L56 firmware from `linux-firmware`, used in the same way.
 - Fixed an amplifier staying in the fault state when the output changed while playback was starting.
 - Fixed a bus error while reading the chip ID being reported as missing calibration.
 
@@ -33,6 +34,7 @@
 
 - Added `-cirrushda` for HDA drivers other than AppleHDA: NMXAudio, VoodooHDA 3.7.0x, WTLAudio, VoodooHDA-SOF, HDAUniversal and other `IOAudioFamily` drivers. All except NMXAudio are experimental.
 - Added `Cirrus_Audio_Driver` to show the detected HDA driver.
+- Added more SPI and GPIO controllers: Intel Tiger Lake-H, Alder Lake-N, Meteor Lake-S and Meteor Point-S, and AMD `AMDI0033` and `AMDI0063`.
 - Changed I2C transfers from `VoodooI2CTransferToAddress` to `VoodooI2CTransfer` ([VoodooI2C/VoodooI2C#601](https://github.com/VoodooI2C/VoodooI2C/pull/601)).
 - Fixed no sound after wake on SPI laptops ([#25](https://github.com/hoaug-tran/CirrusAudioFixup/issues/25)).
 - Fixed one speaker staying on when the output changed while playback was starting.
@@ -42,7 +44,7 @@
 ### Thanks
 
 - [@vorobevv910-cpu](https://github.com/vorobevv910-cpu) for the hardware dumps and for testing the Legion 7 16IAX7 ([#28](https://github.com/hoaug-tran/CirrusAudioFixup/issues/28)).
-- [@KrisDeltarune15](https://github.com/KrisDeltarune15) for the hardware dumps of the HP Elite x360 830 G10 ([#32](https://github.com/hoaug-tran/CirrusAudioFixup/issues/32)).
+- [@KrisDeltarune15](https://github.com/KrisDeltarune15) for the hardware dumps and for testing the HP Elite x360 830 G10 ([#32](https://github.com/hoaug-tran/CirrusAudioFixup/issues/32)).
 
 ## [1.2.1] - 2026-11-24
 

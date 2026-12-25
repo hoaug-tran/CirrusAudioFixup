@@ -1,6 +1,6 @@
 # Firmware catalog
 
-The kext contains the CS35L41 and CS35L56 files of [linux-firmware](https://gitlab.com/kernel-firmware/linux-firmware/-/tree/7d1d3d659ed51dc821c846aefa2fff66e988dca2) at commit `7d1d3d65`. Having the firmware does not enable a laptop: its wiring, boost settings and tuning must also be known and tested.
+The kext contains the CS35L41 and CS35L56 files of [linux-firmware](https://gitlab.com/kernel-firmware/linux-firmware/-/tree/7d1d3d659ed51dc821c846aefa2fff66e988dca2) at commit `7d1d3d65`. Having the firmware is not enough to start a laptop: its wiring and boost settings must also be known.
 
 ## Contents
 
@@ -16,8 +16,8 @@ The files are unmodified and licensed under [LICENSE.cirrus](../../LICENSE.cirru
 
 The firmware of the supported laptops is in `FirmwareData.inc` of each amplifier, and the catalog is in `FirmwareCatalog.inc`. Selection is in `FirmwareSelection.hpp` and `FirmwareResolver.hpp`, on top of the shared code in `CirrusAudioFixup/Firmware/FirmwareCatalog.hpp`.
 
-1. If a laptop has an entry in `FirmwareData.inc`, only that entry is used.
-2. The catalog is used only for a board that has been added to the driver. The subsystem ID, chip revision and speaker ID must match exactly. Generic tuning is used only when the board has no speaker ID.
+1. If a laptop has an entry for its speaker ID in `FirmwareData.inc`, that entry is used.
+2. Otherwise the catalog is used, if the wiring of the laptop comes from ACPI or from the board tables of the driver. The subsystem ID, chip revision and speaker ID must match exactly. Generic tuning is used only when the board has no speaker ID.
 3. Both channels need tuning and must use the same DSP program. Tuning for one amplifier is never combined with a less specific file. One file serves both channels only if `linux-firmware` has no separate ones.
 4. For the CS35L56, the program must also be one that a supported laptop already uses, in the same version.
 

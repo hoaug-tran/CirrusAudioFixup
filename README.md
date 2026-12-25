@@ -52,6 +52,7 @@ The audio itself still passes through the Realtek codec, which is handled by App
 | ASUS ROG Zephyrus G14 GA403UV | `1043:1B13` | CS35L56 | I2C | ALC285 |
 | ASUS ROG Zephyrus G16 GU605MV | `1043:1C63` | CS35L56 | SPI | ALC285 |
 | ASUS Zenbook 14 UM3402Y | `1043:1683` | CS35L41 | I2C | ALC294 |
+| HP Elite x360 830 G10 | `103C:8B43` | CS35L41 | SPI | ALC245 |
 | HP ENVY x360 15-ey0xxx | `103C:8A31` | CS35L41 | I2C | ALC245 |
 | HP ZBook Fury 16 G9 | `103C:89C6` | CS35L41 | SPI | ALC245 |
 | Lenovo Legion 5 Pro 16ACH6H (2021) | `17AA:382B` | CS35L41 | I2C | ALC287 |
@@ -63,13 +64,9 @@ The audio itself still passes through the Realtek codec, which is handled by App
 
 ### Untested laptops
 
-The driver starts the amplifiers of these laptops, but nobody has confirmed the sound yet.
+The driver also starts the amplifiers of laptops whose wiring and firmware it knows, but nobody has confirmed the sound on them yet. List them with `python3 Tools/Hardware/onboard_board.py --list-ready`. Other laptops work the same way if ACPI describes the wiring and the [firmware catalog](docs/firmware/README.md) has their files.
 
-| Laptop | Subsystem ID | Amplifier | Bus | Codec |
-| --- | --- | --- | --- | --- |
-| HP Elite x360 830 G10 | `103C:8B43` | CS35L41 | SPI | ALC245 |
-
-On any other laptop the driver leaves the amplifiers off and reports `UNSUPPORTED_PLATFORM`. See [adding hardware support](#adding-hardware-support).
+On any other laptop, including those with four amplifiers, the driver leaves the amplifiers off and reports `UNSUPPORTED_PLATFORM`. See [adding hardware support](#adding-hardware-support).
 
 ### Amplifiers and controllers
 
@@ -80,7 +77,7 @@ On any other laptop the driver leaves the amplifiers off and reports `UNSUPPORTE
 | Other Cirrus amplifiers | Not supported, including CS35L45 and CS35L51 |
 | I2C | Through [VoodooI2C](docs/hardware/i2c_provider.md) with `VoodooI2CTransfer` |
 | Intel SPI | Built-in driver for LPSS controllers: SPT, BXT, CNL, TGL and MTL |
-| AMD SPI | Built-in driver for `AMDI0061` and `AMDI0062` |
+| AMD SPI | Built-in driver for `AMDI0061`, `AMDI0062` and `AMDI0063` |
 | SPI chip select | Native or GPIO, as described in ACPI |
 | Boost | Internal, or external with or without a switch. One amplifier may control the switch for both. The shared boost modes of the CS35L41 are not supported |
 | Number of amplifiers | Two, one for each channel. Laptops with four are not supported |

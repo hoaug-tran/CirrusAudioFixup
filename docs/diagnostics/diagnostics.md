@@ -89,7 +89,7 @@ The driver accepts 48 kHz streams with 16, 20 or 24 bits, in stereo or in the fo
 - `Cirrus_Candidate_Subsystem`: the detected subsystem ID. Add `-x` to `ioreg` to print it in hexadecimal.
 - `Cirrus_Candidate_Status`: the support level.
     - `PRODUCTION_SUPPORTED`: supported.
-    - `TECHNICALLY_SUPPORTABLE_NO_EMBEDDED_FW`: the board data and firmware are known, but the driver does not support it yet.
+    - `TECHNICALLY_SUPPORTABLE`: the board data and firmware are known, and the driver starts the amplifiers, but nobody has confirmed the sound yet.
     - `RECOGNIZED_CANDIDATE`: known to Linux, but something is missing or not supported.
     - `UNKNOWN_HARDWARE`: not in the catalog.
 - `Cirrus_Candidate_Missing`: what is missing, for example `UNSUPPORTED_QUAD_AMP`.

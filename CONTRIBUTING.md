@@ -62,17 +62,16 @@ Start with the Windows and Linux archives from that laptop. You need its subsyst
     Run it again without `--validate-only` to write the files.
 
 3. Check the board data in `Devices/Amplifiers/CS35L41/Board/` or `Devices/Amplifiers/CS35L56/Board/`. Add it if it is missing and name its source.
-4. Add the laptop to [untested laptops](README.md#untested-laptops). The tests compare the laptop tables with the embedded firmware.
-5. Update the hardware catalog and check it:
+4. Update the hardware catalog and check it:
 
     ```bash
     python3 Tools/Hardware/sync_hardware_catalog.py --fetch
     python3 Tools/Hardware/sync_hardware_catalog.py --verify
     ```
 
-6. Add the laptop to `Tests/Platform/check_machine_matrix.py` and `Tests/Platform/check_all_machines_e2e.py`, then run all tests.
-7. Test the built kext on the laptop. Move it to [working laptops](README.md#working-laptops) only after that.
-8. Add the tested layout to [known routes](docs/hardware/codec_route.md#known-routes) and a line to CHANGELOG.
+5. Add the laptop to `Tests/Platform/check_machine_matrix.py` and `Tests/Platform/check_all_machines_e2e.py`, then run all tests.
+6. Test the built kext on the laptop. Add it to [working laptops](README.md#working-laptops) only after that. The tests compare this table with the embedded firmware.
+7. Add the tested layout to [known routes](docs/hardware/codec_route.md#known-routes) and a line to CHANGELOG.
 
 ## Code conventions
 

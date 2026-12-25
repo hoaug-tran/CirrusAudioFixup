@@ -70,7 +70,7 @@ def verify_source_of_truth_inventory() -> None:
     assert ssid_aliases, "No entries parsed from kSubsystemAliases"
 
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    sec_match = re.search(r"### Working laptops\s*(.*?)\n##", readme, re.S)
+    sec_match = re.search(r"### Working laptops\s*(.*?)\n### Amplifiers", readme, re.S)
     assert sec_match, "Working laptops section missing in README.md"
     readme_l41: set[tuple[int, int]] = set()
     readme_l56: set[tuple[int, int]] = set()
@@ -139,11 +139,11 @@ struct GPIO:platform::BoardDiscoveryContext::GPIOAccess {
 bool available(uint16_t vendor,uint16_t device,uint32_t speaker){
  return l41::selectFirmwareResource(cs35l41Firmware,cs35l41FirmwareCount,vendor,device,speaker)!=nullptr;
 }
-template<class Resource> void checkFirmware(const Resource& resource){
+template<class Resource> void checkFirmware(const Resource& resource,bool oneFileForBothChannels=false){
  auto image=std::make_unique<FirmwareImage>();auto mapped=std::make_unique<MappedImage>();
  assert(!resource.isDummy&&WMFWParser::parseWMFW(resource.wmfw,resource.wmfwSize,image.get()));
  assert(WMFWMemoryMapper::mapFirmwareImage(*image,*mapped));
- assert(resource.bin && resource.binRight && resource.bin != resource.binRight);
+ assert(resource.bin && resource.binRight && (resource.bin == resource.binRight) == oneFileForBothChannels);
  // Coefficient addresses require the live DSP algorithm table; parse both assets here.
  for(const bool right:{false,true}){
   size_t bytes=0;const auto* data=l41::selectChannelCoefficients(resource,right,bytes);
@@ -229,6 +229,12 @@ int main(){
   }
   auto wrong=identity;wrong.subsystemDevice^=1;assert(!found->configuration.permits(wrong));
   printf("PASS board/resource replay: %s order=%u\n",board.name,unsigned(reverse));
+ }
+ // HP Elite x360 830 G10 / issue #32: linux-firmware has one coefficient file for both channels.
+ {
+  const auto* resource=l41::selectFirmwareResource(cs35l41Firmware,cs35l41FirmwareCount,0x103c,0x8b43,UINT32_MAX);
+  assert(resource&&resource->genericSpeaker);checkFirmware(*resource,true);recordL41(*resource);
+  printf("PASS HP Elite x360 830 G10 issue #32 firmware\n");
  }
  // HP ENVY x360 15-ey0xxx / issue #14 (Realtek ALC245 / CS35L41 dual-amp on I2C 0x40/0x41)
  {
@@ -651,10 +657,12 @@ int main(){
   for (size_t i = 0; i < cs35l41FirmwareCount; ++i) {
    const auto& fw = cs35l41Firmware[i];
    assert(!fw.isDummy && fw.wmfw && fw.wmfwSize && fw.bin && fw.binSize && fw.binRight && fw.binRightSize);
-   assert(fw.bin != fw.binRight);
+   // Issue #32: one coefficient file for both channels, and complete ACPI data.
+   const bool elite830 = fw.subsystemVendor == 0x103c && fw.subsystemDevice == 0x8b43;
+   assert((fw.bin == fw.binRight) == elite830);
    const bool inserted = expectedL41.insert({fw.subsystemVendor, fw.subsystemDevice, fw.spkid, fw.genericSpeaker}).second;
    assert(inserted);
-   if (!(fw.subsystemVendor == 0x17aa && fw.subsystemDevice == 0x3847)) {
+   if (!elite830 && !(fw.subsystemVendor == 0x17aa && fw.subsystemDevice == 0x3847)) {
     const auto* props = l41::boardProperties(fw.subsystemVendor, fw.subsystemDevice);
     assert(props && props->count == 2);
    }

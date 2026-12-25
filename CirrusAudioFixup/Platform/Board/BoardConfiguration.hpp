@@ -51,6 +51,7 @@ namespace cirrus::platform {
      * @driverConfiguration Settings that only the driver of the amplifier understands
      * @driverConfigurationSize Size of *driverConfiguration* in bytes
      * @driverConfigurationKind Name of its type, checked by the driver
+     * @usesPeerSupply *true* if another amplifier of the board switches the speaker supply of this one
      */
     struct AmplifierBinding {
         core::BusEndpoint endpoint{};
@@ -63,6 +64,7 @@ namespace cirrus::platform {
         const void* driverConfiguration{nullptr};
         size_t driverConfigurationSize{0};
         const char* driverConfigurationKind{nullptr};
+        bool usesPeerSupply{false};
     };
 
     /* Amplifiers of one board

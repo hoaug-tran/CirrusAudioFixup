@@ -44,6 +44,14 @@ namespace cirrus::core {
         uint16_t streamFormat{0};
         uint64_t nowMs{0};
     };
+    /* Speaker supply that one amplifier switches for the whole group
+     * @enabled *true* while the switch is closed. It is cleared before the switch opens, so that the others stop first.
+     * @users   Amplifiers that draw from the supply without switching it, one bit for each board binding
+     */
+    struct SharedSupply {
+        bool enabled{false};
+        uint16_t users{0};
+    };
     // Unmanaged: the driver does not track the playback state itself.
     enum class ObservedPlayback { Unmanaged, Idle, Active };
     /* Summary for the published driver status

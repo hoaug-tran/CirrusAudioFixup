@@ -29,13 +29,13 @@
         "unique_blobs": 313,
         "physical_bytes": 2176796,
         "deduplicated_bytes": 1830232,
-        "reused_existing_blobs": 33,
-        "existing_names_covered": 206,
-        "new_names_covered": 819,
-        "new_embedded_bytes": 1586528,
+        "reused_existing_blobs": 34,
+        "existing_names_covered": 207,
+        "new_names_covered": 818,
+        "new_embedded_bytes": 1581688,
         "two_channel_bundles": 375,
         "runtime_compatible_bundles": 375,
-        "numeric_fallback_bundles": 356,
+        "numeric_fallback_bundles": 355,
         "unresolved_names": 0,
         "license_excluded_names": 0
       },
@@ -14250,9 +14250,34 @@
           "cs35l41_dsp1_spk_prot_17aa386f_generic_r0_bin": {
             "size": 4812,
             "sha256": "247b703a291f3791a20200b01cb1b3499f2c12cc985054139945a32d6f6295f8"
+          },
+          "cs35l41_dsp1_spk_prot_103c8b43_generic_l0_bin": {
+            "size": 4840,
+            "sha256": "0a865a47a078bf5cd146159416530e7ffcbb03101820837d1930e71344ba2327"
           }
         },
         "entries": [
+          [
+            "0x103C",
+            "0x8B43",
+            "0",
+            "\"cs35l41-dsp1-spk-prot-103c8b43.wmfw\"",
+            "\"cs35l41-dsp1-spk-prot-103c8b43.bin\"",
+            "cs35l41_dsp1_spk_prot_10280b28_wmfw",
+            "sizeof(cs35l41_dsp1_spk_prot_10280b28_wmfw)",
+            "cs35l41_dsp1_spk_prot_103c8b43_generic_l0_bin",
+            "sizeof(cs35l41_dsp1_spk_prot_103c8b43_generic_l0_bin)",
+            "cs35l41_dsp1_spk_prot_103c8b43_generic_l0_bin",
+            "sizeof(cs35l41_dsp1_spk_prot_103c8b43_generic_l0_bin)",
+            "false",
+            "nullptr",
+            "0",
+            "nullptr",
+            "0",
+            "nullptr",
+            "nullptr",
+            "true"
+          ],
           [
             "0x17AA",
             "0x386F",
@@ -15615,6 +15640,13 @@
           "symbol": "cs35l41_dsp1_spk_prot_17aa386f_generic_r0_bin",
           "upstream_names": [
             "cirrus/cs35l41-dsp1-spk-prot-17aa386f-r0.bin"
+          ],
+          "status": "BYTE_IDENTICAL_UPSTREAM"
+        },
+        {
+          "symbol": "cs35l41_dsp1_spk_prot_103c8b43_generic_l0_bin",
+          "upstream_names": [
+            "cirrus/cs35l41-dsp1-spk-prot-103c8b43.bin"
           ],
           "status": "BYTE_IDENTICAL_UPSTREAM"
         }

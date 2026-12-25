@@ -8,9 +8,9 @@
   },
   "summary": {
     "total": 317,
-    "level_3_production_supported": 15,
+    "level_3_production_supported": 16,
     "level_2_technically_supportable": 47,
-    "level_1_recognized_candidate": 255,
+    "level_1_recognized_candidate": 254,
     "cs35l41": 242,
     "cs35l56": 75,
     "aliases": 2
@@ -1281,15 +1281,16 @@
       "subsystem": "103C:8B43",
       "subsystem_hex": "0x103C8B43",
       "oem": "HP",
-      "model": "HP",
+      "model": "HP Elite x360 830 G10",
       "family": "CS35L41",
-      "level": 1,
-      "status": "RECOGNIZED_CANDIDATE",
+      "level": 3,
+      "status": "PRODUCTION_SUPPORTED",
       "amp_count": 2,
       "bus_hint": "SPI",
-      "upstream_firmware_available": false,
-      "missing_reason": "REQUIRES_NATIVE_ACPI_DSD_OR_METADATA",
+      "upstream_firmware_available": true,
+      "missing_reason": "NONE",
       "provenance": [
+        "cirrusaudiofixup:readme+firmware",
         "linux:alc269:ALC245_FIXUP_CS35L41_SPI_2_HP_GPIO_LED",
         "linux-firmware:WHENCE"
       ]

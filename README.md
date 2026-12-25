@@ -61,6 +61,14 @@ The audio itself still passes through the Realtek codec, which is handled by App
 | Lenovo ThinkBook 16P G5 IRX | `17AA:38F9` | CS35L41 | I2C | ALC287 |
 | Lenovo ThinkBook 16p G6 IAX | `17AA:391E` | CS35L56 | I2C | ALC287 |
 
+### Untested laptops
+
+The driver starts the amplifiers of these laptops, but nobody has confirmed the sound yet.
+
+| Laptop | Subsystem ID | Amplifier | Bus | Codec |
+| --- | --- | --- | --- | --- |
+| HP Elite x360 830 G10 | `103C:8B43` | CS35L41 | SPI | ALC245 |
+
 On any other laptop the driver leaves the amplifiers off and reports `UNSUPPORTED_PLATFORM`. See [adding hardware support](#adding-hardware-support).
 
 ### Amplifiers and controllers
@@ -74,7 +82,7 @@ On any other laptop the driver leaves the amplifiers off and reports `UNSUPPORTE
 | Intel SPI | Built-in driver for LPSS controllers: SPT, BXT, CNL, TGL and MTL |
 | AMD SPI | Built-in driver for `AMDI0061` and `AMDI0062` |
 | SPI chip select | Native or GPIO, as described in ACPI |
-| Boost | Internal, or external with or without a switch. Shared boost is not supported |
+| Boost | Internal, or external with or without a switch. One amplifier may control the switch for both. The shared boost modes of the CS35L41 are not supported |
 | Number of amplifiers | Two, one for each channel. Laptops with four are not supported |
 | SoundWire, Apple silicon | Not supported |
 

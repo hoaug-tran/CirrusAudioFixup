@@ -225,6 +225,7 @@ namespace cirrus::platform {
                 return rejectBind("GROUP_ALLOCATION_FAILED", kIOReturnNoMemory);
             }
             core::AmplifierLifecycle* members[kCapacity]{};
+            size_t memberCount = 0;
             for (size_t i = 0; i < count; ++i) {
                 auto& slot = mSlots[i];
                 // Own partial slot state from this point onward.
@@ -234,6 +235,7 @@ namespace cirrus::platform {
                     releaseSlots();
                     return rejectBind("CONTEXT_ALLOCATION_FAILED", kIOReturnNoMemory, i);
                 }
+                slot.context->supply = &mSupply;
                 slot.hooks = registry.create(*slot.context, slot.definition);
                 if (!slot.hooks) {
                     releaseSlots();
@@ -244,9 +246,16 @@ namespace cirrus::platform {
                     releaseSlots();
                     return rejectBind("LIFECYCLE_ALLOCATION_FAILED", kIOReturnNoMemory, i);
                 }
-                members[i] = slot.lifecycle;
             }
-            if (!mGroup->configure(members, count, mResumeAutomatically)) {
+            // The group stops in reverse order, so an amplifier that switches a shared supply comes before its users.
+            for (unsigned user = 0; user < 2; ++user) {
+                for (size_t i = 0; i < count; ++i) {
+                    if (board.amplifiers[mSlots[i].context->bindingIndex].usesPeerSupply == bool(user)) {
+                        members[memberCount++] = mSlots[i].lifecycle;
+                    }
+                }
+            }
+            if (!mGroup->configure(members, memberCount, mResumeAutomatically)) {
                 releaseSlots();
                 return rejectBind("GROUP_CONFIGURATION_FAILED", kIOReturnBadArgument);
             }
@@ -269,6 +278,7 @@ namespace cirrus::platform {
                 slot = {};
             }
             mCount = 0;
+            mSupply = {};
         }
         IOReturn rejectBind(const char* reason, IOReturn result, size_t index = 0) {
             mBindFailure = {reason, index, result};
@@ -283,6 +293,7 @@ namespace cirrus::platform {
         };
         core::AmplifierGroup* mGroup{nullptr};
         Slot mSlots[kCapacity]{};
+        core::SharedSupply mSupply{};
         size_t mCount{0}, mReleasedCount{0};
         core::AmplifierLifecycleStatus mReleased[kCapacity]{};
         bool mResumeAutomatically{true};

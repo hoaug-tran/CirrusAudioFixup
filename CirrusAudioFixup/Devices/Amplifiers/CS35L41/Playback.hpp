@@ -39,8 +39,9 @@ namespace cirrus::devices::amplifiers::cs35l41 {
     enum class PlaybackPhase : uint8_t { Idle, Resume, Power, Pup, Output, Pll, Prepared, Active, Failed };
     /* Result of one step. Prepared also reports a completed shutdown. */
     enum class PlaybackProgress : uint8_t { Pending, Prepared, Failed };
-    /* Steps of a playback stop: mute and power down, wait for power-down, wait for the DSP to pause, verify */
-    enum class ShutdownPhase : uint8_t { Idle, Pdn, Pause, Finish, Complete, Failed };
+    /* Steps of a playback stop: mute and power down, wait for power-down, wait for the users of a shared
+     * supply before it is switched off, wait for the DSP to pause, verify */
+    enum class ShutdownPhase : uint8_t { Idle, Pdn, Supply, Pause, Finish, Complete, Failed };
 
     /* Progress of one playback stop. A default-constructed value starts a new one.
      * @deadlineMs      End of the current wait
@@ -158,6 +159,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
       public:
         /* Runs the next step of a playback stop
          * @dspAlive *true* if the DSP runs and has to be paused
+         * @supplyInUse *true* while another amplifier draws from the supply that this one switches
          *
          * Sleep and driver stop cannot wait for a timer. They use
          * CS35L41Driver::stopPlayback, which blocks until the end.
@@ -165,7 +167,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
          * @return *Pending* to be called again, *Prepared* if the amplifier is verified as muted and powered down, *Failed* otherwise
          */
         static PlaybackProgress shutdown(core::RegisterIO& io, ShutdownTransition& state, uint64_t now, bool dspAlive,
-                                         uint64_t (*clock)() = nullptr, const PowerConfiguration& power = kLegacyPowerConfiguration) {
+                                         uint64_t (*clock)() = nullptr, const PowerConfiguration& power = kLegacyPowerConfiguration,
+                                         bool supplyInUse = false) {
             using namespace diagnostics;
             using namespace registers;
             auto failed = [&](DiagnosticFailure failure, uint32_t reg, uint32_t actual = 0) {
@@ -240,6 +243,16 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 }
                 if (!power.internal()) {
                     protectedWrite(kRegTestExternalBoostCtrl3, kValExternalBoostCtrl3Settled);
+                }
+                state.phase = ShutdownPhase::Supply;
+                [[fallthrough]];
+            }
+            case ShutdownPhase::Supply: {
+                // Switch off at the deadline in any case, so that a failed user cannot keep the supply on.
+                if (supplyInUse && sampleTime(now, clock) < state.deadlineMs) {
+                    return PlaybackProgress::Pending;
+                }
+                if (!power.internal()) {
                     write(kRegGpio1Control1, kValGpio1SwitchOff);
                 }
                 update(kRegPowerControl2, kMaskAmpEnable, 0);

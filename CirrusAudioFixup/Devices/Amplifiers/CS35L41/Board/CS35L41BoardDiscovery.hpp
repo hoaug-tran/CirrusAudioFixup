@@ -159,6 +159,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                                  true};
         bool consumed[capacity]{};
         bool usedChannel[2]{};
+        bool switchControlled = false, usesPeerSupply = false;
         for (size_t i = 0; i < context.count; ++i) {
             const auto& endpoint = context.endpoints[i];
             const uint32_t selection = endpoint.transport == core::BusTransportType::SPI ? endpoint.spiChipSelect : endpoint.i2cAddress;
@@ -206,6 +207,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 delete result;
                 return nullptr;
             }
+            switchControlled = switchControlled || (device.power.switched() && !device.usesPeerSupply());
+            usesPeerSupply = usesPeerSupply || device.usesPeerSupply();
             memcpy(result->controllerPaths[i], endpoint.controllerPath, strlen(endpoint.controllerPath) + 1);
             auto resolved = endpoint;
             resolved.controllerPath = result->controllerPaths[i];
@@ -218,7 +221,13 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                                    uint8_t(gpio2[index] == kGPIO2Interrupt ? 2 : 0),
                                    &device,
                                    sizeof(device),
-                                   kDeviceConfigurationKind};
+                                   kDeviceConfigurationKind,
+                                   device.usesPeerSupply()};
+        }
+        if (usesPeerSupply && !switchControlled) {
+            reason = "CS35L41_BOOST_SWITCH_UNASSIGNED";
+            delete result;
+            return nullptr;
         }
         if (!result->configuration.permits(context.identity)) {
             reason = "CS35L41_CONFIGURATION_REJECTED";

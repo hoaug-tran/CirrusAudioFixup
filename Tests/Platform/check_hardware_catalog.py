@@ -19,6 +19,7 @@ PRODUCTION_SUBSYSTEMS = {
     0x10280B28,
     0x103C89C6,
     0x103C8A31,
+    0x103C8B43,
     0x10431533,
     0x10431683,
     0x10431B13,
@@ -215,9 +216,9 @@ int main(){
  assert(lookupCandidate(0x17AA385CU) && lookupCandidate(0x17AA385CU)->subsystem == 0x17AA3877U);
  assert(lookupCandidate(0x17AA3D3BU) && lookupCandidate(0x17AA3D3BU)->subsystem == 0x17AA38F9U);
 
- // 2. All 15 production boards must be ProductionSupported with "NONE".
+ // 2. All 16 production boards must be ProductionSupported with "NONE".
  const uint32_t l3Ids[]={
-  0x10280B28U,0x103C89C6U,0x103C8A31U,0x10431533U,0x10431683U,0x10431B13U,0x10431C63U,
+  0x10280B28U,0x103C89C6U,0x103C8A31U,0x103C8B43U,0x10431533U,0x10431683U,0x10431B13U,0x10431C63U,
   0x10431C9FU,0x10431D1FU,0x17AA382BU,0x17AA3847U,0x17AA386FU,0x17AA3877U,0x17AA38F9U,0x17AA391EU
  };
  size_t l3Count=0;

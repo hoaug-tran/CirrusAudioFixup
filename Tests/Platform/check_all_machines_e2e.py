@@ -1,4 +1,4 @@
-"""Full end-to-end stereo replay across all 15 supported laptops (12 CS35L41 + 3 CS35L56).
+"""Full end-to-end stereo replay across all 16 supported laptops (13 CS35L41 + 3 CS35L56).
 
 Compiles and links the real production CS35L41Driver, CS35L56Driver, AmplifierManager,
 AmplifierGroup, BoardDiscovery, FirmwareResolver, WMFWParser, WMFWUploader, EFICalibration,
@@ -141,6 +141,18 @@ struct VirtualCS35L41 final : core::RegisterIO {
     unsigned reads{0}, writes{0}, bulkWrites{0};
     bool offline{false};
     int error{0};
+    bool holdPowerDown{false};
+    unsigned switchOpenings{0};
+    // The amplifier that shares the boost switch, set only on boards where one of them controls it.
+    const VirtualCS35L41* supplyUser{nullptr};
+    const VirtualCS35L41* supplyOwner{nullptr};
+
+    uint32_t value(uint32_t reg) const {
+        const auto it = regs.find(reg);
+        return it != regs.end() ? it->second : 0;
+    }
+    bool powered() const { return value(l41::registers::kRegPowerControl1) & l41::registers::kMaskGlobalEnable; }
+    bool switchClosed() const { return value(l41::registers::kRegGpio1Control1) == l41::registers::kValGpio1SwitchOn; }
 
     explicit VirtualCS35L41(uint64_t uid) : siliconUid(uid) { resetSilicon(); }
 
@@ -238,9 +250,21 @@ struct VirtualCS35L41 final : core::RegisterIO {
             regs[reg] &= ~value;
             return true;
         }
+        if (supplyUser && reg == kRegGpio1Control1 && (value == kValGpio1SwitchOn) != switchClosed()) {
+            assert(!supplyUser->powered());
+            assert(!(supplyUser->value(kRegPowerControl2) & kMaskAmpEnable));
+            switchOpenings += value == kValGpio1SwitchOff;
+        }
+        if (supplyOwner && reg == kRegPowerControl1 && (value & kMaskGlobalEnable)) {
+            assert(supplyOwner->switchClosed());
+        }
         regs[reg] = value;
         if (reg == kRegPowerControl1) {
-            regs[kRegIrq1Status1] |= (value & kMaskGlobalEnable) ? kMaskIrqPupDone : kMaskIrqPdnDone;
+            if (value & kMaskGlobalEnable) {
+                regs[kRegIrq1Status1] |= kMaskIrqPupDone;
+            } else if (!holdPowerDown) {
+                regs[kRegIrq1Status1] |= kMaskIrqPdnDone;
+            }
         } else if (reg == kRegDsp1CcmCoreControl) {
             const bool running = (value & (kValHaloCoreEnable | kValHaloCoreReset)) == kValHaloCoreEnable;
             if (haloStateAddr) {
@@ -574,6 +598,7 @@ struct CS35L41Machine {
     uint32_t ch0;
     uint32_t ch1;
     bool distinctLR;
+    bool sharedSwitch{false}; // only the second amplifier controls the switch of the external boost
 };
 
 static bool cs35l41ResourceCheck(uint16_t v, uint16_t d, uint32_t spk) {
@@ -617,7 +642,7 @@ static void runCS35L41Machine(const CS35L41Machine& m, const platform::Amplifier
                                       : m.expectedBoost == l41::BoostTopology::ExternalWithSwitch ? 1U
                                                                                                   : 2U;
             props.values["cirrus,boost-type"] = {boostVal, boostVal};
-            props.values["cirrus,gpio1-func"] = {boostVal == 1U ? 1U : 0U, boostVal == 1U ? 1U : 0U};
+            props.values["cirrus,gpio1-func"] = {boostVal == 1U && !m.sharedSwitch ? 1U : 0U, boostVal == 1U ? 1U : 0U};
             props.values["cirrus,gpio2-func"] = {2U, 2U};
             if (m.expectedBoost == l41::BoostTopology::Internal) {
                 props.values["cirrus,boost-ind-nanohenry"] = {1000U, 1000U};
@@ -679,6 +704,13 @@ static void runCS35L41Machine(const CS35L41Machine& m, const platform::Amplifier
     VirtualCS35L41 chip0(uidEp0), chip1(uidEp1);
     chip0.bindFirmwareAddresses(*res);
     chip1.bindFirmwareAddresses(*res);
+    if (m.sharedSwitch) {
+        chip1.supplyUser = &chip0;
+        chip0.supplyOwner = &chip1;
+        assert(boardCfg->amplifiers[0].usesPeerSupply && !boardCfg->amplifiers[1].usesPeerSupply);
+    } else {
+        assert(!boardCfg->amplifiers[0].usesPeerSupply && !boardCfg->amplifiers[1].usesPeerSupply);
+    }
 
     E2EHost host0(m.ch0 == 0 ? "left" : "right", 0);
     E2EHost host1(m.ch1 == 0 ? "left" : "right", 1);
@@ -764,7 +796,7 @@ static void runCS35L41Machine(const CS35L41Machine& m, const platform::Amplifier
     // 4. Drive real Playback::advance state machine -> validatePlayback -> startPlayback (48kHz stereo 0x0031)
     auto drivePrepare = [&](uint16_t fmt, uint32_t gen) {
         host0.format = host1.format = fmt;
-        for (unsigned step = 0; step < 16; ++step) {
+        for (unsigned step = 0; step < 24; ++step) {
             fixtureTimeMs += 2;
             core::PlaybackContext pb{true, true, true, true, gen, 1, fmt, fixtureTimeMs};
             assert(manager.runtimeTick(0, pb) == kIOReturnSuccess);
@@ -808,14 +840,19 @@ static void runCS35L41Machine(const CS35L41Machine& m, const platform::Amplifier
     assert(manager.stage() == core::AmplifierStage::Ready);
     assert(!manager.report(0).faulted && !manager.report(1).faulted);
     assert(chip0.regs[kRegAmplifierDigitalVolumeControl] == kValMutedDigitalVolume);
-    assert((chip0.regs[kRegPowerControl1] & kMaskGlobalEnable) == 0);
-    assert(manager.cancelPlayback(1) == kIOReturnSuccess);
-    for (unsigned step = 0; step < 16 && manager.playbackPending(1); ++step) {
+    // The amplifier that controls a shared switch starts first, so here member 1 cancels before member 0 has started.
+    assert(m.sharedSwitch || (chip0.regs[kRegPowerControl1] & kMaskGlobalEnable) == 0);
+    assert(manager.cancelPlayback(0) == kIOReturnSuccess && manager.cancelPlayback(1) == kIOReturnSuccess);
+    for (unsigned step = 0; step < 16 && (manager.playbackPending(0) || manager.playbackPending(1)); ++step) {
         fixtureTimeMs += 2;
         core::PlaybackContext cancelPb{false, true, false, false, 2, 1, 0x0031, fixtureTimeMs};
+        assert(manager.runtimeTick(0, cancelPb) == kIOReturnSuccess);
         assert(manager.runtimeTick(1, cancelPb) == kIOReturnSuccess);
     }
-    assert(!manager.playbackPending(1) && !manager.report(1).faulted);
+    for (size_t i = 0; i < 2; ++i) {
+        assert(!manager.playbackPending(i) && !manager.report(i).faulted);
+    }
+    assert((chip0.regs[kRegPowerControl1] & kMaskGlobalEnable) == 0);
     assert(chip1.regs[kRegAmplifierDigitalVolumeControl] == kValMutedDigitalVolume);
     assert((chip1.regs[kRegPowerControl1] & kMaskGlobalEnable) == 0);
     host1.routeValid = true;
@@ -824,6 +861,39 @@ static void runCS35L41Machine(const CS35L41Machine& m, const platform::Amplifier
     assert(manager.startPlayback() == kIOReturnSuccess);
     assert(manager.stage() == core::AmplifierStage::Playing);
     assert(manager.stopPlayback() == kIOReturnSuccess);
+
+    // 5b. The stream ends while the user of a shared switch is slow to power down: the switch opens after it.
+    if (m.sharedSwitch) {
+        drivePrepare(0x0031, 7);
+        assert(manager.startPlayback() == kIOReturnSuccess);
+        chip0.regs[kRegIrq1Status1] = 0;
+        chip0.holdPowerDown = true;
+        const unsigned openings = chip1.switchOpenings;
+        for (unsigned step = 0; step < 24; ++step) {
+            fixtureTimeMs += 2;
+            if (step == 8) {
+                assert(chip1.switchClosed() && !chip1.powered() && manager.playbackPending(1));
+                chip0.holdPowerDown = false;
+                chip0.regs[kRegIrq1Status1] |= kMaskIrqPdnDone;
+            }
+            const core::PlaybackContext ended{false, true, true, false, 7, 1, 0x0031, fixtureTimeMs};
+            assert(manager.runtimeTick(1, ended) == kIOReturnSuccess);
+            assert(manager.runtimeTick(0, ended) == kIOReturnSuccess);
+        }
+        manager.refreshPlaybackState();
+        assert(manager.stage() == core::AmplifierStage::Ready);
+        assert(!manager.playbackPending(0) && !manager.playbackPending(1));
+        assert(!manager.report(0).faulted && !manager.report(1).faulted);
+        assert(!chip1.switchClosed() && chip1.switchOpenings == openings + 1);
+        // The user must not start on its own while the switch is open.
+        const unsigned idleWrites = chip0.writes;
+        for (unsigned step = 0; step < 4; ++step) {
+            fixtureTimeMs += 2;
+            const core::PlaybackContext early{true, true, true, true, 8, 1, 0x0031, fixtureTimeMs};
+            assert(manager.runtimeTick(0, early) == kIOReturnSuccess);
+        }
+        assert(chip0.writes == idleWrites && !manager.playbackPending(0));
+    }
 
     // 6. Normal suspend / resume + playback again
     assert(manager.suspend() == kIOReturnSuccess);
@@ -1114,21 +1184,24 @@ int main() {
         // 7. HP ZBook Fury 16 G9 (Issue #3, SPI, swapped channels {1, 0})
         {"HP ZBook Fury 16 G9", 0x103C, 0x89C6, 0x89C6, "CSC3551", core::BusTransportType::SPI, 0, 1, UINT32_MAX, false, false, true,
          l41::BoostTopology::Internal, 4500, 1, 0, true},
-        // 8. Lenovo Legion 5 Pro 16ACH6H (legacy CLSA0100, SSID quirk 382B->3847, spkid 1)
+        // 8. HP Elite x360 830 G10 (Issue #32, SPI, swapped channels, CS1 controls the boost switch of both amplifiers)
+        {"HP Elite x360 830 G10", 0x103C, 0x8B43, 0x8B43, "CSC3551", core::BusTransportType::SPI, 0, 1, UINT32_MAX, false, false, true,
+         l41::BoostTopology::ExternalWithSwitch, 0, 1, 0, false, true},
+        // 9. Lenovo Legion 5 Pro 16ACH6H (legacy CLSA0100, SSID quirk 382B->3847, spkid 1)
         {"Lenovo Legion 5 Pro 16ACH6H", 0x17AA, 0x382B, 0x3847, "CLSA0100", core::BusTransportType::I2C, 0x40, 0x41, 1, true, false, false,
          l41::BoostTopology::ExternalWithoutSwitch, 0, 0, 1, true},
-        // 9. Lenovo Legion 7 16ACHg6 (legacy CLSA0100, spkid 1)
+        // 10. Lenovo Legion 7 16ACHg6 (legacy CLSA0100, spkid 1)
         {"Lenovo Legion 7 16ACHg6", 0x17AA, 0x3847, 0x3847, "CLSA0100", core::BusTransportType::I2C, 0x40, 0x41, 1, true, false, false,
          l41::BoostTopology::ExternalWithoutSwitch, 0, 0, 1, true},
-        // 10. Lenovo Legion 7 16IAX7 (Issue #28, external with switch)
+        // 11. Lenovo Legion 7 16IAX7 (Issue #28, external with switch)
         {"Lenovo Legion 7 16IAX7", 0x17AA, 0x386F, 0x386F, "CSC3551", core::BusTransportType::I2C, 0x40, 0x41, UINT32_MAX, false, true,
          false, l41::BoostTopology::ExternalWithSwitch, 0, 0, 1, true},
-        // 11. Lenovo Legion Slim 7 Gen 7 (Issue #21: direct 3877 + SSID quirk 385C->3877)
+        // 12. Lenovo Legion Slim 7 Gen 7 (Issue #21: direct 3877 + SSID quirk 385C->3877)
         {"Lenovo Legion Slim 7 Gen 7", 0x17AA, 0x3877, 0x3877, "CSC3551", core::BusTransportType::I2C, 0x40, 0x41, UINT32_MAX, false, true,
          false, l41::BoostTopology::ExternalWithSwitch, 0, 0, 1, true},
         {"Lenovo Legion Slim 7 Gen 7 (SSID quirk 385C->3877)", 0x17AA, 0x385C, 0x3877, "CSC3551", core::BusTransportType::I2C, 0x40, 0x41,
          UINT32_MAX, false, true, false, l41::BoostTopology::ExternalWithSwitch, 0, 0, 1, true},
-        // 12. Lenovo ThinkBook 16P G5 IRX (Issue #24, swapped addresses 0x40=Right / 0x41=Left, spkid 1 + SSID quirk 3D3B->38F9)
+        // 13. Lenovo ThinkBook 16P G5 IRX (Issue #24, swapped addresses 0x40=Right / 0x41=Left, spkid 1 + SSID quirk 3D3B->38F9)
         {"Lenovo ThinkBook 16P G5 IRX", 0x17AA, 0x38F9, 0x38F9, "CSC3551", core::BusTransportType::I2C, 0x40, 0x41, 1, false, true, false,
          l41::BoostTopology::ExternalWithSwitch, 0, 1, 0, true},
         {"Lenovo ThinkBook 16P G5 IRX (SSID quirk 3D3B->38F9)", 0x17AA, 0x3D3B, 0x38F9, "CSC3551", core::BusTransportType::I2C, 0x40, 0x41,
@@ -1140,11 +1213,11 @@ int main() {
     }
 
     const CS35L56Machine cs35l56Machines[] = {
-        // 13. ASUS ROG Zephyrus G14 GA403UV (Issue #18)
+        // 14. ASUS ROG Zephyrus G14 GA403UV (Issue #18)
         {"ASUS ROG Zephyrus G14 GA403UV", 0x1043, 0x1B13, core::BusTransportType::I2C, 0x31, 0x30, 0x3A},
-        // 14. ASUS ROG Zephyrus G16 GU605MV (Issue #8)
+        // 15. ASUS ROG Zephyrus G16 GU605MV (Issue #8)
         {"ASUS ROG Zephyrus G16 GU605MV", 0x1043, 0x1C63, core::BusTransportType::SPI, 0, 1, 0},
-        // 15. Lenovo ThinkBook 16p G6 IAX (Issue #16)
+        // 16. Lenovo ThinkBook 16p G6 IAX (Issue #16)
         {"Lenovo ThinkBook 16p G6 IAX", 0x17AA, 0x391E, core::BusTransportType::I2C, 0x31, 0x30, 0x3C},
     };
 
@@ -1153,7 +1226,7 @@ int main() {
     }
 
     checkRejectedBoards();
-    printf("PASS ALL 15 SUPPORTED MACHINES (18 CS35L41 variants + 3 CS35L56) FULL STEREO DSP E2E REPLAY\n");
+    printf("PASS ALL 16 MACHINES (19 CS35L41 variants + 3 CS35L56) FULL STEREO DSP E2E REPLAY\n");
     return 0;
 }
 """

@@ -242,6 +242,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             amp.explicitGPIOConfiguration =
                 binding.driverConfigurationKind && !strcmp(binding.driverConfigurationKind, kDeviceConfigurationKind);
         }
+        amp.usesPeerSupply = binding.usesPeerSupply;
         amp.deviceId = context.board.amplifiers[context.bindingIndex].siliconId;
         amp.firmwareSubsystemId = context.board.useBoardFirmwareIdentity
                                       ? (uint32_t(context.actualBoard.subsystemVendor) << 16 | context.actualBoard.subsystemDevice)
@@ -355,6 +356,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
     }
 
     void CS35L41Driver::powerLost() {
+        updateSharedSupply(mAmplifier, false);
         mAmplifier.resetSession();
         mAmplifier.firmwareIdentityPending = false;
         mAmplifier.firmwareIdentityDeadlineMs = 0;

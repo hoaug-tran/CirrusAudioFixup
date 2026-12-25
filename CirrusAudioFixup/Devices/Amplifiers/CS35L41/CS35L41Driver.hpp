@@ -121,6 +121,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         bool stopPlayback(AmplifierState& amp);
         /* Starts or continues the same sequence without blocking. @return *true* once the amplifier is verified as idle */
         bool stopRuntimePlayback(AmplifierState& amp);
+        /* Records that this amplifier switches the shared supply on or off, or that it draws from it or no longer does */
+        void updateSharedSupply(const AmplifierState& amp, bool active);
         bool validateCS35L41Playback(AmplifierState& amp, const core::PlaybackContext& context);
         IOReturn commitCS35L41Playback(AmplifierState& amp);
         void monitorCS35L41(AmplifierState& amp, const core::PlaybackContext& context);

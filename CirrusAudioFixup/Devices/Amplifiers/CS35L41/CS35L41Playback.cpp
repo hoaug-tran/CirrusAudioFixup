@@ -32,6 +32,19 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         return !faults;
     }
 
+    void CS35L41Driver::updateSharedSupply(const AmplifierState& amp, bool active) {
+        auto* supply = mContext.supply;
+        if (!supply) {
+            return;
+        }
+        if (amp.usesPeerSupply) {
+            const uint16_t user = uint16_t(1U << mContext.bindingIndex);
+            supply->users = uint16_t(active ? supply->users | user : supply->users & ~user);
+        } else if (amp.power.switched()) {
+            supply->enabled = active;
+        }
+    }
+
     bool CS35L41Driver::stopPlayback(AmplifierState& amp) {
         using namespace registers;
         if (amp.model != core::AmplifierModel::CS35L41) {
@@ -113,6 +126,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 markDiagnosticSuccess(amp, STAGE_SAFE_IDLE);
             }
         }
+        updateSharedSupply(amp, false);
         publish(amp, "Cirrus_Playback_Verdict", shutdownVerdict(safe, amp.playbackFaulted));
         publishDriverVerdict();
         return safe;
@@ -128,16 +142,22 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         if (!state.pending()) {
             state = {};
             amp.playbackTransition = {};
+            if (!amp.usesPeerSupply) {
+                updateSharedSupply(amp, false);
+            }
             ++amp.cleanupAttempts;
             setDiagnosticStage(amp, STAGE_PLAYBACK_CLEANUP);
         }
         DriverRegisterIO io(this, amp, TRACE_PLAYBACK);
-        auto result = Playback::shutdown(io, state, playbackTimeMilliseconds(), amp.dspAlive, playbackTimeMilliseconds, amp.power);
+        const bool supplyInUse = !amp.usesPeerSupply && mContext.supply && mContext.supply->users;
+        auto result =
+            Playback::shutdown(io, state, playbackTimeMilliseconds(), amp.dspAlive, playbackTimeMilliseconds, amp.power, supplyInUse);
         if (result == PlaybackProgress::Pending) {
             // Stays set until the shutdown is verified.
             amp.playbackActive = true;
             return false;
         }
+        updateSharedSupply(amp, false);
         if (state.haltDsp) {
             amp.firmwareValidated = false;
             stopDSP(amp);
@@ -236,9 +256,10 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             stopRuntimePlayback(amp);
             return;
         }
+        const bool supplyMissing = amp.usesPeerSupply && (!mContext.supply || !mContext.supply->enabled);
         // The stream can change without an IOAudio event. Playback has to be prepared again then.
         if (((amp.playbackActive && !amp.playbackFaulted) || amp.playbackTransition.pending()) &&
-            (!hasAudio || amp.playbackTransition.generation != routeGeneration ||
+            (!hasAudio || supplyMissing || amp.playbackTransition.generation != routeGeneration ||
              amp.playbackTransition.streamTag != mHdaState.lastStreamTag || amp.playbackTransition.streamFormat != mHdaState.lastFormat)) {
             stopRuntimePlayback(amp);
             return;
@@ -375,6 +396,10 @@ namespace cirrus::devices::amplifiers::cs35l41 {
                 return;
             }
             if (transition.phase == PlaybackPhase::Idle) {
+                // All amplifiers must be in the safe state while the switch closes, so this one starts after it.
+                if (supplyMissing) {
+                    return;
+                }
                 transition.generation = routeGeneration;
                 transition.streamTag = mHdaState.lastStreamTag;
                 transition.streamFormat = mHdaState.lastFormat;
@@ -382,6 +407,9 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             }
             DriverRegisterIO io(this, amp, TRACE_PLAYBACK);
             auto result = Playback::advance(io, transition, nowMs, dspMode, amp.firmwareIdVersion, playbackTimeMilliseconds, amp.power);
+            if (result != PlaybackProgress::Failed && (amp.usesPeerSupply || transition.phase > PlaybackPhase::Power)) {
+                updateSharedSupply(amp, true);
+            }
             if (result == PlaybackProgress::Failed) {
                 const auto failure = transition.failure;
                 recordDiagnosticFailure(amp, failure, transition.failureRegister, transition.expected, transition.actual,

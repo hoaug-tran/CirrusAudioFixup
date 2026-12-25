@@ -15,6 +15,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
      * @gpio1Function       Pad function of GPIO1, one of the kGpio constants
      * @gpio2Function       Pad function of GPIO2, one of the kGpio constants
      * @explicitGPIOConfiguration *true* if the board data sets the function of GPIO1
+     * @usesPeerSupply      *true* if another amplifier switches the speaker supply of this one
      * @firmwareSubsystemId Subsystem ID that names the firmware files, 0 if unknown
      * @firmwareSpeakerId   Speaker ID that names the firmware files, UINT32_MAX if unknown
      */
@@ -31,6 +32,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         uint8_t gpio1Function{cirrus::devices::amplifiers::cs35l41::registers::kGpioFunctionHighImpedance};
         uint8_t gpio2Function{cirrus::devices::amplifiers::cs35l41::registers::kGpio2FunctionInterruptOpenDrain};
         bool explicitGPIOConfiguration{false};
+        bool usesPeerSupply{false};
         uint32_t firmwareSubsystemId{0};
         uint32_t firmwareSpeakerId{UINT32_MAX};
     };

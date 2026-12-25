@@ -21,6 +21,7 @@ namespace cirrus::platform {
      * @platformContext Data for the bridge named by *platformContract*
      * @platformContract Name of a driver-specific bridge, *nullptr* if the driver needs only the fields above
      * @host Diagnostics and platform services of the kext
+     * @supply State of a supply shared by the group, set by *AmplifierManager*
      *
      * The references and pointers are borrowed and must outlive the instance.
      */
@@ -35,6 +36,7 @@ namespace cirrus::platform {
         void* platformContext{nullptr};
         const char* platformContract{nullptr};
         AmplifierHost* host{nullptr};
+        core::SharedSupply* supply{nullptr};
     };
     /* Reset pulse sent through the GPIOs listed in an ACPI _DSD property
      * @property Name of the _DSD property

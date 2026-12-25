@@ -18,7 +18,7 @@ The firmware of the supported laptops is in `FirmwareData.inc` of each amplifier
 
 1. If a laptop has an entry in `FirmwareData.inc`, only that entry is used.
 2. The catalog is used only for a board that has been added to the driver. The subsystem ID, chip revision and speaker ID must match exactly. Generic tuning is used only when the board has no speaker ID.
-3. Both channels need their own tuning and must use the same DSP program. Tuning for one amplifier is never combined with a less specific file.
+3. Both channels need tuning and must use the same DSP program. Tuning for one amplifier is never combined with a less specific file. One file serves both channels only if `linux-firmware` has no separate ones.
 4. For the CS35L56, the program must also be one that a supported laptop already uses, in the same version.
 
 These rules follow the Linux drivers for the [CS35L41](https://github.com/torvalds/linux/blob/b6a9fa34ce4187cb69d3c588a4bbffc31ce5db8f/sound/hda/codecs/side-codecs/cs35l41_hda.c#L143) and the [CS35L56](https://github.com/torvalds/linux/blob/b6a9fa34ce4187cb69d3c588a4bbffc31ce5db8f/sound/hda/codecs/side-codecs/cs35l56_hda.c#L415). Unlike Linux, the driver has no generic tuning for unknown boards.

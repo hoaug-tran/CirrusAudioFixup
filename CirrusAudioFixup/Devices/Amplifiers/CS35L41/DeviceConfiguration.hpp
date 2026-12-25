@@ -13,8 +13,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         uint8_t gpio2Function{registers::kGpio2FunctionInterruptOpenDrain};
         /* Checks the wiring as a whole
          *
-         * An external boost converter with a switch needs GPIO1 as its control
-         * output, the internal one must leave GPIO1 unused.
+         * The internal boost converter must leave GPIO1 unused. With an external one, GPIO1
+         * is unused if the board has no switch or if the other amplifier controls it.
          *
          * @return *true* if the combination is supported, *false* otherwise
          */
@@ -22,10 +22,12 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             using namespace registers;
             const bool switchControl = gpio1Function == kGpio1FunctionGpio;
             const bool unused = gpio1Function == kGpioFunctionHighImpedance;
-            const bool gpio1Valid = power.switched() ? switchControl : power.internal() ? unused : (unused || switchControl);
+            const bool gpio1Valid = unused || (switchControl && !power.internal());
             const bool gpio2Valid = gpio2Function == kGpioFunctionHighImpedance || gpio2Function == kGpio2FunctionInterruptOpenDrain;
             return power.valid() && gpio1Valid && gpio2Valid;
         }
+        /* @return *true* if the switch of the external converter is controlled by another amplifier */
+        bool usesPeerSupply() const { return power.switched() && gpio1Function == registers::kGpioFunctionHighImpedance; }
     };
     inline constexpr const char* kDeviceConfigurationKind = "cs35l41-device-v1";
 

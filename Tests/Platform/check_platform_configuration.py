@@ -279,6 +279,16 @@ void profileChecks(){
   assert(c.power.topology==BoostTopology::ExternalWithoutSwitch && !c.power.switched());
   delete extNoSwitch;}
 
+ // Issue #32: only CS1 controls the boost switch. A switch that no amplifier controls is rejected.
+ {Properties p;p.values["cirrus,boost-type"]={1,1};p.values["cirrus,gpio1-func"]={0,1};
+  for(auto key:{"cirrus,boost-ind-nanohenry","cirrus,boost-peak-milliamp","cirrus,boost-cap-microfarad"})p.values.erase(key);
+  auto* shared=resolve(p,{0x103c,0x8b43,"CSC3551"});assert(shared);
+  // The endpoints are listed as CS1, CS0.
+  assert(!shared->configuration.amplifiers[0].usesPeerSupply&&shared->configuration.amplifiers[1].usesPeerSupply);
+  assert(shared->configuration.amplifiers[0].channelIndex==0&&shared->configuration.amplifiers[1].channelIndex==1);
+  delete shared;
+  p.values["cirrus,gpio1-func"]={0,0};assert(!resolve(p,{0x103c,0x8b43,"CSC3551"}));
+ }
  // Valid native external metadata works without an OEM table entry.
  {Properties p;p.values["cirrus,boost-type"]={1,1};p.values["cirrus,gpio1-func"]={1,1};
   for(auto key:{"cirrus,boost-ind-nanohenry","cirrus,boost-peak-milliamp","cirrus,boost-cap-microfarad"})p.values.erase(key);

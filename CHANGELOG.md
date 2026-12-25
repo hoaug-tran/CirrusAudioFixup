@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.2.2] - 2026-12-24
+## [1.2.2] - 2026-12-25
 
 > [!IMPORTANT]
 > This version changes the ABI between CirrusAudioFixup and VoodooI2C. I2C laptops must update `VoodooI2C.kext` together with this version; older builds do not work.
@@ -15,6 +15,8 @@
 ### CS35L41
 
 - Added Lenovo Legion 7 16IAX7 (2022) support (`17AA:386F`, I2C) ([#28](https://github.com/hoaug-tran/CirrusAudioFixup/issues/28)).
+- Added HP Elite x360 830 G10 support (`103C:8B43`, SPI). Not tested on the laptop yet ([#32](https://github.com/hoaug-tran/CirrusAudioFixup/issues/32)).
+- Added support for laptops where one amplifier controls the external boost switch of both.
 - Added the CS35L41 firmware from `linux-firmware`.
 - Fixed swapped left and right calibration on laptops whose first amplifier is the right speaker, such as ThinkBook 16P G5 IRX and HP ZBook Fury 16 G9.
 - Fixed calibration being rejected when its temperature is below 0 °C.
@@ -40,6 +42,7 @@
 ### Thanks
 
 - [@vorobevv910-cpu](https://github.com/vorobevv910-cpu) for the hardware dumps and for testing the Legion 7 16IAX7 ([#28](https://github.com/hoaug-tran/CirrusAudioFixup/issues/28)).
+- [@KrisDeltarune15](https://github.com/KrisDeltarune15) for the hardware dumps of the HP Elite x360 830 G10 ([#32](https://github.com/hoaug-tran/CirrusAudioFixup/issues/32)).
 
 ## [1.2.1] - 2026-11-24
 

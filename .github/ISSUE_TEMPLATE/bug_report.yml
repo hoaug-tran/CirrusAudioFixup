@@ -65,7 +65,7 @@ body:
     attributes:
       label: CirrusAudioFixup version
       description: Version, Release or Debug, and where it came from. "Latest" is not enough.
-      placeholder: "1.2.2 Release from GitHub Releases, or commit abc1234 built locally"
+      placeholder: "1.2.3 Release from GitHub Releases, or commit abc1234 built locally"
     validations:
       required: true
   - type: dropdown

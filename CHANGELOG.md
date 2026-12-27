@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.3] - 2026-12-28
+
+### Platform
+
+- Added `Cirrus_Runtime_Suspend_Skipped_Power_Lost`, which shows that the SPI controller was already off when the amplifiers had to be stopped for sleep.
+- Fixed waking from sleep taking longer than macOS allows on laptops whose amplifiers use more than one SPI controller. All controllers now share one 30-second limit.
+
 ## [1.2.2] - 2026-12-25
 
 > [!IMPORTANT]

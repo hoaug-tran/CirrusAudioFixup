@@ -265,7 +265,7 @@ void CirrusAudioFixup::suspendCommunication() {
 }
 
 bool CirrusAudioFixup::resumeCommunication() {
-    IOReturn ret = mNativeSPI.resume();
+    IOReturn ret = mNativeSPI.resume(playbackTimeMilliseconds());
     mResumePending = ret != kIOReturnSuccess && mNativeSPI.powerPending();
     if (mResumePending) {
         setProperty("Cirrus_SPI_Status", "WAKE_WAITING_POWER");

@@ -289,23 +289,39 @@ namespace cirrus::transport {
             }
         }
         /* Powers the controllers up again after *suspend*
+         * @nowMs Current time, which starts the shared time limit on the first call
          *
          * @return *kIOReturnSuccess* once all are ready. Call it again while *powerPending* is set.
          */
-        IOReturn resume() {
+        IOReturn resume(uint64_t nowMs) {
             mFailure = {};
+            // Share the Intel 30 s power budget across slots, leaving 5 s of the IOKit acknowledgement window.
+            constexpr uint64_t kWakeTimeoutMs = 30000;
+            if (!powerPending()) {
+                mResumeStartedMs = nowMs;
+            }
+            const bool expired = nowMs - mResumeStartedMs >= kWakeTimeoutMs;
             for (size_t i = mResumeSlot; i < mControllers; ++i) {
+                // Give the pending owner its final readiness check and preserve its timeout diagnostics.
                 NativeSPIControllerFailure failure{};
-                const auto result = mOwners[i]->resume(failure);
-                if (result != kIOReturnSuccess) {
-                    if (mOwners[i]->powerPending()) {
+                if (!expired || i == mResumeSlot) {
+                    const auto result = mOwners[i]->resume(failure);
+                    if (result == kIOReturnSuccess) {
+                        continue;
+                    }
+                    if (!mOwners[i]->powerPending()) {
+                        fail(failure.reason, result, i, controllerSource(i), failure.detail);
+                        suspend();
+                        return result;
+                    }
+                    if (!expired) {
                         mResumeSlot = i;
                         return result;
                     }
-                    fail(failure.reason, result, i, controllerSource(i), failure.detail);
-                    suspend();
-                    return result;
                 }
+                fail("SPI_WAKE_TIMEOUT", kIOReturnTimeout, i, controllerSource(i));
+                suspend();
+                return kIOReturnTimeout;
             }
             mResumeSlot = 0;
             return kIOReturnSuccess;
@@ -563,6 +579,7 @@ namespace cirrus::transport {
         size_t mCount{0}, mControllers{0};
         // Next controller that *resume* powers up.
         size_t mResumeSlot{0};
+        uint64_t mResumeStartedMs{0};
         bool mAuthorized{false};
         bool mWritable{false};
         const platform::FirmwareResetSequence* mResetSequence{nullptr};

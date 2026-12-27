@@ -190,9 +190,7 @@ void CirrusAudioFixup::probeTimerFired(OSObject* owner, IOTimerEventSource* send
         }
         if (self->mResumePending) {
             self->handlePowerChange(true);
-            if (self->mResumePending) {
-                self->mProbeTimer->setTimeoutMS(cirrus::service::kPowerPollMs);
-            } else {
+            if (!self->mResumePending) {
                 self->acknowledgeSetPowerState();
             }
             return;

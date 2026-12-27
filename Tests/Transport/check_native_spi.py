@@ -211,6 +211,8 @@ using AmplifierState=Amp;
 class CirrusAudioFixup:public IOService {
 public:
  static constexpr size_t kMaxAmplifiers=4;size_t mAmplifierCount=0;bool mProbingAmplifiers=false;Amp mAmplifiers[4]{};
+ uint64_t nowMs=0;
+ uint64_t playbackTimeMilliseconds()const{return nowMs;}
  cirrus::transport::NativeSPIHost mNativeSPI;
  std::map<std::string,uint64_t> numbers;std::map<std::string,std::string> strings;
  void setProperty(const char* k,uint64_t v,unsigned){numbers[k]=v;}
@@ -354,9 +356,11 @@ struct SPIHooks:cirrus::core::AmplifierLifecycleHooks {
 cirrus::core::AmplifierLifecycleHooks* createSPI(const cirrus::platform::AmplifierDriverContext& c){return rejectFactory?nullptr:new SPIHooks(c);}
 void destroySPI(cirrus::core::AmplifierLifecycleHooks* h){delete h;}
 // Independent communication owner: no Intel/AMD base class or register knowledge.
+unsigned readyThrough=0;
 unsigned nativeCreates=0,nativeDestroys=0,nativeSuspends=0,nativeResumes=0;
 bool rejectNative=false,failNativeResume=false,delayNativePower=false;
 class FixtureNativeSPI final : public cirrus::transport::NativeSPIControllerOwner,public cirrus::transport::SPIController {
+ const unsigned controllerNumber=nativeCreates+1;
  bool active=true,pending=false;
 public:
  static inline std::vector<bool> gpioLevels;
@@ -371,7 +375,7 @@ public:
  bool powerPending()const override{return pending;}
  IOReturn continueBind(cirrus::transport::NativeSPIControllerFailure& f)override{if(failContinuation){pending=false;f={"DEFERRED_BIND_FAILED",kIOReturnTimeout,0};return kIOReturnTimeout;}if(delayNativePower)return kIOReturnNotReady;pending=false;active=true;return 0;}
  void suspend()override{active=false;pending=false;++nativeSuspends;}
- IOReturn resume(cirrus::transport::NativeSPIControllerFailure& failure)override{++nativeResumes;pending=delayNativePower;active=!failNativeResume&&!pending;failure={"CUSTOM_OWNER_RESUME_FAILED",active?0:kIOReturnNotReady,0};return failure.result;}
+ IOReturn resume(cirrus::transport::NativeSPIControllerFailure& failure)override{++nativeResumes;pending=delayNativePower && controllerNumber>readyThrough;active=!failNativeResume&&!pending;failure={"CUSTOM_OWNER_RESUME_FAILED",active?0:kIOReturnNotReady,0};return failure.result;}
  size_t maxTransferBytes()const override{return 262;}
  IOReturn exchange(const cirrus::transport::SPIEndpoint&,const uint8_t*,uint8_t*,size_t)override{return kIOReturnUnsupported;}
  IOReturn command(const cirrus::transport::SPIEndpoint& endpoint,const uint8_t* tx,size_t tn,uint8_t* rx,size_t n)override{
@@ -435,9 +439,9 @@ int main(){
  uint32_t value=123;assert(host.registers(0)->read(0,&value)&&value==0);
  assert(!host.registers(0)->write(0,123)&&host.registers(0)->lastError()==kIOReturnNotPermitted);
  host.suspend();value=123;assert(!host.registers(0)->read(0,&value)&&value==123);
- resumeFailure=true;assert(host.resume()==kIOReturnNotReady);assert(!host.registers(1)->read(0,&value));
+ resumeFailure=true;assert(host.resume(0)==kIOReturnNotReady);assert(!host.registers(1)->read(0,&value));
  assert(!strcmp(host.failure().reason,"CONTROLLER_RESUME_FAILED")&&host.failure().result==kIOReturnNotReady);
- resumeFailure=false;b.power=3;assert(host.resume()==kIOReturnNotReady);b.power=0;assert(host.resume()==0&&host.registers(2)->read(0,&value));
+ resumeFailure=false;b.power=3;assert(host.resume(0)==kIOReturnNotReady);b.power=0;assert(host.resume(0)==0&&host.registers(2)->read(0,&value));
  host.shutdown();host.shutdown();assert(!liveControllers&&a.refs==1&&b.refs==1&&!iteratorLive);
  resources(amp,{{"SPI0",0}});amp.crs.bytes[4]=1;assert(host.bind(&amp,&owner,format)==kIOReturnUnsupported&&!liveControllers);
  pci.acpi=nullptr;pci.acpiPath.value=a.path;resources(amp,{{"SPI0",0}});
@@ -513,6 +517,29 @@ int main(){
  customSPI.resetCalled=false;customSPI.resetOK=false;
  assert(!customSPI.resumeCommunication() && customSPI.resetCalled);
  customSPI.resetOK=true;
+ // Two controllers share one wake budget. A late second slot must not start a new 30 s wait.
+ customSPI.suspendCommunication();customSPI.resetCalled=false;delayNativePower=true;
+ customSPI.nowMs=500;assert(!customSPI.resumeCommunication() && customSPI.mResumePending);
+ readyThrough=nativeCreates-1;
+ customSPI.nowMs=20500;assert(!customSPI.resumeCommunication() && customSPI.mResumePending);
+ customSPI.nowMs=30499;assert(!customSPI.resumeCommunication() && customSPI.mResumePending);
+ const auto calls=nativeResumes, suspendsBeforeTimeout=nativeSuspends;
+ customSPI.nowMs=30500;assert(!customSPI.resumeCommunication() && !customSPI.mResumePending);
+ const auto& timeout=customSPI.mNativeSPI.failure();
+ assert(timeout.result==kIOReturnTimeout && timeout.index==1 && !strcmp(timeout.reason,"SPI_WAKE_TIMEOUT"));
+ assert(nativeResumes==calls+1 && nativeSuspends==suspendsBeforeTimeout+2 && !customSPI.resetCalled);
+ delayNativePower=false;readyThrough=0;
+ customSPI.nowMs=40000;assert(customSPI.resumeCommunication() && customSPI.resetCalled);
+ customSPI.suspendCommunication();delayNativePower=true;readyThrough=nativeCreates-1;
+ assert(!customSPI.resumeCommunication() && customSPI.mResumePending);
+ customSPI.nowMs=70000;delayNativePower=false;readyThrough=0;
+ assert(customSPI.resumeCommunication() && !customSPI.mResumePending);
+ customSPI.suspendCommunication();delayNativePower=true;
+ assert(!customSPI.resumeCommunication() && customSPI.mResumePending);
+ customSPI.nowMs=100010;delayNativePower=false;failNativeResume=true;
+ assert(!customSPI.resumeCommunication() && !customSPI.mResumePending);
+ assert(!strcmp(customSPI.mNativeSPI.failure().reason,"CUSTOM_OWNER_RESUME_FAILED"));
+ failNativeResume=false;
  customSPI.teardownCommunication();assert(nativeCreates==nativeDestroys && a.refs==1 && b.refs==1);
  rejectNative=true;const auto createdBefore=nativeCreates;
  assert(!customSPI.setupCommunication(&amp) && nativeCreates==createdBefore && !liveControllers && !customSPI.mNativeSPI.bound());
@@ -848,9 +875,9 @@ int main(){
  delayNativePower=false;assert(deferred.continueBind()==0&&!deferred.powerPending());
  deferred.suspend();delayNativePower=true;
  auto stops=nativeSuspends;
- assert(deferred.resume()==kIOReturnNotReady&&deferred.powerPending());
+ assert(deferred.resume(0)==kIOReturnNotReady&&deferred.powerPending());
  assert(nativeSuspends==stops);
- delayNativePower=false;assert(deferred.resume()==0&&!deferred.powerPending());
+ delayNativePower=false;assert(deferred.resume(0)==0&&!deferred.powerPending());
  deferred.shutdown();assert(nativeDestroys==destroys+2);
  // A terminal first-controller failure must cancel another pending peer.
  delayNativePower=true;assert(deferred.bind(&amp,&owner,format,createCustomSPI)==0);

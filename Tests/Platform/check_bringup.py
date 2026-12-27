@@ -151,7 +151,10 @@ public:
     }
     void setProperty(const char* p,OSString* s) { properties[p]=s->value; }
     void setProperty(const char* p,const char* s) { properties[p]=s; }
-    void setProperty(const char*,uint64_t,unsigned) {}
+    uint64_t suspendSkipped=2;
+    void setProperty(const char* key,uint64_t value,unsigned) {
+        if (!strcmp(key,"Cirrus_Runtime_Suspend_Skipped_Power_Lost")) suspendSkipped=value;
+    }
     void setDiagnosticStage(CS35L41Amp& a,DriverStage s) { a.diagnostic.stage=s; }
     void markDiagnosticSuccess(CS35L41Amp& a,DriverStage s) { a.diagnostic.lastGoodStage=s; }
     template<class... T> void recordDiagnosticFailure(CS35L41Amp& a,DiagnosticFailure f,T...) {
@@ -332,7 +335,9 @@ int main() {
     check(failedTransfer.properties["Cirrus_Driver_Verdict"]=="COMMUNICATION_FAILED", "captured transfer error is not reported as missing wiring");
     CirrusAudioFixup unsupportedBoard; unsupportedBoard.mPlatformAuthorized=false; unsupportedBoard.bringUpAmplifiers();
     check(unsupportedBoard.uploads==0 && unsupportedBoard.resets[0]==0 && unsupportedBoard.properties["Cirrus_Driver_Verdict"]=="UNSUPPORTED_PLATFORM", "unsupported board performs no reset or upload");
+    unsupportedBoard.suspendSkipped=1;
     unsupportedBoard.handlePowerChange(false);
+    check(unsupportedBoard.suspendSkipped==0,"unbound suspend clears previous skip");
     check(unsupportedBoard.stops[0]==0 && unsupportedBoard.halts[0]==0,"unsupported board suspend does not write hardware");
     single.handlePowerChange(false);
     check(single.stops[0]==0 && single.halts[0]==0,"incomplete uninitialized pair suspend does not write hardware");
@@ -390,6 +395,7 @@ int main() {
         const unsigned stopsBefore=spiD3Sleep.stops[0], haltsBefore=spiD3Sleep.halts[0];
         spiD3Sleep.mNativeSPI.spiAccessible=false;
         spiD3Sleep.handlePowerChange(false);
+        check(spiD3Sleep.suspendSkipped==1,"D3 suspend identifies skipped amplifier cleanup");
         check(spiD3Sleep.stops[0]==stopsBefore && spiD3Sleep.halts[0]==haltsBefore,
               "offline SPI controller on suspend avoids doomed register traffic");
         check(!spiD3Sleep.mAmplifierManager.bound() && spiD3Sleep.properties["Cirrus_Driver_Verdict"]=="SUSPENDED",
@@ -408,6 +414,7 @@ int main() {
         spiRealFault.bringUpAmplifiers();
         spiRealFault.cleanupError=true;
         spiRealFault.handlePowerChange(false);
+        check(spiRealFault.suspendSkipped==0,"online suspend attempts cleanup");
         check(spiRealFault.mAmplifierManager.stage()==cirrus::core::AmplifierStage::Faulted,
               "online SPI real shutdown failure still latches Faulted");
         spiRealFault.cleanupError=false;

@@ -98,7 +98,7 @@ namespace cirrus::platform {
                 return kIOReturnNotReady;
             }
             // Controller D0 must precede identity/firmware/playback transactions.
-            IOReturn result = mHost.resume();
+            IOReturn result = mHost.resume(0);
             if (result != kIOReturnSuccess) {
                 return result;
             }

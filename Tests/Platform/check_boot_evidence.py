@@ -231,9 +231,16 @@ int main(){
  assert(wake.setPowerState(1,&wake)==35000000&&wake.mResumePending&&!wake.acks);
  for(unsigned i=0;i<80;++i)wake.probeTimerFired(&wake,&wake.timer);
  assert(wake.mResumePending&&!wake.acks&&!wake.monitors);
+ assert(wake.timer.arms==81);
  wake.wakeReady=true;wake.probeTimerFired(&wake,&wake.timer);
  assert(!wake.mResumePending&&wake.acks==1&&wake.mPowerAvailable);
  wake.probeTimerFired(&wake,&wake.timer);assert(wake.acks==1&&wake.monitors==1);
+ CirrusAudioFixup expired;expired.mStartupPending=false;expired.mPowerAvailable=false;
+ assert(expired.setPowerState(1,&expired)==35000000);
+ expired.wakeReady=true;expired.resumeCommOK=false;
+ expired.probeTimerFired(&expired,&expired.timer);
+ expired.probeTimerFired(&expired,&expired.timer);
+ assert(expired.acks==1&&expired.mWakeFailed&&!expired.mResumePending&&!expired.mPowerAvailable&&!expired.brings);
  CirrusAudioFixup shutdown;shutdown.stop(shutdown.mProvider);
  assert(shutdown.mStopping&&!shutdown.unsafeTeardowns&&shutdown.teardowns==1&&!shutdown.mProvider);
  shutdown.free();

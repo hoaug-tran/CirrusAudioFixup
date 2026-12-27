@@ -99,10 +99,12 @@ void CirrusAudioFixup::handlePowerChange(bool powered) {
             mProbeTimer->cancelTimeout();
         }
 
+        bool skippedPowerLost = false;
         if (mAmplifierManager.bound()) {
             auto stage = mAmplifierManager.stage();
             if (stage == cirrus::core::AmplifierStage::Ready || stage == cirrus::core::AmplifierStage::Playing) {
                 if (mNativeSPI.bound() && !mNativeSPI.accessible()) {
+                    skippedPowerLost = true;
                     CIRRUS_LOG("SPI controller already powered down on suspend; deferring amplifier reset and re-init to wake");
                     cirrus::diagnostics::publishNumber(*this, "Cirrus_Runtime_Suspend_Return", kIOReturnSuccess);
                     mAmplifierManager.powerLost();
@@ -126,6 +128,7 @@ void CirrusAudioFixup::handlePowerChange(bool powered) {
                 releaseAmplifierDrivers();
             }
         }
+        cirrus::diagnostics::publishNumber(*this, "Cirrus_Runtime_Suspend_Skipped_Power_Lost", skippedPowerLost);
         suspendCommunication();
         mResumePending = false;
         mWakeFailed = false;

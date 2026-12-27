@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Validate Xcode navigation paths, source membership, and the build gate."""
 
 import sys

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 #include "Platform/ACPI/ACPIDeviceProperties.hpp"
 #include "Platform/Board/BoardDiscovery.hpp"

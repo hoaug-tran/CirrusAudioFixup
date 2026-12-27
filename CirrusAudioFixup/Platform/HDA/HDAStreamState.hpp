@@ -1,7 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // State observed by the service's HDA stream scanner.
 // RUN, tag and format checks describe controller activity. They do not prove
 // that PCM reaches the speaker pin or that the speakers produce sound.
-// See LICENSE for distribution terms.
 #pragma once
 
 #include <stdint.h>

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Minimal ACPI registry/property/mapping resources for production parsers."""
 
 

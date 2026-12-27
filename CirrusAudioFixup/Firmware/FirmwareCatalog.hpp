@@ -1,7 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 // Embedded firmware files and the rules that select one for a board.
 // Finding a resource does not authorize writes to the board.
-// See LICENSE for distribution terms.
 
 #include <stddef.h>
 #include <stdint.h>

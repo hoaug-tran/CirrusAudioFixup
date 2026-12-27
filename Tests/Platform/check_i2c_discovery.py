@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Replay captured nub identity and ACPI contracts through production discovery.
 
 Descriptors are reconstructed from the supplied SSDT, not claimed as raw _CRS.

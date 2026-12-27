@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Run the real PowerShell collector helpers on fixture-only files and devices."""
 
 import os

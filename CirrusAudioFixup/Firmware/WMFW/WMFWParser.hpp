@@ -1,8 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 // WMFW and coefficient parsing, memory mapping and control lookup.
 // Parsed views borrow the input buffer. Keep it alive until upload and control
 // lookup have finished.
-// See LICENSE for distribution terms.
 
 #include "Firmware/WMFW/WMFWFormat.hpp"
 #include "Support/Logging.hpp"

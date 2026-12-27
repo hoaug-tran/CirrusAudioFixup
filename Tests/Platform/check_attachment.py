@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Attachment evidence, CPU metadata and registered debug policy boundaries."""
 
 import sys

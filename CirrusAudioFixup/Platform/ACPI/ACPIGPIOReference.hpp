@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // GPIO references in _DSD packages, such as reset-gpios and cs-gpios.
 #pragma once
 #include "Platform/ACPI/ACPIGPIOResources.hpp"

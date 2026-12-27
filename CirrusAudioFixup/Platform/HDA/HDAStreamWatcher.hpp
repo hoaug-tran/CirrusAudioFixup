@@ -1,6 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // HDA stream-format decoding and the playback format gate.
 // The gate accepts 48 kHz PCM, which is the rate the amplifier clocks are set up for. Decoding another rate does not make that rate safe
-// for playback. See LICENSE for distribution terms.
+// for playback.
 #pragma once
 
 #include <stdint.h>

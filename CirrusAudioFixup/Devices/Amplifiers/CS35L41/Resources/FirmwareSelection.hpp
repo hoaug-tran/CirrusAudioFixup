@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 #include "Firmware/FirmwareCatalog.hpp"
 namespace cirrus::devices::amplifiers::cs35l41 {

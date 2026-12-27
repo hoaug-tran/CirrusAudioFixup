@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Production orchestration extraction with mocked silicon primitives.
 
 This fixture intentionally borrows mock chip state to inspect isolated stage

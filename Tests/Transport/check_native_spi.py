@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Production native SPI discovery, namespace lookup, ownership and PM failures."""
 
 import sys

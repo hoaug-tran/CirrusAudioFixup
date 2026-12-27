@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Drive the production owner across late ACPI publication and terminal failures."""
 
 from pathlib import Path

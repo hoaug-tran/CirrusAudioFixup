@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 #include "Platform/ACPI/ACPIGPIOAccess.hpp"
 #include "Platform/ACPI/ACPII2CResources.hpp"

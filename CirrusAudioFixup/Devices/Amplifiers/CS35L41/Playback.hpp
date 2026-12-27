@@ -1,6 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2017-2021 Cirrus Logic, Inc.
+//
 // Playback start and stop as state machines, so that the workloop is not blocked
 // while the amplifier powers up or down.
-// See LICENSE for distribution terms.
 #pragma once
 
 #include "Core/RegisterIO.hpp"

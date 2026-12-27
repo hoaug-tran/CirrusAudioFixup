@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Driver-owned ACPI configuration, legacy identity isolation and asset provenance."""
 
 import sys

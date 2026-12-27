@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // Construct and destroy drivers with owned CS35L41 state.
 #include "Devices/Amplifiers/CS35L41/CS35L41DriverFactory.hpp"
 #include "Devices/Amplifiers/CS35L41/Board/CS35L41BoardDiscovery.hpp"

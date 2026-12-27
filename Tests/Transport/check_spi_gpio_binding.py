@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Run production _DSD -> evaluated _CRS -> GPIO provider/map ownership."""
 
 import sys

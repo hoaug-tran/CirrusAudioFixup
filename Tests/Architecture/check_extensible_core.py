@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Production generic register maps, board identity, assets and lifecycle failures."""
 
 import sys

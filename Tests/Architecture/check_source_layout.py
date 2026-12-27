@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Check source naming and dependency boundaries used for amplifier expansion."""
 
 import sys

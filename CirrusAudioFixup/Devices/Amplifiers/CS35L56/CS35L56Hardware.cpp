@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #include "Devices/Amplifiers/CS35L56/CS35L56Internal.hpp"
 
 namespace cirrus::devices::amplifiers::cs35l56 {

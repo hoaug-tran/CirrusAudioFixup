@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """ACPI GPIO decoding and Intel output safety using the HP capture's pad states."""
 
 import sys

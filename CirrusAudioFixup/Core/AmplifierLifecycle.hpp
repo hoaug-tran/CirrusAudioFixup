@@ -1,7 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 // Bring-up, playback and power sequence of one amplifier.
 // The owner calls everything from one workloop that may sleep.
-// See LICENSE for distribution terms.
 
 #include <IOKit/IOLib.h>
 #include <stdint.h>

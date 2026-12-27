@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 #include "Devices/Amplifiers/CS35L56/RuntimeState.hpp"
 #include <IOKit/IOLib.h>

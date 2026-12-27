@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2023 Cirrus Logic, Inc. and Cirrus Logic International Semiconductor Ltd.
+//
 #pragma once
 
 #include "Core/RegisterIO.hpp"

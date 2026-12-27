@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #include "SPIPowerClient.hpp"
 #include "Support/TimeUnits.hpp"
 

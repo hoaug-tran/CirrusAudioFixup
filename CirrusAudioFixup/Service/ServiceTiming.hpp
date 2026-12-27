@@ -1,6 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 // Delays and poll intervals of the service workloop, in milliseconds.
-// See LICENSE for distribution terms.
 
 #include <stdint.h>
 

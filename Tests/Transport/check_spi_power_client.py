@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Run the production PM evidence helper with a deterministic callback-drain seam.
 
 The seam models PMstop's SDK drain contract; it does not validate Apple's PM

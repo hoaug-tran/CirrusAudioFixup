@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Run AMD ACPI/MMIO ownership code against failure and power-transition mocks."""
 
 import sys

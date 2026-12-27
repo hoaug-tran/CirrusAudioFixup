@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Exercise the production hook, route policy, and mailbox code with an IOKit fixture."""
 
 import plistlib

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Host fixture build modes. Target kernel/SDK checks remain separate."""
 
 import sys

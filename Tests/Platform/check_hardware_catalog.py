@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Verify the proactive CS35L41/CS35L56 hardware candidate catalog, onboarding tool, and read-only diagnostics."""
 
 import importlib.util

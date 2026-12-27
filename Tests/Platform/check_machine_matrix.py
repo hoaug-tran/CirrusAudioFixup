@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Replay supported board/resource contracts; no physical audio or bus simulation.
 
 HP: issue #3 (103C89C6, R/L); HP ENVY x360 15-ey0xxx: issue #14 (103C8A31, L/R).

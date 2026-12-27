@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Check real C++ mangling for global and namespaced IOKit-style classes."""
 
 import importlib.util

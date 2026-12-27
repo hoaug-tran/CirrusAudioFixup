@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Extract real method bodies across service/driver translation units for isolated tests.
 
 The type-name substitution only supplies the existing mock primitive interface;

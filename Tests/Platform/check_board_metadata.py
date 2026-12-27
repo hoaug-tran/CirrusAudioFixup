@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Replay stock issue #5 resources with no injected _DSD/CSDP/SSDT."""
 
 import sys

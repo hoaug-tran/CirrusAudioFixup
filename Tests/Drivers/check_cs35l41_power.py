@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Internal/external CS35L41 power sequences with real playback state machines."""
 
 import sys

@@ -1,5 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
-// See LICENSE for distribution terms.
 #include "Devices/Amplifiers/CS35L41/CS35L41Device.hpp"
 #include "Devices/Amplifiers/CS35L41/CS35L41Driver.hpp"
 #include "Devices/Amplifiers/CS35L41/DSPControl.hpp"

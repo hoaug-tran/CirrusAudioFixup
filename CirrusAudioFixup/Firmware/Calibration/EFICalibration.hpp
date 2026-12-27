@@ -1,7 +1,9 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2024 Cirrus Logic, Inc. and Cirrus Logic International Semiconductor Ltd.
+//
 #pragma once
 // Speaker calibration stored by the vendor firmware in an EFI variable.
 // The layout follows Linux cs-amp-lib and is shared by all smart amplifier drivers.
-// See LICENSE for distribution terms.
 
 #include <stddef.h>
 #include <stdint.h>

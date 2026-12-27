@@ -1,6 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2017-2021 Cirrus Logic, Inc.
+//
 // Boost converter setup. Coefficients and register values come from Cirrus Logic's
-// cs35l41-lib.c and cs35l41.h in Linux v6.12 (Copyright 2017-2021 Cirrus Logic, Inc.).
-// See LICENSE for distribution terms.
+// cs35l41-lib.c and cs35l41.h in Linux v6.12.
 #pragma once
 #include "Core/RegisterIO.hpp"
 #include "Devices/Amplifiers/CS35L41/Hardware/Registers.hpp"

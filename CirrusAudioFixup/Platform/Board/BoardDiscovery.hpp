@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 #include "Platform/Board/BoardConfiguration.hpp"
 namespace cirrus::platform {

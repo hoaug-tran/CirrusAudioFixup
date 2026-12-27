@@ -1,4 +1,4 @@
-// See LICENSE for distribution terms.
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 #include "Transport/I2C/I2CRegisterBus.hpp"
 

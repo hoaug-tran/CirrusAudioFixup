@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Exercise Intel LPSS FIFO engine and CS35L41 frames against a register model."""
 
 import sys

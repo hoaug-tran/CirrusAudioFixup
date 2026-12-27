@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Verify production service port tracing/PM and provider/map framing boundaries."""
 
 import sys

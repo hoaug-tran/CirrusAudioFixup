@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Test payload comparison without requiring OEM files."""
 
 import base64

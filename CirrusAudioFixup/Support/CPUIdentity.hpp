@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // CPU name for diagnostics. It never selects a driver.
 #pragma once
 #include <stdint.h>

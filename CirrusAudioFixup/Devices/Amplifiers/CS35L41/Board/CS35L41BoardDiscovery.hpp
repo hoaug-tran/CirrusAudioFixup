@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 #include "Core/AudioTypes.hpp"
 #include "Devices/Amplifiers/CS35L41/Board/BoardProperties.hpp"

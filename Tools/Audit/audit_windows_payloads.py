@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Read-only comparison of embedded CS35L41 payloads and OEM Windows files.
 
 Run against an exported driver directory. Matching bytes establish payload

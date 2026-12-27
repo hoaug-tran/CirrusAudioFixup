@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Check firmware CLI failures and collector structure without claiming macOS runtime coverage."""
 
 import shutil

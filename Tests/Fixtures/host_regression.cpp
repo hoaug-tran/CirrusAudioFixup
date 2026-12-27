@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #include "Devices/Amplifiers/CS35L41/Resources/FirmwareSelection.hpp"
 #include "Firmware/WMFW/WMFWFormat.hpp"
 #include "Firmware/WMFW/WMFWUploadPlan.hpp"

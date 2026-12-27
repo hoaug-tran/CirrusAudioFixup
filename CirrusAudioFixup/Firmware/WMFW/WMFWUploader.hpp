@@ -1,7 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 // Firmware upload and transfer verification.
 // A successful transfer does not prove that the DSP runs or that playback is safe.
-// See LICENSE for distribution terms.
 
 #include "Core/RegisterIO.hpp"
 #include "Firmware/WMFW/WMFWParser.hpp"

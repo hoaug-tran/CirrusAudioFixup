@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #include "Devices/Amplifiers/CS35L41/CS35L41Internal.hpp"
 #include "Devices/Amplifiers/CS35L41/Hardware/Errata.hpp"
 

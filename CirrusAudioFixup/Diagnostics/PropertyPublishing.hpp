@@ -1,5 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // Helpers for diagnostic properties. The collectors in Tools read them by name, so the names must stay stable.
-// See LICENSE for distribution terms.
 #pragma once
 
 #include <stddef.h>

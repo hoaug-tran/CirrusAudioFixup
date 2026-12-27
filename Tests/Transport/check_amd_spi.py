@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Production AMD command engine with CS35L41 frames and fault injection."""
 
 import sys

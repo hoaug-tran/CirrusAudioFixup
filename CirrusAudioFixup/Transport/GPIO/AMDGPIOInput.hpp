@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2014,2015 AMD Corporation
+//
 // AMD GPIO controller registers, see pinctrl-amd.c and pinctrl-amd.h in Linux at 7be4bc52fd9e.
 #pragma once
 #include <stddef.h>

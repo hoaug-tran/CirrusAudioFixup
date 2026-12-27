@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Local build provenance (build host only; standard library)."""
 
 import argparse

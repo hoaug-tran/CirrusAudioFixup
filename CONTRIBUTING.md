@@ -171,6 +171,6 @@ CI then builds the kext again, compares the tag, CHANGELOG and bundle versions, 
 
 ## License and attribution
 
-- The project uses the [CirrusAudioFixup Non-Commercial License](LICENSE). Contributions are published under it.
+- The source code is licensed under [GPL-2.0-only](LICENSE). Contributions are published under it. Start every new source file with `SPDX-License-Identifier: GPL-2.0-only`.
 - Cirrus Logic firmware stays unmodified under [LICENSE.cirrus](LICENSE.cirrus).
-- When you adapt logic or register sequences from Linux, name the file and version and keep the copyright notices.
+- When you adapt logic or register sequences from Linux, name the file and version and keep the copyright notices. The Linux file must allow use under GPL-2.0-only.

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Exercise CS35L56 wire frames, bounded probe, error evidence and write rejection."""
 
 import subprocess

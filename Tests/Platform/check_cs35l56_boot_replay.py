@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Replay GU605MV boot-to-probe timing through the production ACPI/SPI stack.
 
 The OS scheduler, ACPICA entry points and LPSS hardware boundary are fixtures;

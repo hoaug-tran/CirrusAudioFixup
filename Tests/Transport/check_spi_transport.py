@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Exercise production CS35L41 SPI frames, chunking and failures without hardware."""
 
 import sys

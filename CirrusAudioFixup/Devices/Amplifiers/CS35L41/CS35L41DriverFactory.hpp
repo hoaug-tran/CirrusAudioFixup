@@ -1,5 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // Entry points for the driver registration. AmplifierDriverRegistration describes each of them.
-// See LICENSE for distribution terms.
 #pragma once
 #include "Runtime/AmplifierDriverRegistry.hpp"
 namespace cirrus::devices::amplifiers::cs35l41 {

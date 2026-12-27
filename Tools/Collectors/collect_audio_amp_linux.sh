@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-only
 # Collect Linux audio and amplifier data with bounded reads (Python 3, tar).
 # Optional tracing configures a private ftrace instance.
 set -Eeuo pipefail

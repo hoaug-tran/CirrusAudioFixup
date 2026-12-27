@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Execute the service's real discovery callback over evaluated ACPI packages."""
 
 import sys

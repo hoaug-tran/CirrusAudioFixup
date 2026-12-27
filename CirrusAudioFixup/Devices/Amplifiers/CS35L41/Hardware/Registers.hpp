@@ -1,6 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2017-2021 Cirrus Logic, Inc.
+//
 // CS35L41 register addresses, bitfields and diagnostic descriptions.
 // The values follow sound/cs35l41.h and cs35l41-lib.c in Linux v6.12.
-// See LICENSE for distribution terms.
 #pragma once
 
 #include <stddef.h>

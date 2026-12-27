@@ -1,6 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 // Register access shared by the amplifier drivers, the service and the host tests.
-// See LICENSE for distribution terms.
 
 #include "Diagnostics/TraceTypes.hpp"
 #include <stddef.h>

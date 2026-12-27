@@ -1,7 +1,9 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2023 Cirrus Logic, Inc. and Cirrus Logic International Semiconductor Ltd.
+//
 #pragma once
 // CS35L56 registers and firmware commands, from Linux sound/cs35l56.h at 7be4bc52fd9e.
 // Addresses of firmware controls are valid for the B0 firmware versions listed here only.
-// See LICENSE for distribution terms.
 
 #include <stdint.h>
 

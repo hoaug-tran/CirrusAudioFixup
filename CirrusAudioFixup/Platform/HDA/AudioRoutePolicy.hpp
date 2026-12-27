@@ -1,5 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // Rules that decide when the speaker amplifiers may play.
-// See LICENSE for distribution terms.
 #pragma once
 
 #include <stddef.h>

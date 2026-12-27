@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Import a pinned linux-firmware Git tree without changing board authorization.
 
 WHENCE owns file membership, aliases and licensing. Git objects own payload bytes

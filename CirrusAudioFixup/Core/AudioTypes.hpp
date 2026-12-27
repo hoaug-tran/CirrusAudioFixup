@@ -1,7 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 // Identifiers shared by the board, transport and amplifier code.
 // A value listed here does not mean that the driver supports it.
-// See LICENSE for distribution terms.
 
 #include <stddef.h>
 #include <stdint.h>

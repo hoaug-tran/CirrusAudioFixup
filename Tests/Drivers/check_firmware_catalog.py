@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Run production firmware catalog lookup/parsing and verify every compiled byte."""
 
 import hashlib

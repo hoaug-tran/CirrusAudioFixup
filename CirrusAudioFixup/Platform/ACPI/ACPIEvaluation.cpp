@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #include "Platform/ACPI/ACPIEvaluation.hpp"
 #include "Platform/ACPI/ACPIObjectConverter.hpp"
 #include "Platform/ACPI/ACPIRegistry.hpp"

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Compare register/OTP/errata data with an explicitly supplied Linux source.
 
 Usage: python Tools/Audit/audit_linux_reference.py --reference-dir DIR --output FILE

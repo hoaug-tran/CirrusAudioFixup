@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Run maintained regressions; generated fixtures stay in temporary directories."""
 
 from pathlib import Path

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2023 Cirrus Logic, Inc.
+//
 // Board data from sound/hda/codecs/side-codecs/cs35l41_hda_property.c in Linux.
 #pragma once
 #include <stdint.h>

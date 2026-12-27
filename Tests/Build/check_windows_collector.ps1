@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
 #requires -Version 5.1
 $ErrorActionPreference='Stop'
 $source=Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) 'Tools/Collectors/Collect-AudioDriverPackages.ps1'

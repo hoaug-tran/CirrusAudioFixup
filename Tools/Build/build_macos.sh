@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
 # Build and verify the current checkout without installing or loading its kext.
 # Run with: bash Tools/Build/build_macos.sh
 # Xcode, Python 3 and the repository's pinned SDK/Lilu checkouts are required.

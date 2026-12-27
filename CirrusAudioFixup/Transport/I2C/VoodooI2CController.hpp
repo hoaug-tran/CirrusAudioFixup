@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 #include "I2CController.hpp"
 #include "VoodooI2CProvider.hpp"

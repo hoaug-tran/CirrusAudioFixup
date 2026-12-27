@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Exercise bounded production _CRS SPI decoding and malformed firmware data."""
 
 import sys

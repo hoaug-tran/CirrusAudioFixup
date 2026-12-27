@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Exercise pinned Git/WHENCE import, aliases, validation and reproducibility."""
 
 import hashlib
@@ -256,7 +257,7 @@ packaged = {
     for phase in objects.values() if phase.get("isa") == "PBXResourcesBuildPhase"
     for file in phase["files"]
 }
-assert {"LICENSE.cirrus", "docs/firmware/WHENCE.cirrus"} <= packaged
+assert {"LICENSE", "LICENSE.cirrus", "docs/firmware/WHENCE.cirrus"} <= packaged
 configurations = objects[objects["CAFE00000040"]["buildConfigurationList"]]["buildConfigurations"]
 assert all(objects[key]["buildSettings"]["DEAD_CODE_STRIPPING"] == "NO" for key in configurations), "Complete embedded name tables must survive linking"
 print("PASS pinned Git/WHENCE, aliases, malformed inputs, deduplication, deterministic output, retained hashes and output failure recovery")

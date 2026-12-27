@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #include "Transport/SPI/Intel/IntelLPSSSPIController.hpp"
 #include "Core/RegisterBus.hpp"
 #include "Support/Delay.hpp"

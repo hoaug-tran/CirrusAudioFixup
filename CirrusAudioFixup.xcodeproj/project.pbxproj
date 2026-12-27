@@ -64,6 +64,10 @@
 			path = ACPIEvaluation.hpp;
 			sourceTree = "<group>";
 		};
+		CAFE00220000000000000008 = {
+			isa = PBXBuildFile;
+			fileRef = BCB338BF6A2FB49A0486CA60;
+		};
 		A5C100000000000000000002 = {
 			isa = PBXBuildFile;
 			fileRef = A5C100000000000000000001;
@@ -72,6 +76,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				CAFE00220000000000000008,
 				A5C100000000000000000002,
 				CAFE00220000000000000007,
 			);

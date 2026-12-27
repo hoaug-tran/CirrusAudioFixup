@@ -1,6 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2017-2021 Cirrus Logic, Inc.
+//
 // Factory trim values in the OTP memory and the registers they belong to, from
 // cs35l41-lib.c in Linux.
-// See LICENSE for distribution terms.
 #pragma once
 
 #include "Support/BitUtils.hpp"

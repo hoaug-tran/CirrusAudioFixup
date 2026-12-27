@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 #include "Transport/SPI/AMD/AMDSPIController.hpp"
 #include "Transport/SPI/NativeSPIControllerOwner.hpp"

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Compare collector ZIPs offline without extracting or executing their contents.
 
 Usage: python3 Tools/Collectors/compare_macos_evidence.py [--json] boot1.zip boot2.zip ...

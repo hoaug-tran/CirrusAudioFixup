@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // Runs NativeSPIHost and AmplifierManager together, in the order the service uses them.
 #pragma once
 #include "Runtime/AmplifierManager.hpp"

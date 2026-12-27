@@ -9,7 +9,7 @@ I2C and SPI · Intel and AMD · x86_64
 [![Build](https://github.com/hoaug-tran/CirrusAudioFixup/actions/workflows/build.yml/badge.svg?branch=develop)](https://github.com/hoaug-tran/CirrusAudioFixup/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/hoaug-tran/CirrusAudioFixup?style=flat-square&color=5865a0)](https://github.com/hoaug-tran/CirrusAudioFixup/releases)
 [![macOS](https://img.shields.io/badge/macOS-Ventura_13_%E2%80%94_Tahoe_26-2f6f91?style=flat-square)](#macos-compatibility)
-[![License](https://img.shields.io/badge/license-non--commercial-555555?style=flat-square)](LICENSE)
+[![License](https://img.shields.io/badge/license-GPL--2.0--only-555555?style=flat-square)](LICENSE)
 
 [Download](https://github.com/hoaug-tran/CirrusAudioFixup/releases) · [Installation](#installation) · [Supported hardware](#supported-hardware) · [Troubleshooting](#troubleshooting) · [Build from source](#build-from-source)
 
@@ -349,4 +349,10 @@ The kext is built with [Lilu](https://github.com/acidanthera/Lilu) and [MacKerne
 
 ## License
 
-Free for non-commercial use under the [CirrusAudioFixup License](LICENSE). The Cirrus Logic firmware is included unmodified under [LICENSE.cirrus](LICENSE.cirrus); [WHENCE.cirrus](docs/firmware/WHENCE.cirrus) lists its origin. Both files are also inside the kext.
+Copyright (c) 2026 Tran Kinh Hoang (hoaug-tran) and contributors. The source code is licensed under the [GNU General Public License, version 2 only](LICENSE) (`GPL-2.0-only`). Parts of it are adapted from the Linux kernel, Copyright Cirrus Logic, Inc. and other Linux contributors; the source files name their origin.
+
+Releases up to 1.2.2 were published under the earlier non-commercial license.
+
+CirrusAudioFixup is free. If you paid for it, you were scammed: download it from [GitHub Releases](https://github.com/hoaug-tran/CirrusAudioFixup/releases).
+
+The Cirrus Logic firmware is a separate work and is not covered by the GPL. It is included unmodified under [LICENSE.cirrus](LICENSE.cirrus); [WHENCE.cirrus](docs/firmware/WHENCE.cirrus) lists its origin. All three files are also inside the kext.

@@ -1,9 +1,12 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2012 Wolfson Microelectronics plc
+// Copyright (C) 2015-2021 Cirrus Logic, Inc. and Cirrus Logic International Semiconductor Ltd.
+//
 #pragma once
 // Layout of the WMFW firmware container, the WMDR coefficient container and the
 // algorithm table that a running HALO DSP exposes in XM memory.
 // Container addresses count DSP words. Convert them with WMFWMemoryMapper before
 // using them as register addresses.
-// See LICENSE for distribution terms.
 
 #include <stddef.h>
 #include <stdint.h>

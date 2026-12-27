@@ -1,6 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 // Owner for objects that are too large for the kernel stack.
-// See LICENSE for distribution terms.
 
 #include <IOKit/IOLib.h>
 

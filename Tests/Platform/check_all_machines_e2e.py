@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Full end-to-end stereo replay across all 16 supported laptops (13 CS35L41 + 3 CS35L56).
 
 Compiles and links the real production CS35L41Driver, CS35L56Driver, AmplifierManager,

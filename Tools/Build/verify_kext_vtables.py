@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
 """Reject IOKit metaclass symbols that OpenCore cannot pair with vtables."""
 
 import argparse

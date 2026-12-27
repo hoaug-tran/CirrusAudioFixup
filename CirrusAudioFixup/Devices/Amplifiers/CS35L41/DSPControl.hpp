@@ -1,7 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 // HALO core operations for CS35L41. The caller serialises access and supplies the
 // delay function, so host tests can run the same sequences.
-// See LICENSE for distribution terms.
 
 #include "Core/RegisterIO.hpp"
 #include "Devices/Amplifiers/CS35L41/Hardware/Registers.hpp"

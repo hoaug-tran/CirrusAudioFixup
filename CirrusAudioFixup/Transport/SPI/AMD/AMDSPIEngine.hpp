@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2020 Advanced Micro Devices, Inc.
+//
 // AMD SPI controller with ACPI ID AMDI0061, AMDI0062 or AMDI0063, see spi-amd.c in Linux at 7be4bc52fd9e.
 #pragma once
 #include "Transport/SPI/SPIController.hpp"

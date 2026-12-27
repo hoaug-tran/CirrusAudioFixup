@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 #include "Transport/SPI/Intel/IntelGPIOOutput.hpp"
 #include <IOKit/IOLib.h>

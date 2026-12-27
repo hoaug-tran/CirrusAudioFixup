@@ -1,6 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 // CRC-32 used to identify firmware payloads and register sets in diagnostics.
-// See LICENSE for distribution terms.
 
 #include <stddef.h>
 #include <stdint.h>

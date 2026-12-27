@@ -1,5 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
-// See LICENSE for distribution terms.
 
 #include "Core/AudioTypes.hpp"
 #include "Core/BusEndpoint.hpp"

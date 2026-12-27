@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #include "Devices/Amplifiers/CS35L56/CS35L56Internal.hpp"
 #include "Devices/Amplifiers/CS35L56/Resources/FirmwareResolver.hpp"
 #include "Support/Delay.hpp"

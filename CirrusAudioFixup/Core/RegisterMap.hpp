@@ -1,7 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 // Register access over a raw bus. The configuration follows the ideas of Linux regmap.
 // Nothing is cached, because power, mailbox and clear-on-read registers must not be replayed.
-// See LICENSE for distribution terms.
 
 #include "RegisterBus.hpp"
 #include "RegisterIO.hpp"

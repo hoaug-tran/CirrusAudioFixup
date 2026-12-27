@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Catch per-translation-unit ACPI state under the real Darwin kext ABI."""
 
 from pathlib import Path

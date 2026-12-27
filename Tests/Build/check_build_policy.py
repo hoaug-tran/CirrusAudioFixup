@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Check build identity, logging defaults and the declared deployment floor."""
 
 import sys

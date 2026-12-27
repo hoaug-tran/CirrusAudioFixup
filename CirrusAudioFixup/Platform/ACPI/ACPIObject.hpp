@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // Types of the external ACPICA interface, see actypes.h.
 #pragma once
 #include <stddef.h>

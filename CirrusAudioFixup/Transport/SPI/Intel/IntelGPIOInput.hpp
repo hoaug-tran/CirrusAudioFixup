@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 #include "Transport/SPI/Intel/IntelGPIOOutput.hpp"
 namespace cirrus::transport::intel {

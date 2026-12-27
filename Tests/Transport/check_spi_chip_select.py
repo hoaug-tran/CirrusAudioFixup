@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Replay mixed native/GPIO CS through the production LPSS FIFO engine."""
 
 import sys

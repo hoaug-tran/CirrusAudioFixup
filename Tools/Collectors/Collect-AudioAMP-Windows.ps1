@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
 #requires -Version 5.1
 <#
 Read-only, bounded Windows audio/smart-AMP collector.

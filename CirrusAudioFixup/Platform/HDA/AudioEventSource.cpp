@@ -1,5 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // IOAudioFamily hooks. They stay installed until shutdown, so the kext cannot be unloaded.
-// See LICENSE for distribution terms.
 #define PRODUCT_NAME CirrusAudioFixup
 #include "AudioEventSource.hpp"
 #include "Support/Logging.hpp"

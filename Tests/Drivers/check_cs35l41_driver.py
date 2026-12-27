@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Link the complete independent production driver and factory; audit ownership.
 
 Only kernel resources and bus responses are fake. Real silicon, firmware lookup,

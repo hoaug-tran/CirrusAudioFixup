@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Read the ASCII property-list syntax used by Xcode project files."""
 
 import json

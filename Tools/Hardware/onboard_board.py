@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
 """List, inspect and stage laptops from the hardware catalog that could be supported."""
 
 from __future__ import annotations

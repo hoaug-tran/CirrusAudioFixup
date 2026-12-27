@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // Reads and resets GPIO pins that are described by ACPI resources.
 #pragma once
 #include "Platform/ACPI/ACPIDeviceProperties.hpp"

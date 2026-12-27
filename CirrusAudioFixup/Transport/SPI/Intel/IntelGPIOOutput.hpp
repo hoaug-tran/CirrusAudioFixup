@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2015-2023 Intel Corporation
+//
 // Intel GPIO community registers, see pinctrl-intel.c in Linux v6.12.
 #pragma once
 #include "Support/BitUtils.hpp"

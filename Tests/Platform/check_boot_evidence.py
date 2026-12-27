@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Exercise the production retained boot journal, including first-error limits."""
 
 import sys

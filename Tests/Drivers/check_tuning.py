@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Check embedded tuning parsing against explicit layout and malformed cases."""
 
 import sys

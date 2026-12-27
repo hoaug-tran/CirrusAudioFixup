@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // Lookup of ACPI devices through the IOACPIPlane of the I/O Registry.
 #pragma once
 #include "Platform/ACPI/ACPIPath.hpp"

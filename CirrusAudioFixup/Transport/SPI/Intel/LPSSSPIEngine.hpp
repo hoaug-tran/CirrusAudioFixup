@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2003 Russell King
+// Copyright (C) 2005 Stephen Street / StreetFire Sound Labs
+// Copyright (C) 2013-2021 Intel Corporation
+//
 // Intel LPSS SPI controller, see intel-lpss.c, spi-pxa2xx.c and pxa2xx_ssp.h in Linux v6.12.
 #pragma once
 

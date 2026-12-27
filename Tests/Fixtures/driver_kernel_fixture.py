@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Minimal deterministic kernel resources for compiling the complete AMP driver.
 
 No silicon helpers are mocked; only OS allocation, registry, time and resources.

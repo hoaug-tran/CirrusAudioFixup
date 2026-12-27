@@ -1,6 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2017-2021 Cirrus Logic, Inc.
+//
 // Register patches for one silicon revision, from cs35l41-lib.c in Linux.
 // They must be written in this order while the test registers are unlocked.
-// See LICENSE for distribution terms.
 #pragma once
 
 #include <stddef.h>

@@ -1,6 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 // Upload plan built by WMFWUploadPlanner and executed by WMFWUploader.
-// See LICENSE for distribution terms.
 
 #include "Firmware/WMFW/WMFWFormat.hpp"
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 import importlib.util
 import json
 import os
@@ -173,12 +174,12 @@ with tempfile.TemporaryDirectory(prefix="cirrus-firmware-notices-") as directory
     bundle = notice_root / "CirrusAudioFixup.kext"
     resources = bundle / "Contents/Resources"
     resources.mkdir(parents=True)
-    sources = (notice_root / "LICENSE.cirrus", notice_root / "docs/firmware/WHENCE.cirrus")
+    sources = (notice_root / "LICENSE", notice_root / "LICENSE.cirrus", notice_root / "docs/firmware/WHENCE.cirrus")
     for source in sources:
         source.parent.mkdir(parents=True, exist_ok=True)
         source.write_bytes(b"notice\r\n" + source.name.encode())
         (resources / source.name).write_bytes(source.read_bytes())
-    module.validate_firmware_resources(notice_root, bundle)
+    module.validate_license_resources(notice_root, bundle)
     for source in sources:
         packaged = resources / source.name
         for data in (None, source.read_bytes() + b"modified"):
@@ -187,11 +188,11 @@ with tempfile.TemporaryDirectory(prefix="cirrus-firmware-notices-") as directory
             else:
                 packaged.write_bytes(data)
             try:
-                module.validate_firmware_resources(notice_root, bundle)
+                module.validate_license_resources(notice_root, bundle)
             except ValueError:
                 pass
             else:
-                raise AssertionError("Missing or altered firmware notice accepted")
+                raise AssertionError("Missing or altered license file accepted")
             packaged.write_bytes(source.read_bytes())
 info = {"CFBundleVersion": "1.0.1", "CFBundleShortVersionString": "1.0.1"}
 notes = "## [1.0.1] - 2026-10-10\n\nFixes.\n\n## [1.0.0]\nOld notes.\n"

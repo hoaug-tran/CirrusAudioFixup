@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #include "Service/CirrusAudioFixupSupport.hpp"
 
 OSDefineMetaClassAndStructors(CirrusAudioFixup, IOService)

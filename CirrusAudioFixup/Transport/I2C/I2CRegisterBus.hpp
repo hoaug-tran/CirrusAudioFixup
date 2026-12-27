@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 #include "Support/Delay.hpp"
 #include "Transport/I2C/I2CController.hpp"

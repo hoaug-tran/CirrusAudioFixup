@@ -1,4 +1,4 @@
-// See LICENSE for distribution terms.
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 
 #include "Support/BuildConfig.hpp"

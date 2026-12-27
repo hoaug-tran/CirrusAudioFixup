@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // Descriptor walking shared by the _CRS parsers. Layout follows ACPICA amlresrc.h.
 #pragma once
 #include <stddef.h>

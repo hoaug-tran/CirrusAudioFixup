@@ -2,6 +2,11 @@
 
 ## [1.2.3] - 2026-12-28
 
+### License
+
+- Changed the license from the CirrusAudioFixup non-commercial license to [GPL-2.0-only](https://github.com/hoaug-tran/CirrusAudioFixup/blob/main/LICENSE), because parts of the driver are adapted from Linux. Versions up to 1.2.2 keep the old license, and the Cirrus Logic firmware keeps its own.
+- Added the license file to the kext.
+
 ### Platform
 
 - Added `Cirrus_Runtime_Suspend_Skipped_Power_Lost`, which shows that the SPI controller was already off when the amplifiers had to be stopped for sleep.

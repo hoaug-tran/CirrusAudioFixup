@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Execute provenance and offline ZIP comparisons using isolated inputs."""
 
 import hashlib

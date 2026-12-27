@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2005 Stephen Street / StreetFire Sound Labs
+// Copyright (C) 2013-2021 Intel Corporation
+//
 // PCI IDs and clocks from intel-lpss-pci.c, register layout from spi-pxa2xx.c, both in Linux at 7be4bc52fd9e.
 #pragma once
 #include <stdint.h>

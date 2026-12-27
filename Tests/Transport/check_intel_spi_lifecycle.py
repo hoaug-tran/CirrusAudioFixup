@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Execute the production PCI SPI owner against IOKit lifecycle mocks."""
 
 import sys

@@ -1,6 +1,6 @@
+// SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 // Shared includes and helpers of the service source files.
-// See LICENSE for distribution terms.
 #include "Diagnostics/ACPIObjectEvidence.hpp"
 #include "Diagnostics/FailureNames.hpp"
 #include "Diagnostics/PropertyPublishing.hpp"

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Execute the complete CS35L56 driver with real firmware and bounded OS mocks."""
 
 import subprocess

@@ -1,6 +1,8 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2021 Cirrus Logic, Inc.
+//
 // Tuning files that accompany the CS35L41 firmware in linux-firmware. Their
 // values are used by the driver and are not uploaded to the DSP.
-// See LICENSE for distribution terms.
 #pragma once
 
 #include <stddef.h>

@@ -10,7 +10,7 @@ body:
 
         For a driver problem:
         1. Work through [Troubleshooting](https://github.com/hoaug-tran/CirrusAudioFixup#troubleshooting).
-        2. Add `-cirrusdbg` to `boot-args` and restart. Leave out `-cirrusro`, `-cirrusnodsp` and any `cirrusssid` override.
+        2. Add `-cirrusdbg` to `boot-args` and restart. Leave out `-cirrusro`, `-cirrusnodsp` and any `-cirrusssid` override.
         3. Reproduce the problem. While it is happening, run this from a copy of the repository that matches your version:
            ```bash
            sudo bash Tools/Collectors/collect_macos.sh

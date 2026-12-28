@@ -18,7 +18,7 @@
 
 ### Platform
 
-- Changed the boot arguments that take a value: they no longer start with a dash, for example `cirrusspkid=1` instead of `-cirrusspkid=1`. macOS read the old form as `1` whatever the value was, including the speaker resistance and temperature. This affects `cirruscalr0`, `cirruscalr0l`, `cirruscalr0r`, `cirruscalambient`, `cirruscalstatus`, `cirrusspkid`, `cirrusspkidl`, `cirrusspkidr`, `cirrusssid`, `cirrusphase` and `cirrusdelay`.
+- Fixed boot arguments with a value, such as `-cirrusspkid=1` or `-cirruscalr0=5846`, always being read as `1`.
 - Added `Cirrus_Runtime_Suspend_Skipped_Power_Lost`, which shows that the SPI controller was already off when the amplifiers had to be stopped for sleep.
 - Fixed waking from sleep taking longer than macOS allows on laptops whose amplifiers use more than one SPI controller. All controllers now share one 30-second limit.
 - Fixed an Intel GPIO chip select staying active after sleep, which could address both amplifiers at once.

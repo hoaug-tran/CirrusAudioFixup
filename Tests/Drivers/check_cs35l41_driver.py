@@ -61,9 +61,8 @@ struct Host:platform::AmplifierHost {
     bool supportsResources()const override{return alive;}
     const diagnostics::DiagnosticState& diagnostics()const override{return diag;}
     bool bootArgEnabled(const char* s)const override{return (bypass && !strcmp(s,"-cirrusnodsp"))||(readOnly&&!strcmp(s,"-cirrusro"));}
-    bool bootArgStrEquals(const char* s,const char* v)const override{return !strcmp(s,"cirrusphase") && phase==v;}
+    bool bootArgStrEquals(const char* s,const char* v)const override{return !strcmp(s,"-cirrusphase") && phase==v;}
     bool parseBootArgument(const char* s,void* out,size_t size)const override{
-        assert(s[0]!='-');  // XNU reads every argument with a leading dash as 1.
         auto it=arguments.find(s);if(it==arguments.end()||size!=sizeof(uint32_t))return false;
         memcpy(out,&it->second,size);return true;
     }
@@ -111,10 +110,10 @@ int main(){
 
     // Exercise the real resource-discovery path, not a copied selector.
     for(int speaker:{-1,0,1,2,256}){
-        Fixture f;f.host.bypass=false;f.host.arguments["cirrusssid"]=0x17aa3847;
+        Fixture f;f.host.bypass=false;f.host.arguments["-cirrusssid"]=0x17aa3847;
         f.binding.speakerId=UINT32_MAX;
         f.assets.target.speakerId=UINT32_MAX;
-        if(speaker>=0)f.host.arguments["cirrusspkid"]=unsigned(speaker);
+        if(speaker>=0)f.host.arguments["-cirrusspkid"]=unsigned(speaker);
         f.bind();(void)f.runtime.bringUp();
         const auto& props=f.host.properties;
         if(speaker<0){assert(props.at("Cirrus_Speaker_ID_Source_owned-driver")=="UNKNOWN");
@@ -123,7 +122,7 @@ int main(){
         if(speaker==0||speaker==1)assert(props.at("Cirrus_FW_Source_owned-driver")=="EmbeddedResource");
         if(speaker==256)assert(props.at("Cirrus_Phase5A_Status_owned-driver")=="INVALID_SPEAKER_ID_OVERRIDE");
     }
-    {Fixture f;f.host.bypass=false;f.host.arguments["cirrusssid"]=0x17aa3847;
+    {Fixture f;f.host.bypass=false;f.host.arguments["-cirrusssid"]=0x17aa3847;
      // Existing verified reference binding supplies ID 1 without a boot-arg.
      f.bind();(void)f.runtime.bringUp();
      assert(f.host.properties.at("Cirrus_Speaker_ID_Source_owned-driver")=="BOARD_RESOURCE");

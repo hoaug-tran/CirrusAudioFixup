@@ -235,7 +235,7 @@ The working laptops need none of these with AppleHDA or SimpleHDA.
 | `-cirrusoff` | Keep the driver from attaching, to rule it out as the cause of a boot problem |
 | `-cirrusro` | Identify the amplifiers and read their registers without starting them. The speakers stay silent |
 | `-cirrusnodsp` | Play through the CS35L41 without its DSP, which also removes the DSP speaker protection |
-| `cirrusphase` | Stop the startup after a named phase, for example `cirrusphase=probe` |
+| `-cirrusphase` | Stop the startup after a named phase, for example `-cirrusphase=probe` |
 | `-cirrusnocal` | Ignore the factory calibration of a CS35L41 |
 
 The [boot argument reference](docs/diagnostics/boot_arguments.md) covers all of them, including speaker ID, manual calibration and register dumps.

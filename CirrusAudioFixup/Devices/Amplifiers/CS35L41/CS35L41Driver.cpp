@@ -106,7 +106,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             markDiagnosticSuccess(amp, STAGE_FIRMWARE_DISCOVERY);
             setDiagnosticStage(amp, STAGE_FIRMWARE_UPLOAD);
             initializeFirmware(amp);
-            if ((bootArgStrEquals("cirrusphase", "firmware") && mHost.debugHalted()) && amp.firmwareValidated && !amp.playbackFaulted) {
+            if ((bootArgStrEquals("-cirrusphase", "firmware") && mHost.debugHalted()) && amp.firmwareValidated && !amp.playbackFaulted) {
                 amp.bringUpDisposition = core::BringUpDisposition::DebugHalt;
                 return kIOReturnSuccess;
             }

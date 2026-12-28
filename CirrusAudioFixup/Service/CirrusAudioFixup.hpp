@@ -108,7 +108,7 @@ class CirrusAudioFixup : public IOService {
         bool bootArgEnabled(const char* name) const override { return owner->bootArgEnabled(name); }
         bool bootArgStrEquals(const char* name, const char* value) const override { return owner->bootArgStrEquals(name, value); }
         bool parseBootArgument(const char* name, void* value, size_t size) const override {
-            return PE_parse_boot_argn(name, value, int(size));
+            return owner->parseBootArgument(name, value, size);
         }
         bool stopAfterDebugStage(const char* phase) override { return owner->stopAfterDebugStage(phase); }
         bool debugHalted() const override { return owner->mDebugPhaseHalted; }
@@ -321,6 +321,8 @@ class CirrusAudioFixup : public IOService {
 
     bool bootArgEnabled(const char* name);
     bool bootArgStrEquals(const char* name, const char* expectedVal);
+    bool readBootArgument(const char* name, char* text, size_t size);
+    bool parseBootArgument(const char* name, void* value, size_t size);
     cirrus::diagnostics::AttachmentState mAttachment{};
     void recordAttachmentFailure(const char* stage, const char* reason, IOReturn result, uint32_t index = 0,
                                  const char* indexKind = "ENDPOINT");

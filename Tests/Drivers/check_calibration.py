@@ -75,8 +75,7 @@ OSObject* IORegistryEntry::data=nullptr;
 bool IORegistryEntry::legacyOnly=false,IORegistryEntry::useProperties=false;
 std::map<std::string,OSObject*> IORegistryEntry::optionsProperties,IORegistryEntry::chosenProperties;
 std::map<std::string,uint32_t> args;
-bool PE_parse_boot_argn(const char* name,void* p,size_t n) {
-    assert(name[0]!='-');  // XNU reads every argument with a leading dash as 1.
+bool parseBootArgument(const char* name,void* p,size_t n) {
     auto it=args.find(name); if(it==args.end()) return false;
     assert(n==4); memcpy(p,&it->second,4); return true;
 }
@@ -290,17 +289,17 @@ int main() {
         if(mode==0) check(d.writes==n,"write fault stops subsequent calibration writes");
     }
     IORegistryEntry::data=nullptr;
-    args={{"cirruscalr0l",5846}};
+    args={{"-cirruscalr0l",5846}};
     CirrusAudioFixup missingAmbient;
     check(!missingAmbient.applyCalibration(amp,&image) && !missingAmbient.writes,"boot override requires measured ambient");
-    args["cirruscalambient"]=23;
+    args["-cirruscalambient"]=23;
     CirrusAudioFixup explicitData;
     check(explicitData.applyCalibration(amp,&image) && explicitData.memory[4]==5846,"explicit calibration accepted");
     for(auto invalidR:{0U,65536U,0xFFFFFFFFU}) {
-        args["cirruscalr0l"]=invalidR; CirrusAudioFixup d;
+        args["-cirruscalr0l"]=invalidR; CirrusAudioFixup d;
         check(!d.applyCalibration(amp,&image) && !d.writes,"invalid R0 rejected");
     }
-    args["cirruscalr0l"]=5846; args["cirruscalambient"]=128;
+    args["-cirruscalr0l"]=5846; args["-cirruscalambient"]=128;
     CirrusAudioFixup badAmbient;
     check(!badAmbient.applyCalibration(amp,&image) && !badAmbient.writes,"ambient must fit EFI signed byte");
     args.clear(); IORegistryEntry::data=&data;
@@ -335,7 +334,7 @@ int main() {
         if(mode==1) d.skip=true;
         if(mode==2) WMFWParser::missing=true;
         if(mode==3) IORegistryEntry::data=&wrongType;
-        if(mode==4) { IORegistryEntry::data=nullptr; args={{"cirruscalr0l",5846}}; }
+        if(mode==4) { IORegistryEntry::data=nullptr; args={{"-cirruscalr0l",5846}}; }
         if(mode==5) d.failWrite=d.writes+1;
         if(mode==6) d.failRead=d.reads+1;
         if(mode==7) d.corruptRead=d.reads+1;

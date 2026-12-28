@@ -41,7 +41,7 @@ The channel is `left` or `right` on older Lenovo models, and `i2c0`, `i2c1`, `sp
 | `FAULT_LATCHED` | An amplifier reported a fault, and its output stays off. |
 | `SUSPENDED` | The amplifiers are off for sleep. |
 | `READ_ONLY` | `-cirrusro` is set. |
-| `DEBUG_PHASE_HALTED` | `cirrusphase` stopped the startup. |
+| `DEBUG_PHASE_HALTED` | `-cirrusphase` stopped the startup. |
 
 A waiting verdict is normal for a moment during boot.
 

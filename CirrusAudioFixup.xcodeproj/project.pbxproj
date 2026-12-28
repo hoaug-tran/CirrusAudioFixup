@@ -1072,6 +1072,12 @@
 			path = Logging.hpp;
 			sourceTree = "<group>";
 		};
+		7A7D5D354EF58708D990F757 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.cpp.h;
+			path = BootArguments.hpp;
+			sourceTree = "<group>";
+		};
 		7A7D5D354EF58708D990F756 = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.cpp.h;
@@ -1089,6 +1095,7 @@
 				CAFE00240000000000000099,
 				3F48B8D834B119A4E1829C1E,
 				F9963AE58EE1C4D8FCF9F098,
+				7A7D5D354EF58708D990F757,
 				7A7D5D354EF58708D990F756,
 			);
 			sourceTree = "<group>";

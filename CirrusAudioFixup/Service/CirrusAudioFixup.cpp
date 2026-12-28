@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include "Service/CirrusAudioFixupSupport.hpp"
+#include "Support/BootArguments.hpp"
+#include "Support/ScopedAllocation.hpp"
+
+#include <libkern/sysctl.h>
+#include <pexpert/pexpert.h>
 
 OSDefineMetaClassAndStructors(CirrusAudioFixup, IOService)
 bool gCirrusDebug = false;
@@ -121,13 +126,14 @@ bool CirrusAudioFixup::start(IOService* provider) {
         return false;
     }
     char requestedPhase[32]{};
-    if (PE_parse_boot_argn("cirrusphase", requestedPhase, sizeof(requestedPhase))) {
-        requestedPhase[sizeof(requestedPhase) - 1] = 0;
+    if (bootArgEnabled("-cirrusphase")) {
+        // Without a usable value the phase stays empty and is rejected below, instead of starting up fully.
+        readBootArgument("-cirrusphase", requestedPhase, sizeof(requestedPhase));
         setProperty("Cirrus_Debug_Phase", requestedPhase);
         const bool valid = mDriverRegistry.acceptsDebugPhase(mPlatformProfile ? mPlatformProfile->acpiHid : nullptr, requestedPhase);
         if (!valid) {
             recordAttachmentFailure("DEBUG_POLICY", "INVALID_DEBUG_PHASE", kIOReturnBadArgument);
-            CIRRUS_ERR("Unsupported cirrusphase=%s; initialization rejected", requestedPhase);
+            CIRRUS_ERR("Unsupported -cirrusphase=%s; initialization rejected", requestedPhase);
             mProvider = nullptr;
             super::stop(provider);
             return false;
@@ -256,7 +262,7 @@ bool CirrusAudioFixup::finishStartup() {
     if (bootArgEnabled("-cirrusro")) {
         CIRRUS_LOG("CirrusAudioFixup starting in READ-ONLY PROBE mode");
         uint32_t delayMs = cirrus::service::kDefaultReadOnlyProbeDelayMs;
-        PE_parse_boot_argn("cirrusdelay", &delayMs, sizeof(delayMs));
+        parseBootArgument("-cirrusdelay", &delayMs, sizeof(delayMs));
         scheduleReadOnlyProbe(delayMs);
         publishDriverVerdict();
     } else {
@@ -346,10 +352,39 @@ bool CirrusAudioFixup::bootArgEnabled(const char* name) {
 }
 
 bool CirrusAudioFixup::bootArgStrEquals(const char* name, const char* expectedVal) {
-    char val[64] = {};
-    if (PE_parse_boot_argn(name, val, sizeof(val))) {
-        val[sizeof(val) - 1] = 0;
-        return strncmp(val, expectedVal, sizeof(val)) == 0;
+    char value[32];
+    return readBootArgument(name, value, sizeof(value)) && !strcmp(value, expectedVal);
+}
+
+bool CirrusAudioFixup::readBootArgument(const char* name, char* text, size_t size) {
+    // The line is only fetched when the argument is there.
+    if (!PE_parse_boot_argn(name, nullptr, 0)) {
+        return false;
     }
-    return false;
+    struct Line {
+        char text[BOOT_LINE_LENGTH];
+    };
+    // PE_boot_args() is not exported to kexts, but this sysctl returns the same line.
+    cirrus::support::ScopedAllocation<Line> line;
+    size_t length = sizeof(Line);
+    const bool found = line && sysctlbyname("kern.bootargs", line->text, &length, nullptr, 0) == 0 &&
+                       cirrus::support::findBootArgument(line->text, name, text, size);
+    if (!found) {
+        CIRRUS_ERR("Boot argument %s has no usable value", name);
+    }
+    return found;
+}
+
+bool CirrusAudioFixup::parseBootArgument(const char* name, void* value, size_t size) {
+    char text[16];
+    uint32_t number = 0;
+    if (size != sizeof(number) || !readBootArgument(name, text, sizeof(text))) {
+        return false;
+    }
+    if (!cirrus::support::parseBootNumber(text, number)) {
+        CIRRUS_ERR("Boot argument %s=%s is not a 32-bit number", name, text);
+        return false;
+    }
+    memcpy(value, &number, sizeof(number));
+    return true;
 }

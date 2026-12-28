@@ -286,7 +286,7 @@ bool CirrusAudioFixup::resumeCommunication() {
             recordAttachmentFailure("CONTROLLER_PM", failure.reason, ret, uint32_t(failure.index), "CONTROLLER_SLOT");
             CIRRUS_ERR("SPI wake blocked: reason=%s controller=%lu detail=0x%08X ret=0x%08X; amplifiers remain suspended", failure.reason,
                        static_cast<unsigned long>(failure.index), failure.detail, ret);
-        } else if (mPlatformAuthorized && !bootArgEnabled("-cirrusro") && !bootArgStrEquals("cirrusphase", "probe")) {
+        } else if (mPlatformAuthorized && !bootArgEnabled("-cirrusro") && !bootArgStrEquals("-cirrusphase", "probe")) {
             if (!performPlatformHardwareReset()) {
                 // The next sleep is skipped after a failed wake, so power the controllers down here.
                 mNativeSPI.suspend();
@@ -317,7 +317,7 @@ bool CirrusAudioFixup::resumeI2CCommunication() {
     if (acpi && !ensureACPIDeviceReady(acpi, "CONTROLLER_PM", "wake")) {
         return false;
     }
-    if (mDiscoveredBoard && mPlatformAuthorized && !bootArgEnabled("-cirrusro") && !bootArgStrEquals("cirrusphase", "probe")) {
+    if (mDiscoveredBoard && mPlatformAuthorized && !bootArgEnabled("-cirrusro") && !bootArgStrEquals("-cirrusphase", "probe")) {
         prepareDiscoveredI2CReset();
     }
     mAttachment.communication = mPlatformAuthorized ? "READY" : "READ_ONLY";
@@ -390,7 +390,7 @@ bool CirrusAudioFixup::pulseResetController(const cirrus::platform::ResetControl
 }
 
 bool CirrusAudioFixup::performPlatformHardwareReset() {
-    if (bootArgEnabled("-cirrusro") || bootArgStrEquals("cirrusphase", "probe")) {
+    if (bootArgEnabled("-cirrusro") || bootArgStrEquals("-cirrusphase", "probe")) {
         setProperty("Cirrus_Reset_Policy", bootArgEnabled("-cirrusro") ? "SKIPPED_READ_ONLY" : "SKIPPED_PROBE_PHASE");
         return true;
     }
@@ -458,7 +458,7 @@ void CirrusAudioFixup::resolvePlatformProfile() {
 
     uint32_t pciSubsystemId = 0;
 #if defined(KERNEL)
-    PE_parse_boot_argn("cirrusssid", &pciSubsystemId, sizeof(pciSubsystemId));
+    parseBootArgument("-cirrusssid", &pciSubsystemId, sizeof(pciSubsystemId));
 #endif
     if (!pciSubsystemId) {
         IOService* controller = audioController();
@@ -873,7 +873,7 @@ size_t CirrusAudioFixup::detectNativeSPIAmplifiers() {
         }
         identityRegister = definition->identityRegister;
         identityMask = definition->identityMask;
-        if (io && definition->prepareIdentity && !bootArgEnabled("-cirrusro") && !bootArgStrEquals("cirrusphase", "probe")) {
+        if (io && definition->prepareIdentity && !bootArgEnabled("-cirrusro") && !bootArgStrEquals("-cirrusphase", "probe")) {
             const auto ready = definition->prepareIdentity(*io);
             cirrus::diagnostics::publishIndexedNumber(*this, "SPI", i, "Identity_Prepare_Return", ready);
             if (ready != kIOReturnSuccess) {
@@ -1070,7 +1070,7 @@ void CirrusAudioFixup::bringUpAmplifiers() {
 }
 
 bool CirrusAudioFixup::stopAfterDebugStage(const char* stage) {
-    if (!bootArgStrEquals("cirrusphase", stage)) {
+    if (!bootArgStrEquals("-cirrusphase", stage)) {
         return false;
     }
     mDebugPhaseHalted = true;
@@ -1157,7 +1157,7 @@ size_t CirrusAudioFixup::detectConfiguredI2CAmplifiers() {
         cirrus::transport::I2CRegisterBus bus(mI2CController, {endpoint.i2cAddress, endpoint.tenBitAddress});
         cirrus::core::RegisterMap map(bus, *driver->format(cirrus::core::BusTransportType::I2C), false);
         // Without a reset line the amplifier can still hibernate. The identity read below reports any failure.
-        if (driver->prepareIdentity && !readOnly && !bootArgStrEquals("cirrusphase", "probe")) {
+        if (driver->prepareIdentity && !readOnly && !bootArgStrEquals("-cirrusphase", "probe")) {
             cirrus::diagnostics::publishIndexedNumber(*this, "I2C", i, "Identity_Prepare_Return", driver->prepareIdentity(map));
         }
         uint32_t id = 0;

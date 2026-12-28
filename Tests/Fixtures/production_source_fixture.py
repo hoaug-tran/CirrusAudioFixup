@@ -59,7 +59,6 @@ def source():
         + "\n"
         + driver.replace("CS35L41Driver::", "CirrusAudioFixup::")
         .replace("DriverRegisterIO", "ServiceRegisterIO")
-        .replace("parseBootArgument(", "PE_parse_boot_argn(")
     )
 
 

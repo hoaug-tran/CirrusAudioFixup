@@ -195,11 +195,6 @@ struct I2CPlatformResources : platform::BoardDiscoveryContext::GPIOAccess {
  }
 };
 }
-inline std::map<std::string,uint32_t> fixtureBootArguments;
-inline bool PE_parse_boot_argn(const char* key,void* out,int size){
- auto i=fixtureBootArguments.find(key);if(i==fixtureBootArguments.end()||size!=sizeof(uint32_t))return false;
- memcpy(out,&i->second,sizeof(uint32_t));return true;
-}
 struct Amp {
  bool present=false,initialized=false,playbackFaulted=false;uint32_t deviceId=0,revisionId=0;cirrus::diagnostics::DiagnosticState diagnostic{};
  char endpointLabel[16]{};const char* name=nullptr;uint8_t address=0;cirrus::core::AudioChannel channel{};
@@ -222,6 +217,7 @@ public:
  unsigned statsPublished=0;
  void publishStatistics(){++statsPublished;}
  bool bootArgEnabled(const char* k){return flags[k];}
+ bool parseBootArgument(const char*,void*,size_t){return false;}
  void setProperty(const char* k,bool value){numbers[k]=value;}
  const cirrus::platform::PlatformProfile* mPlatformProfile=cirrus::platform::findPlatformProfile("CSC3551");
  cirrus::platform::DiscoveredBoard* mDiscoveredBoard=nullptr;
@@ -830,7 +826,7 @@ int main(){
   for(unsigned mode=0;mode<3;++mode){
    CirrusAudioFixup sleeping;sleeping.mProvider=&i2cProvider;sleeping.mPlatformProfile=&i2cProfile;sleeping.mPlatformSubsystemId=0x12345678;sleeping.mPlatformAuthorized=true;
    if(mode==1)sleeping.flags["-cirrusro"]=true;
-   if(mode==2)sleeping.strFlags["cirrusphase"]="probe";
+   if(mode==2)sleeping.strFlags["-cirrusphase"]="probe";
    assert(sleeping.mDriverRegistry.add(sleepingDefinition)&&sleeping.detectConfiguredI2CAmplifiers()==1&&prepared==1);
    if(!mode){i2cResult=kIOReturnUnsupported;assert(sleeping.detectConfiguredI2CAmplifiers()==0);i2cResult=0;prepared=1;
     assert(!strcmp(sleeping.mAttachment.first.reason,"I2C_ADDRESSED_FUNCTION_UNSUPPORTED"));}
@@ -903,7 +899,7 @@ int main(){
  // Real setupCommunication + resolver: the captured nub starts unauthorized,
  // exposes a precise speaker gate, and never writes while discovery is blocked.
  for(int speaker:{-1,0,1,256}){
-  fixtureBootArguments.clear();cirrus::transport::fixtureSpeakerGPIO=speaker;
+  cirrus::transport::fixtureSpeakerGPIO=speaker;
   IOService nub;nub.path="IOService:/I2CD/SPKR";
   CirrusAudioFixup zen;zen.mProvider=&nub;
   zen.mPlatformProfile=cirrus::platform::findPlatformProfile("CSC3551");
@@ -925,7 +921,7 @@ int main(){
   assert(zen.strings["Cirrus_Platform_Discovery"]==reason);
   if(speaker!=1)assert(!strcmp(zen.mAttachment.first.reason,reason));
  }
- cirrus::transport::fixtureSpeakerGPIO=1;fixtureBootArguments.clear();
+ cirrus::transport::fixtureSpeakerGPIO=1;
  {
   struct ACPIBackedNub final : IOService {
    IOACPIPlatformDevice* acpi=nullptr;
@@ -979,13 +975,13 @@ int main(){
   assert(i2cSetup.resumeCommunication());
   assert(d3Acpi.ps0Called && d3Acpi.power==0 && i2cSetup.strings["Cirrus_Reset_Policy"]=="ACPI_GPIO_PREPARED");
   assert(i2cSetup.mPlatformAuthorized);
-  // Unauthorized wake or cirrusphase=probe must never pulse I2C GPIO reset.
+  // Unauthorized wake or -cirrusphase=probe must never pulse I2C GPIO reset.
   i2cSetup.strings.erase("Cirrus_Reset_Policy");
   i2cSetup.mPlatformAuthorized=false;
   assert(i2cSetup.resumeCommunication());
   assert(!i2cSetup.strings.count("Cirrus_Reset_Policy"));
   i2cSetup.mPlatformAuthorized=true;
-  i2cSetup.strFlags["cirrusphase"]="probe";
+  i2cSetup.strFlags["-cirrusphase"]="probe";
   assert(i2cSetup.resumeCommunication());
   assert(!i2cSetup.strings.count("Cirrus_Reset_Policy"));
   i2cSetup.strFlags.clear();

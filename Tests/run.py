@@ -26,6 +26,7 @@ suites = (
     "Platform/check_diagnostics",
     "Platform/check_boot_evidence",
     "Platform/check_attachment",
+    "Platform/check_boot_arguments",
     "Platform/check_acpi_evaluation",
     "Platform/check_acpi_boot_setup",
     "Platform/check_cs35l56_boot_replay",

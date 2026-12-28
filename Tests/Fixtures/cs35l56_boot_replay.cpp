@@ -170,6 +170,8 @@ struct CirrusAudioFixup : IOService {
         uint32_t deviceId = 0;
     } mAmplifiers[4];
     bool bootArgStrEquals(const char*, const char*) { return false; }
+    bool readBootArgument(const char*, char*, size_t) { return false; }
+    bool parseBootArgument(const char*, void*, size_t) { return false; }
     void recordTrace(int, uint8_t, bool, bool, uint32_t, uint32_t, IOReturn) {}
 
     bool mReadOnly = false, mAlternateHostAllowed = false, mTimerFired = false;

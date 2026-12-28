@@ -35,7 +35,6 @@ void IOFree(void*, size_t);
 #define IOLog(...) ((void)0)
 #define CIRRUS_LOG(...) ((void)0)
 #define CIRRUS_ERR(...) ((void)0)
-inline bool PE_parse_boot_argn(const char*, void*, size_t) { return false; }
 
 class KernelPatcher {
   public:

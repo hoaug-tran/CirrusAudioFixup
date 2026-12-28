@@ -59,7 +59,7 @@ Start with the Windows and Linux archives from that laptop. You need its subsyst
         --bin-l <left.bin> --bin-r <right.bin> --generic-speaker --validate-only
     ```
 
-    Run it again without `--validate-only` to write the files.
+    Run it again without `--validate-only` to write the files, then [update the firmware catalog](docs/firmware/README.md#update-the-catalog), which lists them.
 
 3. Check the board data in `Devices/Amplifiers/CS35L41/Board/` or `Devices/Amplifiers/CS35L56/Board/`. Add it if it is missing and name its source.
 4. Update the hardware catalog and check it:

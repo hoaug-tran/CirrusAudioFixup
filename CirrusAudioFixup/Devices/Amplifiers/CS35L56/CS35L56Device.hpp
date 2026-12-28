@@ -17,13 +17,14 @@ namespace cirrus::devices::amplifiers::cs35l56 {
         const char* name() const { return mName; }
         core::BusEndpoint endpoint() const { return mEndpoint; }
         const InstanceState& state() const { return mState; }
-        /* Waits for the firmware to boot before the identity is checked
+        /* Wakes the chip and waits for the firmware to boot before the identity is checked
          * @io Register access for the amplifier
          *
          * @return *kIOReturnSuccess* when a B0 part has booted, *kIOReturnUnsupported* for another
          * revision, *kIOReturnTimeout* if it did not boot in time, or the transfer error
          */
         static IOReturn prepareIdentity(core::RegisterIO& io) {
+            DSPControl::wake(io, support::delayUs);
             uint32_t revision = 0;
             if (!io.read(registers::kRegRevisionId, &revision)) {
                 return io.lastError() == kIOReturnSuccess ? kIOReturnError : io.lastError();

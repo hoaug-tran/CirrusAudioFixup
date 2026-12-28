@@ -76,6 +76,7 @@ struct DSPIO : core::RegisterIO {
   else if(reg==registers::kRegDspHaloState)*value=halo;
   else if(reg==registers::kRegDspPowerState)*value=power;
   else if(reg==registers::kRegTransducerState)*value=3;
+  else if(reg==registers::kRegIrqStatus)*value=0;
   else {assert(reg==registers::kRegDspVirtualMailbox1);*value=mailbox1;}
   return true;
  }
@@ -95,11 +96,13 @@ static uint32_t slept=0;
 static void delay(uint32_t us){assert(us==1000||us==250);slept+=us;}
 static void checkDSP(){
  DSPIO identity;assert(CS35L56Device::prepareIdentity(identity)==kIOReturnSuccess);
- assert(identity.addresses==std::vector<uint32_t>({4,0x28021e0})&&!identity.writes&&!identity.sequences);
+ assert(identity.addresses==std::vector<uint32_t>({0xe004,0xe004,4,0x28021e0})&&!identity.writes&&!identity.sequences);
  for(uint32_t revision:{0U,0xa0U,0xb2U,0xc0U,0xffffffffU}){DSPIO unsupported;unsupported.revision=revision;
-  assert(CS35L56Device::prepareIdentity(unsupported)==kIOReturnUnsupported&&unsupported.reads==1);}
- DSPIO failedRevision;failedRevision.failRead=1;
- assert(CS35L56Device::prepareIdentity(failedRevision)==-77&&failedRevision.reads==1);
+  assert(CS35L56Device::prepareIdentity(unsupported)==kIOReturnUnsupported&&unsupported.reads==3);}
+ // A hibernating chip does not answer the first read, which only wakes it.
+ DSPIO asleep;asleep.failRead=1;assert(CS35L56Device::prepareIdentity(asleep)==kIOReturnSuccess);
+ DSPIO failedRevision;failedRevision.failRead=3;
+ assert(CS35L56Device::prepareIdentity(failedRevision)==-77&&failedRevision.reads==3);
  DSPIO io;assert(DSPControl::resetSPI(io,delay));
  assert(io.sequences==1&&io.addresses==std::vector<uint32_t>({0x11024,0x28021e0}));
  assert(DSPControl::shutdown(io,delay)&&io.writes==1);

@@ -115,7 +115,7 @@ CPP = r"""
 #include <vector>
 #include "Devices/Amplifiers/CS35L41/Board/CS35L41BoardDiscovery.hpp"
 #include "Devices/Amplifiers/CS35L41/Resources/FirmwareData.hpp"
-#include "Devices/Amplifiers/CS35L41/Resources/FirmwareSelection.hpp"
+#include "Devices/Amplifiers/CS35L41/Resources/FirmwareResolver.hpp"
 #include "Devices/Amplifiers/CS35L56/Board/CS35L56BoardDiscovery.hpp"
 #include "Platform/Board/PlatformProfile.hpp"
 #include "Firmware/WMFW/WMFWParser.hpp"
@@ -138,7 +138,7 @@ struct GPIO:platform::BoardDiscoveryContext::GPIOAccess {
  bool reset(const char*,int32_t resource)override{++resets;lastResetResource=resource;return resetOk;}
 };
 bool available(uint16_t vendor,uint16_t device,uint32_t speaker){
- return l41::selectFirmwareResource(cs35l41Firmware,cs35l41FirmwareCount,vendor,device,speaker)!=nullptr;
+ return l41::resolveFirmwareResource(vendor,device,speaker,l41::registers::kRevisionB2)!=nullptr;
 }
 template<class Resource> void checkFirmware(const Resource& resource,bool oneFileForBothChannels=false){
  auto image=std::make_unique<FirmwareImage>();auto mapped=std::make_unique<MappedImage>();
@@ -405,7 +405,7 @@ int main(){
   struct AsusI2C { const char* name; uint16_t device; std::vector<uint32_t> validSpeakers; uint32_t invalidSpeaker; };
   const AsusI2C asusBoards[] = {
    {"ASUS ROG Strix G17 G713P / PR #22", 0x1d1f, {0, 1}, 2},
-   {"ASUS ROG Flow X13 GV302 / issue #26", 0x1533, {0}, 1},
+   {"ASUS ROG Flow X13 GV302 / issue #26", 0x1533, {0, 1}, 2},
   };
   for (const auto& b : asusBoards) {
    const auto* facts = l41::boardProperties(0x1043, b.device);
@@ -459,10 +459,21 @@ int main(){
    bool readResource(uint32_t, uint32_t, bool, uint32_t& v) override { v = 0; return true; }
   } staticGpio;
   const char* why = nullptr;
-  assert(!l41::resolveBoardConfiguration({{0x103c, 0x8a28, "CSC3551"}, i2c2, 2, emptyProps, &staticGpio}, available, why));
+  const auto noFirmware = [](uint16_t, uint16_t, uint32_t) { return false; };
+  assert(!l41::resolveBoardConfiguration({{0x103c, 0x8a28, "CSC3551"}, i2c2, 2, emptyProps, &staticGpio}, noFirmware, why));
   assert(!strcmp(why, "CS35L41_SPEAKER_TUNING_UNAVAILABLE"));
+  const std::unique_ptr<platform::DiscoveredBoard> fromCatalog(
+      l41::resolveBoardConfiguration({{0x103c, 0x8a28, "CSC3551"}, i2c2, 2, emptyProps, &staticGpio}, available, why));
+  assert(fromCatalog && fromCatalog->configuration.count == 2);
+  // One amplifier missing from the _CRS of a two-amplifier laptop, even with complete properties.
+  Properties oneAmp;
+  oneAmp.values = {{"cirrus,dev-index", {0x40}}, {"cirrus,speaker-position", {0}}, {"cirrus,boost-type", {0}},
+                   {"cirrus,gpio1-func", {0}}, {"cirrus,gpio2-func", {2}}, {"cirrus,boost-ind-nanohenry", {1000}},
+                   {"cirrus,boost-peak-milliamp", {4500}}, {"cirrus,boost-cap-microfarad", {24}}};
+  assert(!l41::resolveBoardConfiguration({{0x103c, 0x8a28, "CSC3551"}, i2c2, 1, oneAmp, &staticGpio}, available, why));
+  assert(!strcmp(why, "CS35L41_AMPLIFIER_COUNT_MISMATCH"));
   assert(!l41::resolveBoardConfiguration({{0x17aa, 0x38c7, "CSC3551"}, i2c2, 2, emptyProps, &staticGpio}, available, why));
-  assert(!strcmp(why, "CS35L41_PROPERTIES_INCOMPLETE:cirrus,dev-index"));
+  assert(!strcmp(why, "CS35L41_AMPLIFIER_COUNT_MISMATCH"));
  }
  // Reported G614JV identity/tuning gaps must remain unauthorized.
  Properties empty;core::BusEndpoint unknown[]={{core::BusTransportType::SPI,"controller",0,false,0,4000000,0},

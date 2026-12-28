@@ -148,16 +148,10 @@ namespace cirrus::transport::intel {
                 i += ACPIGPIOReference::kFields;
             }
             report("CS_INACTIVE_BEGIN");
-            for (size_t i = 0; i < mCount; ++i) {
-                if (mLines[i].gpio && (result = mLines[i].output.setActive(false)) != kIOReturnSuccess) {
-                    report("CS_INACTIVE_END", result);
-                    publishEvidence();
-                    return result;
-                }
-            }
-            report("CS_INACTIVE_END");
+            result = deselectAll();
+            report("CS_INACTIVE_END", result);
             publishEvidence();
-            return kIOReturnSuccess;
+            return result;
         }
         void publishEvidence() const {
             if (!mOwner) {
@@ -212,6 +206,24 @@ namespace cirrus::transport::intel {
                     continue;
                 }
                 const auto result = mLines[i].output.validate();
+                if (result != kIOReturnSuccess) {
+                    return result;
+                }
+            }
+            return kIOReturnSuccess;
+        }
+        /* Drives every GPIO chip select to its inactive level
+         *
+         * Only accesses registers, so the SPI transaction lock may be held.
+         *
+         * @return *kIOReturnSuccess* on success, or the first error
+         */
+        IOReturn deselectAll() {
+            for (size_t i = 0; i < mCount; ++i) {
+                if (!mLines[i].gpio) {
+                    continue;
+                }
+                const auto result = mLines[i].output.setActive(false);
                 if (result != kIOReturnSuccess) {
                     return result;
                 }
@@ -404,25 +416,23 @@ namespace cirrus::transport::intel {
         }
         /* Sets every pin of the prepared group to a logical level
          *
+         * A pin that fails does not keep the others from being driven, so that a reset is
+         * always released on the pins that still can be.
+         *
          * @return *kIOReturnSuccess* on success, *kIOReturnNotReady* without a group, or the first error
          */
         IOReturn writeGPIOGroup(bool logicalLevel) {
             if (!mGPIOCount) {
                 return kIOReturnNotReady;
             }
+            IOReturn result = kIOReturnSuccess;
             for (size_t i = 0; i < mGPIOCount; ++i) {
-                const auto result = mGPIO[i].output.validate();
-                if (result != kIOReturnSuccess) {
-                    return result;
+                const auto written = mGPIO[i].output.setActive(logicalLevel);
+                if (result == kIOReturnSuccess) {
+                    result = written;
                 }
             }
-            for (size_t i = 0; i < mGPIOCount; ++i) {
-                const auto result = mGPIO[i].output.setActive(logicalLevel);
-                if (result != kIOReturnSuccess) {
-                    return result;
-                }
-            }
-            return kIOReturnSuccess;
+            return result;
         }
         void shutdown() {
             clearGPIOGroup();

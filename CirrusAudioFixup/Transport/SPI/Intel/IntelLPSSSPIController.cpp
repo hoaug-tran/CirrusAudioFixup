@@ -953,8 +953,9 @@ namespace cirrus::transport::intel {
         IOLockLock(mLock);
         IOReturn result = restoreEngine();
 #if defined(KERNEL)
+        // The firmware can leave a chip select active, which would address two amplifiers at once.
         if (result == kIOReturnSuccess) {
-            result = mChipSelects.validateOutputs();
+            result = mChipSelects.deselectAll();
         }
         if (result != kIOReturnSuccess) {
             mEngine.markOffline();

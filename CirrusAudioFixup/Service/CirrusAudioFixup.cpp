@@ -121,13 +121,13 @@ bool CirrusAudioFixup::start(IOService* provider) {
         return false;
     }
     char requestedPhase[32]{};
-    if (PE_parse_boot_argn("-cirrusphase", requestedPhase, sizeof(requestedPhase))) {
+    if (PE_parse_boot_argn("cirrusphase", requestedPhase, sizeof(requestedPhase))) {
         requestedPhase[sizeof(requestedPhase) - 1] = 0;
         setProperty("Cirrus_Debug_Phase", requestedPhase);
         const bool valid = mDriverRegistry.acceptsDebugPhase(mPlatformProfile ? mPlatformProfile->acpiHid : nullptr, requestedPhase);
         if (!valid) {
             recordAttachmentFailure("DEBUG_POLICY", "INVALID_DEBUG_PHASE", kIOReturnBadArgument);
-            CIRRUS_ERR("Unsupported -cirrusphase=%s; initialization rejected", requestedPhase);
+            CIRRUS_ERR("Unsupported cirrusphase=%s; initialization rejected", requestedPhase);
             mProvider = nullptr;
             super::stop(provider);
             return false;
@@ -256,7 +256,7 @@ bool CirrusAudioFixup::finishStartup() {
     if (bootArgEnabled("-cirrusro")) {
         CIRRUS_LOG("CirrusAudioFixup starting in READ-ONLY PROBE mode");
         uint32_t delayMs = cirrus::service::kDefaultReadOnlyProbeDelayMs;
-        PE_parse_boot_argn("-cirrusdelay", &delayMs, sizeof(delayMs));
+        PE_parse_boot_argn("cirrusdelay", &delayMs, sizeof(delayMs));
         scheduleReadOnlyProbe(delayMs);
         publishDriverVerdict();
     } else {

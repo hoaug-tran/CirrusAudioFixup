@@ -16,8 +16,8 @@ The files are unmodified and licensed under [LICENSE.cirrus](../../LICENSE.cirru
 
 The firmware of the supported laptops is in `FirmwareData.inc` of each amplifier, and the catalog is in `FirmwareCatalog.inc`. Selection is in `FirmwareSelection.hpp` and `FirmwareResolver.hpp`, on top of the shared code in `CirrusAudioFixup/Firmware/FirmwareCatalog.hpp`.
 
-1. If a laptop has an entry for its speaker ID in `FirmwareData.inc`, that entry is used.
-2. Otherwise the catalog is used, if the wiring of the laptop comes from ACPI or from the board tables of the driver. The subsystem ID, chip revision and speaker ID must match exactly. Generic tuning is used only when the board has no speaker ID.
+1. If a laptop has an entry for its speaker ID in `FirmwareData.inc`, that entry is used. If its only entry there is generic tuning, that entry is used with any speaker ID.
+2. Otherwise the catalog is used, if the wiring of the laptop comes from ACPI or from the board tables of the driver. The subsystem ID, chip revision and speaker ID must match exactly. Generic tuning from the catalog is used only when the board has no speaker ID.
 3. Both channels need tuning and must use the same DSP program. Tuning for one amplifier is never combined with a less specific file. One file serves both channels only if `linux-firmware` has no separate ones.
 4. For the CS35L56, the program must also be one that a supported laptop already uses, in the same version.
 

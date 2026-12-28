@@ -77,7 +77,7 @@ On any other laptop, including those with four amplifiers, the driver leaves the
 | Other Cirrus amplifiers | Not supported, including CS35L45 and CS35L51 |
 | I2C | Through [VoodooI2C](docs/hardware/i2c_provider.md) with `VoodooI2CTransfer` |
 | Intel SPI | Built-in driver for LPSS controllers: SPT, BXT, CNL, TGL and MTL |
-| AMD SPI | Built-in driver for `AMDI0061`, `AMDI0062` and `AMDI0063` |
+| AMD SPI | Built-in driver for `AMDI0061`, `AMDI0062` and `AMDI0063`. It cannot drive the reset GPIO yet, which both amplifiers need on SPI, so they do not start |
 | SPI chip select | Native or GPIO, as described in ACPI |
 | Boost | Internal, or external with or without a switch. One amplifier may control the switch for both. The shared boost modes of the CS35L41 are not supported |
 | Number of amplifiers | Two, one for each channel. Laptops with four are not supported |
@@ -235,7 +235,7 @@ The working laptops need none of these with AppleHDA or SimpleHDA.
 | `-cirrusoff` | Keep the driver from attaching, to rule it out as the cause of a boot problem |
 | `-cirrusro` | Identify the amplifiers and read their registers without starting them. The speakers stay silent |
 | `-cirrusnodsp` | Play through the CS35L41 without its DSP, which also removes the DSP speaker protection |
-| `-cirrusphase` | Stop the startup after a named phase, for example `-cirrusphase=probe` |
+| `cirrusphase` | Stop the startup after a named phase, for example `cirrusphase=probe` |
 | `-cirrusnocal` | Ignore the factory calibration of a CS35L41 |
 
 The [boot argument reference](docs/diagnostics/boot_arguments.md) covers all of them, including speaker ID, manual calibration and register dumps.

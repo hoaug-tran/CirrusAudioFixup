@@ -71,6 +71,10 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         // The lower I2C address belongs to the first amplifier, whatever the order in the _CRS.
         const bool reversed = context.count == 2 && context.endpoints[1].i2cAddress < context.endpoints[0].i2cAddress;
         const auto* facts = boardProperties(context.identity.subsystemVendor, context.identity.subsystemDevice);
+        if (facts && facts->count != context.count) {
+            reason = "CS35L41_AMPLIFIER_COUNT_MISMATCH";
+            return nullptr;
+        }
         for (size_t fieldIndex = 0; fieldIndex < support::arraySize(required); ++fieldIndex) {
             const auto& field = required[fieldIndex];
             if (properties.array(field.name, field.values, context.count)) {
@@ -84,8 +88,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             if (fieldIndex >= kFirstBoostField && external && !properties.contains(field.name)) {
                 continue;
             }
-            if (properties.contains(field.name) || !facts || facts->count != context.count ||
-                context.endpoints[0].transport != core::BusTransportType::I2C) {
+            if (properties.contains(field.name) || !facts || context.endpoints[0].transport != core::BusTransportType::I2C) {
                 reason = field.failure;
                 return nullptr;
             }

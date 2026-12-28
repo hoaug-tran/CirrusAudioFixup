@@ -181,6 +181,11 @@ int main(){
   auto* board=resolveBoardConfiguration(c,reason);assert(board&&board->configuration.permits(c.identity));
   assert(board->configuration.amplifiers[0].channelIndex==1&&board->configuration.amplifiers[1].channelIndex==0);
   assert(board->configuration.amplifiers[0].endpoint.controllerPath!=endpoints[0].controllerPath);delete board;
+  // The position in cirrus,dev-index selects the channel, not the chip select.
+  std::swap(props.indices[0],props.indices[1]);
+  board=resolveBoardConfiguration(c,reason);
+  assert(board&&board->configuration.amplifiers[0].channelIndex==0&&board->configuration.amplifiers[1].channelIndex==1);delete board;
+  std::swap(props.indices[0],props.indices[1]);
   gpio.speaker[1]=1;assert(!resolveBoardConfiguration(c,reason));gpio.speaker[0]=1;delete (board=resolveBoardConfiguration(c,reason));assert(board);
   gpio.speaker[0]=gpio.speaker[1]=0;props.boost[0]=1;assert(!resolveBoardConfiguration(c,reason));props.boost[0]=0;
   props.indices[1]=0;assert(!resolveBoardConfiguration(c,reason));props.indices[1]=1;

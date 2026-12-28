@@ -356,11 +356,11 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         }
 
         uint32_t resistance = 0;
-        if (!source && (parseBootArgument(isRight ? "-cirruscalr0r" : "-cirruscalr0l", &resistance, sizeof(resistance)) ||
-                        parseBootArgument("-cirruscalr0", &resistance, sizeof(resistance)))) {
+        if (!source && (parseBootArgument(isRight ? "cirruscalr0r" : "cirruscalr0l", &resistance, sizeof(resistance)) ||
+                        parseBootArgument("cirruscalr0", &resistance, sizeof(resistance)))) {
             calibration = {0, resistance, firmware::EFICalibration::kStatusValid};
-            parseBootArgument("-cirruscalstatus", &calibration.status, sizeof(calibration.status));
-            const bool hasAmbient = parseBootArgument("-cirruscalambient", &calibration.ambient, sizeof(calibration.ambient));
+            parseBootArgument("cirruscalstatus", &calibration.status, sizeof(calibration.status));
+            const bool hasAmbient = parseBootArgument("cirruscalambient", &calibration.ambient, sizeof(calibration.ambient));
             // The limits match the field widths of an EFI calibration record.
             if (!hasAmbient || !resistance || resistance > UINT16_MAX || calibration.status > UINT8_MAX || calibration.ambient < INT8_MIN ||
                 calibration.ambient > INT8_MAX) {
@@ -577,7 +577,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
             }
         }
         uint32_t explicitIdentity = 0;
-        if (parseBootArgument("-cirrusssid", &explicitIdentity, sizeof(explicitIdentity))) {
+        if (parseBootArgument("cirrusssid", &explicitIdentity, sizeof(explicitIdentity))) {
             ssid = explicitIdentity;
             CIRRUS_LOG("Explicit firmware SSID override: 0x%08X", ssid);
         }
@@ -587,8 +587,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
     void CS35L41Driver::reportMissingFirmware(AmplifierState& amp, uint32_t ssid, uint32_t speakerId) {
         const bool speakerUnknown = speakerId == UINT32_MAX;
         if (speakerUnknown) {
-            CIRRUS_ERR("Speaker identity unknown on %s; specific tuning requires verified speaker ID (-cirrusspkidl/-cirrusspkidr or "
-                       "-cirrusspkid)",
+            CIRRUS_ERR("Speaker identity unknown on %s; specific tuning requires verified speaker ID (cirrusspkidl/cirrusspkidr or "
+                       "cirrusspkid)",
                        amp.name);
         }
         CIRRUS_ERR("No firmware resource matched Subsystem ID 0x%08X (spkid=%u) on %s", ssid, speakerId, amp.name);
@@ -629,8 +629,8 @@ namespace cirrus::devices::amplifiers::cs35l41 {
         // Unknown stays UINT32_MAX. Speaker 0 is a real identity, so it cannot be the default.
         uint32_t speakerId = amp.firmwareSpeakerId;
         const bool isRight = amp.channel == core::AudioChannel::Right;
-        const bool sharedOverride = parseBootArgument("-cirrusspkid", &speakerId, sizeof(speakerId));
-        const bool channelOverride = parseBootArgument(isRight ? "-cirrusspkidr" : "-cirrusspkidl", &speakerId, sizeof(speakerId));
+        const bool sharedOverride = parseBootArgument("cirrusspkid", &speakerId, sizeof(speakerId));
+        const bool channelOverride = parseBootArgument(isRight ? "cirrusspkidr" : "cirrusspkidl", &speakerId, sizeof(speakerId));
         const bool explicitSpeaker = sharedOverride || channelOverride;
         if (explicitSpeaker && speakerId > kMaximumSpeakerId) {
             publish(amp, kFirmwareStatusProperty, "INVALID_SPEAKER_ID_OVERRIDE");

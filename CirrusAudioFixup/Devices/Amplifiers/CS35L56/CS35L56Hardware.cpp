@@ -12,12 +12,7 @@ namespace cirrus::devices::amplifiers::cs35l56 {
             return kIOReturnSuccess;
         }
         mHost.setDiagnosticStage(diagnostics::STAGE_OTP_BOOT);
-        // Linux auto-wake: the first read can fail while the control port wakes.
-        uint32_t ignored = 0;
-        mContext.io.read(kRegIrqStatus, &ignored);
-        delayUs(kWakeHoldTimeUs);
-        mContext.io.read(kRegIrqStatus, &ignored);
-        delayUs(kControlPortReadyUs);
+        DSPControl::wake(mContext.io, delayUs);
         if (!DSPControl::waitForBoot(mContext.io, delayUs)) {
             return transferFailure(diagnostics::DIAG_DSP_BOOT, kRegDspHaloState);
         }

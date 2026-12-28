@@ -515,8 +515,9 @@ int main(){
  assert(!customSPI.resetCalled);
  customSPI.mPlatformAuthorized=true;customSPI.resetCalled=false;
  assert(customSPI.resumeCommunication() && customSPI.resetCalled);
- customSPI.resetCalled=false;customSPI.resetOK=false;
- assert(!customSPI.resumeCommunication() && customSPI.resetCalled);
+ // A failed reset powers the controllers down again, because the next sleep is skipped.
+ customSPI.resetCalled=false;customSPI.resetOK=false;const auto suspendsBeforeReset=nativeSuspends;
+ assert(!customSPI.resumeCommunication() && customSPI.resetCalled && nativeSuspends==suspendsBeforeReset+2);
  customSPI.resetOK=true;
  // Two controllers share one wake budget. A late second slot must not start a new 30 s wait.
  customSPI.suspendCommunication();customSPI.resetCalled=false;delayNativePower=true;
@@ -823,6 +824,18 @@ int main(){
   CirrusAudioFixup readyI2C;readyI2C.mProvider=&i2cProvider;readyI2C.mPlatformProfile=&i2cProfile;readyI2C.mPlatformSubsystemId=0x12345678;readyI2C.setProperty("Cirrus_CPU_Vendor",cpu);
   assert(readyI2C.mDriverRegistry.add(i2cDefinition));assert(readyI2C.setupCommunication(&i2cProvider) && readyI2C.detectConfiguredI2CAmplifiers()==1 && readyI2C.statsPublished==1 && readyI2C.bindAmplifierDrivers());
   assert(readyI2C.mAmplifierManager.bringUp()==0 && readyI2C.mAmplifierManager.startPlayback()==0);readyI2C.teardownCommunication();
+  // The identity is prepared before it is read, except in the modes that must not touch the amplifier.
+  static unsigned prepared;prepared=0;auto sleepingDefinition=i2cDefinition;
+  sleepingDefinition.prepareIdentity=[](cirrus::core::RegisterIO&)->IOReturn{++prepared;return kIOReturnTimeout;};
+  for(unsigned mode=0;mode<3;++mode){
+   CirrusAudioFixup sleeping;sleeping.mProvider=&i2cProvider;sleeping.mPlatformProfile=&i2cProfile;sleeping.mPlatformSubsystemId=0x12345678;sleeping.mPlatformAuthorized=true;
+   if(mode==1)sleeping.flags["-cirrusro"]=true;
+   if(mode==2)sleeping.strFlags["cirrusphase"]="probe";
+   assert(sleeping.mDriverRegistry.add(sleepingDefinition)&&sleeping.detectConfiguredI2CAmplifiers()==1&&prepared==1);
+   if(!mode){i2cResult=kIOReturnUnsupported;assert(sleeping.detectConfiguredI2CAmplifiers()==0);i2cResult=0;prepared=1;
+    assert(!strcmp(sleeping.mAttachment.first.reason,"I2C_ADDRESSED_FUNCTION_UNSUPPORTED"));}
+   sleeping.teardownCommunication();
+  }
   CirrusAudioFixup unsupportedI2C;unsupportedI2C.mProvider=&i2cProvider;unsupportedI2C.mPlatformProfile=&i2cProfile;unsupportedI2C.mPlatformSubsystemId=0x12345678;
   assert(unsupportedI2C.mDriverRegistry.add(i2cDefinition));i2cProvider.addressedABI=false;auto readsBefore=i2cReads.size();auto i2cWritesBefore=i2cWrites.size();
   assert(unsupportedI2C.detectConfiguredI2CAmplifiers()==0 && i2cReads.size()==readsBefore && i2cWrites.size()==i2cWritesBefore);
@@ -966,13 +979,13 @@ int main(){
   assert(i2cSetup.resumeCommunication());
   assert(d3Acpi.ps0Called && d3Acpi.power==0 && i2cSetup.strings["Cirrus_Reset_Policy"]=="ACPI_GPIO_PREPARED");
   assert(i2cSetup.mPlatformAuthorized);
-  // Unauthorized wake or -cirrusphase=probe must never pulse I2C GPIO reset.
+  // Unauthorized wake or cirrusphase=probe must never pulse I2C GPIO reset.
   i2cSetup.strings.erase("Cirrus_Reset_Policy");
   i2cSetup.mPlatformAuthorized=false;
   assert(i2cSetup.resumeCommunication());
   assert(!i2cSetup.strings.count("Cirrus_Reset_Policy"));
   i2cSetup.mPlatformAuthorized=true;
-  i2cSetup.strFlags["-cirrusphase"]="probe";
+  i2cSetup.strFlags["cirrusphase"]="probe";
   assert(i2cSetup.resumeCommunication());
   assert(!i2cSetup.strings.count("Cirrus_Reset_Policy"));
   i2cSetup.strFlags.clear();

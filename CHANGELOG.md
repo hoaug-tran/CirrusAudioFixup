@@ -7,10 +7,31 @@
 - Changed the license from the CirrusAudioFixup non-commercial license to [GPL-2.0-only](https://github.com/hoaug-tran/CirrusAudioFixup/blob/main/LICENSE), because parts of the driver are adapted from Linux. Versions up to 1.2.2 keep the old license, and the Cirrus Logic firmware keeps its own.
 - Added the license file to the kext.
 
+### CS35L41
+
+- Fixed the driver starting a single amplifier on laptops known to have two. It now reports `CS35L41_AMPLIFIER_COUNT_MISMATCH` and leaves the amplifier off.
+
+### CS35L56
+
+- Fixed swapped left and right speakers on SPI laptops whose ACPI tables list the amplifiers in the opposite order.
+- Fixed I2C amplifiers that could be missed at startup because they were still hibernating.
+
 ### Platform
 
+- Changed the boot arguments that take a value: they no longer start with a dash, for example `cirrusspkid=1` instead of `-cirrusspkid=1`. macOS read the old form as `1` whatever the value was, including the speaker resistance and temperature. This affects `cirruscalr0`, `cirruscalr0l`, `cirruscalr0r`, `cirruscalambient`, `cirruscalstatus`, `cirrusspkid`, `cirrusspkidl`, `cirrusspkidr`, `cirrusssid`, `cirrusphase` and `cirrusdelay`.
 - Added `Cirrus_Runtime_Suspend_Skipped_Power_Lost`, which shows that the SPI controller was already off when the amplifiers had to be stopped for sleep.
 - Fixed waking from sleep taking longer than macOS allows on laptops whose amplifiers use more than one SPI controller. All controllers now share one 30-second limit.
+- Fixed an Intel GPIO chip select staying active after sleep, which could address both amplifiers at once.
+- Fixed one locked reset pin keeping the other amplifier in reset.
+- Fixed the SPI controller staying powered during the next sleep if resetting the amplifiers failed after waking.
+- Fixed the speakers staying on when another HDA driver stops reporting its output or engine state.
+- Fixed a VoodooI2C build without the required function being reported as a failed transfer.
+
+### Tools and CI
+
+- Fixed `compare_macos_evidence.py` leaving out sleep, wake and HDA driver status, and accepting a build whose UUID contradicts its manifest.
+- Fixed `onboard_board.py` suggesting speaker ID 0 for every CS35L56 tuning.
+- Fixed the Windows collector losing `status.json` when it reaches its size limit.
 
 ## [1.2.2] - 2026-12-25
 

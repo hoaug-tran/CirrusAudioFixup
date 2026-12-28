@@ -431,17 +431,30 @@ int main() {
         sel.properties["IOAudioControlValue"]=new OSNumber(0x6864706E);
         regSync->refreshRoute(); regSync->checkForWork();
         assert(deliveries==3 && !delivered.speakers && delivered.engineRunning);
+        // Properties that disappear make the state unknown until they return.
+        selector(sel,0x6F757470,0x6973706B);
+        regSync->refreshRoute(); regSync->checkForWork();
+        assert(deliveries==4 && delivered.speakers && delivered.engineRunning);
+        sel.properties.erase("IOAudioControlValue");
+        regSync->refreshRoute(); regSync->checkForWork();
+        assert(deliveries==5 && !delivered.routeKnown && !delivered.speakers && delivered.engineRunning);
+        selector(sel,0x6F757470,0x6973706B); eng.properties.erase("IOAudioEngineState");
+        regSync->refreshRoute(); regSync->checkForWork();
+        assert(deliveries==6 && delivered.routeKnown && delivered.speakers && !delivered.engineKnown && !delivered.engineRunning);
+        baseState(&eng,1);
+        regSync->refreshRoute(); regSync->checkForWork();
+        assert(deliveries==7 && delivered.speakers && delivered.engineRunning);
         // Inactive bound engine must unbind and fail closed, then rebind to a replacement engine.
         eng.inactive=true;
         regSync->refreshRoute(); regSync->checkForWork();
-        assert(deliveries==4 && !delivered.routeKnown && !delivered.engineRunning);
+        assert(deliveries==8 && !delivered.routeKnown && !delivered.engineRunning);
         hdau.children.clear();
         IOService eng2,sel2;
         child(eng2,hdau,"HDAUniversalEngine","IOAudioEngine"); child(sel2,eng2,"IOAudioSelectorControl");
         selector(sel2,0x6F757470,0x6973706B);
         baseState(&eng2,1);
         regSync->refreshRoute(); regSync->checkForWork();
-        assert(deliveries==5 && delivered.routeKnown && delivered.speakers && delivered.engineRunning);
+        assert(deliveries==9 && delivered.routeKnown && delivered.speakers && delivered.engineRunning);
         regSync->free(); delete regSync;
         assert(pci.refs==1 && eng.refs==1 && sel.refs==1 && eng2.refs==1 && sel2.refs==1);
 

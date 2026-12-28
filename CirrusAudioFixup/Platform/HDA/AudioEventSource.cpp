@@ -538,15 +538,15 @@ void CirrusAudioEventSource::syncBoundEngineFromRegistry() {
     IOLockLock(mMailboxLock);
     if (mAttached && mEngine == engine && mState.requiresRegistryPoll) {
         auto next = mState;
-        if (hasSelectorValue) {
+        // A property that disappeared makes the state unknown, which mutes the speakers.
+        if (!dedicated && selector) {
             bool isSpeaker = false;
-            next.routeKnown = true;
-            next.speakers = cirrus::platform::hda::selectorMatchesOutputRoute(driver, selectorValue, isSpeaker) && isSpeaker;
+            next.routeKnown = hasSelectorValue;
+            next.speakers =
+                hasSelectorValue && cirrus::platform::hda::selectorMatchesOutputRoute(driver, selectorValue, isSpeaker) && isSpeaker;
         }
-        if (hasEngineState) {
-            next.engineKnown = true;
-            next.engineRunning = engineState == cirrus::platform::hda::kEngineRunning;
-        }
+        next.engineKnown = hasEngineState;
+        next.engineRunning = hasEngineState && engineState == cirrus::platform::hda::kEngineRunning;
         if (!cirrus::platform::hda::sameObservation(next, mState)) {
             next.generation = mState.generation + 1;
             mState = next;

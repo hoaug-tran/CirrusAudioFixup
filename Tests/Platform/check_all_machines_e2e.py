@@ -171,6 +171,12 @@ struct VirtualCS35L41 final : core::RegisterIO {
         regs[kRegIrq1RawStatus3] = kMaskPllLock;
         regs[kRegDieStatus1] = uint32_t(siliconUid & 0xFFFFFFFFULL);
         regs[kRegDieStatus2] = uint32_t(siliconUid >> 32);
+        // The last field of otp_map_2 in Linux cs35l41-lib.c is the UID, 56 bits from bit 712.
+        // Unpacking the OTP overwrites the die status registers with it.
+        for (unsigned i = 0; i < 7; ++i) {
+            const unsigned octet = 712 / 8 + i;
+            dspMem[kRegOtpMemory + (octet / 4) * 4 + 3 - octet % 4] = uint8_t(siliconUid >> (8 * i));
+        }
         regs[kRegDsp1SystemId] = 0x001A00D6;
         regs[kRegDsp1SystemVersion] = 0x00010000;
         regs[kRegDsp1SystemCoreId] = 0x00000001;
@@ -675,7 +681,7 @@ static void runCS35L41Machine(const CS35L41Machine& m, const platform::Amplifier
 
     // 2. Setup unique silicon UIDs + EFI calibration (test both UID match AND swapped-channel index fallback!)
     const uint64_t uidEp0 = 0x0011223344550000ULL | uint64_t(m.device);
-    const uint64_t uidEp1 = 0x0011223344551000ULL | uint64_t(m.device);
+    const uint64_t uidEp1 = 0x0011223344560000ULL | uint64_t(m.device);
     const uint16_t r0Left = 0x16A0, r0Right = 0x17B0;
     const int8_t ambLeft = 24, ambRight = 26;
 
@@ -684,7 +690,7 @@ static void runCS35L41Machine(const CS35L41Machine& m, const platform::Amplifier
     const bool swappedChannels = (m.ch0 == 1 && m.ch1 == 0);
     std::vector<uint8_t> calBytes = swappedChannels
                                         ? buildEfiCalibration(0, r0Left, ambLeft, 0, r0Right, ambRight)
-                                        : buildEfiCalibration(uidEp0, r0Left, ambLeft, uidEp1, r0Right, ambRight);
+                                        : buildEfiCalibration(uidEp1, r0Right, ambRight, uidEp0, r0Left, ambLeft);
     IORegistryEntry optionsEntry;
     OSData calDataObj;
     calDataObj.bytes = calBytes;
@@ -1052,7 +1058,7 @@ static void runCS35L56Machine(const CS35L56Machine& m, const platform::Amplifier
     const uint64_t uid0 = 0x0022334455660001ULL | (uint64_t(m.device) << 8);
     const uint64_t uid1 = 0x0022334455660002ULL | (uint64_t(m.device) << 8);
     const uint16_t r0Left = 0x1520, r0Right = 0x1640;
-    std::vector<uint8_t> calBytes = buildEfiCalibration(uid0, r0Left, 23, uid1, r0Right, 25);
+    std::vector<uint8_t> calBytes = buildEfiCalibration(uid1, r0Right, 25, uid0, r0Left, 23);
     IORegistryEntry optionsEntry;
     OSData calDataObj;
     calDataObj.bytes = calBytes;
@@ -1295,7 +1301,8 @@ int main() {
     }
 
     checkRejectedBoards();
-    printf("PASS ALL 16 MACHINES (19 CS35L41 variants + 3 CS35L56) FULL STEREO DSP E2E REPLAY\n");
+    printf("PASS %zu CS35L41 and %zu CS35L56 variants: stereo DSP replay\n", support::arraySize(cs35l41Machines),
+           support::arraySize(cs35l56Machines));
     return 0;
 }
 """

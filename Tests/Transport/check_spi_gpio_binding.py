@@ -57,7 +57,7 @@ int main(){
   gpio.values["_PSC"]=number(0);
   assert(selects.bind(&spi,&owner)==kIOReturnBadArgument);
   assert(selects.select(1)->setActive(true)==0&&mem->r[pad/4]==0x84000200);
-  assert(selects.select(1)->setActive(false)==0);gpio.values["_PSC"]=number(3);assert(selects.validate()==kIOReturnNotReady);
+  assert(selects.deselectAll()==0&&mem->r[pad/4]==0x84000201);gpio.values["_PSC"]=number(3);assert(selects.validate()==kIOReturnNotReady);
   gpio.values["_PSC"]=number(0);assert(selects.validate()==0);}
  assert(!gpio.opened&&gpio.opens==1&&gpio.closes==1&&gpio.refs==1&&mem->refs==1&&dsd->refs==1&&amp.refs==1);
  // Issue #5: an unmodified, supported GPIO HID needs no synthetic _DSD.
@@ -99,6 +99,16 @@ int main(){
   assert(owner.numbers["Cirrus_SPI_GPIO_Group_0_Logical1_Readback"]==0x44000201);
   assert(mem->r[pad/4]==0x84000201);
   selects.shutdown();assert(selects.writeGPIOGroup(false)==kIOReturnNotReady);}
+ // A pin that locks during the pulse must not keep the other one in reset.
+ auto* pairTuples=OSDynamicCast(OSArray,OSDynamicCast(OSArray,ampEntries->getObject(1))->getObject(1));
+ auto pairCrs=resetCrs;pairCrs.resize(pairCrs.size()-2);auto pairResource=crs;pairResource.resize(pairResource.size()-2);pairResource[23]=9;
+ pairCrs.insert(pairCrs.end(),pairResource.begin(),pairResource.end());pairCrs.insert(pairCrs.end(),{0x79,0});
+ amp.values["_CRS"]=make<OSData>(pairCrs);pairTuples->v[5]=number(2);mem->r[(resetPad+16)/4]=0x44000201;
+ {IntelSPIChipSelects selects;assert(selects.bind(&spi,&owner)==0&&selects.prepareGPIOGroup(&amp,"reset-gpios")==0);
+  assert(owner.numbers["Cirrus_SPI_GPIO_Group_Unique_Pins"]==2&&selects.writeGPIOGroup(false)==0);
+  mem->r[0x114/4]=1U<<8;assert(selects.writeGPIOGroup(true)==kIOReturnNotPermitted);
+  assert(mem->r[resetPad/4]==0x44000200&&mem->r[(resetPad+16)/4]==0x44000201);}
+ mem->r[0x114/4]=0;mem->r[resetPad/4]=0x44000201;amp.values["_CRS"]=make<OSData>(resetCrs);
  // Reject reset/CS aliases before writing; a locked shared reset must not be
  // bypassed. A failure preparing the second tuple cannot drive the first.
  auto* groupTuples=OSDynamicCast(OSArray,OSDynamicCast(OSArray,ampEntries->getObject(1))->getObject(1));

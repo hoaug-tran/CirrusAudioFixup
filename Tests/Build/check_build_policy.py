@@ -95,13 +95,25 @@ boot_reference = (ROOT / "docs/diagnostics/boot_arguments.md").read_text(
     encoding="utf-8"
 )
 source_flags = set(re.findall(r'"(-cirrus[a-z0-9]+)"', driver))
-documented_flags = set(
+# XNU reads an argument with a leading dash as a switch and ignores its value.
+source_values = set(
     re.findall(
-        r"^- `(-cirrus[a-z0-9]+)(?:=[^`]*)?`", boot_reference, re.M
+        r'"(cirrus(?:cal[a-z0-9]+|ssid|spkid[lr]?|phase|delay))"', driver
     )
 )
+for call in re.findall(r"(?:PE_parse_boot_argn|parseBootArgument|bootArgStrEquals)\(([^,]+),", driver):
+    assert '"-' not in call, f"Value argument with a leading dash: {call}"
+documented_flags = set(
+    re.findall(
+        r"^- `(-cirrus[a-z0-9]+)`", boot_reference, re.M
+    )
+)
+documented_values = set(re.findall(r"^- `(cirrus[a-z0-9]+)=[^`]+`", boot_reference, re.M))
 assert source_flags == documented_flags, (
     f"Boot-argument reference differs: {source_flags ^ documented_flags}"
+)
+assert source_values == documented_values, (
+    f"Boot-argument reference differs: {source_values ^ documented_values}"
 )
 assert '"-cirrusprobe"' not in driver and "CirrusBootArgParsed" not in driver
 assert "os_log" not in readme and "100% Working" not in readme

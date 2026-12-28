@@ -97,6 +97,17 @@ namespace cirrus::devices::amplifiers::cs35l56 {
             return poll(io, registers::kRegDspHaloState, registers::kHaloStateBooted, registers::kHaloStateLast,
                         registers::kHaloStateTimeoutUs, registers::kHaloStatePollUs, delayUs, true);
         }
+        /* Wakes a hibernating chip
+         *
+         * The reads can fail while the control port wakes, so their results are ignored.
+         */
+        static void wake(core::RegisterIO& io, void (*delayUs)(uint32_t)) {
+            uint32_t ignored = 0;
+            io.read(registers::kRegIrqStatus, &ignored);
+            delayUs(registers::kWakeHoldTimeUs);
+            io.read(registers::kRegIrqStatus, &ignored);
+            delayUs(registers::kControlPortReadyUs);
+        }
         /* Resets the chip and waits until the firmware has booted again
          *
          * The bus is held from the reset command to the end of the restart delay, because other

@@ -102,7 +102,7 @@ namespace cirrus::devices::amplifiers::cs35l41 {
 
     void CS35L41Driver::dumpAllRegisters(AmplifierState& amp) {
         // Reading all registers is slow. Do it only for debug builds, read-only mode and the probe stage.
-        if (!gCirrusDebug && !bootArgEnabled("-cirrusro") && !bootArgStrEquals("-cirrusphase", "probe")) {
+        if (!gCirrusDebug && !bootArgEnabled("-cirrusro") && !bootArgStrEquals("cirrusphase", "probe")) {
             return;
         }
         bool compact = bootArgEnabled("-cirruscompact");

@@ -58,7 +58,7 @@ namespace cirrus::transport::intel {
                 value = nowNs >= bootReadyAtNs ? 0x35a56 : 0;
             } else if (reg == 4) {
                 value = 0xb0;
-            } else {
+            } else if (reg != 0xe004) {
                 assert(reg == 0x28021e0);
                 value = nowNs >= bootReadyAtNs ? 2 : 0;
             }

@@ -143,8 +143,8 @@ namespace cirrus::devices::amplifiers::cs35l56 {
                 return false;
             }
             used[cs] = true;
-            // Chip select 0 is the left and 1 the right channel.
-            if (!board.bind(i, endpoint, uint8_t(cs), speaker)) {
+            // The position in cirrus,dev-index selects the channel, the left one first.
+            if (!board.bind(i, endpoint, uint8_t(property), speaker)) {
                 return false;
             }
         }

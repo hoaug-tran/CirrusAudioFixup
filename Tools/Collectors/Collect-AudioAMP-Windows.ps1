@@ -53,7 +53,8 @@ function Write-Evidence([string]$Relative, $Data, [int]$FileCap = 524288) {
         if ($existing.Attributes -band [IO.FileAttributes]::ReparsePoint) { Mark $Relative 'SKIPPED' 'Refusing symlink target'; return $false }
         $prior = $existing.Length
     }
-    if ($script:Used - $prior + $bytes.Length -gt $script:Budget) { Mark $Relative 'SKIPPED' 'Total size limit'; return $false }
+    # status.json explains what is missing, so it is written even when the budget is used up.
+    if ($Relative -ne 'status.json' -and $script:Used - $prior + $bytes.Length -gt $script:Budget) { Mark $Relative 'SKIPPED' 'Total size limit'; return $false }
     [IO.File]::WriteAllBytes($target,$bytes); $script:Used = $script:Used - $prior + $bytes.Length
     return $true
 }

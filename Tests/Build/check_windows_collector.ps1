@@ -163,6 +163,10 @@ UNRELATED_GPU
     Write-Sha256Sums
     $sums2 = [IO.File]::ReadAllText((Join-Path $ampRoot 'SHA256SUMS'))
     Assert ($sums2 -ne $sums1 -and $sums2 -match '  status\.json' -and $sums2 -notmatch 'SHA256SUMS') 'Recomputed SHA256SUMS did not update after status.json rewrite'
+    $script:Budget = $script:Used
+    Assert (-not (Write-Evidence 'extra.txt' 'bad' 1024)) 'Budget overrun accepted'
+    Assert (Write-Evidence 'status.json' @($script:Status.ToArray()) 131072) 'status.json lost when the budget is used up'
+    $script:Budget = 1MB
     Assert (-not (Write-Evidence (Join-Path '..' 'escape.txt') 'bad' 1024)) 'Path traversal in Write-Evidence accepted'
     $utf16Inf = Join-Path $temp 'oem-utf16.inf'
     "[Version]`r`nClass=Extension`r`n[Models]`r`n%D%=Inst,ACPI\CSC3551`r`n" | Set-Content -LiteralPath $utf16Inf -Encoding Unicode

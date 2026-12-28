@@ -119,6 +119,14 @@ def verify_onboarding_tool():
         assert manifest["board_properties"]["boost_type"] == "internal"
         assert len(manifest["import_commands"]) == 2
 
+        # A CS35L56 board without a speaker ID
+        target = Path(td) / "stage_390b"
+        subprocess.run(
+            [sys.executable, tool, "--stage", "17AA:390B", "--out-dir", str(target)], cwd=ROOT, check=True
+        )
+        commands = json.loads((target / "staging_manifest.json").read_text(encoding="utf-8"))["import_commands"]
+        assert len(commands) == 1 and "--generic-speaker" in commands[0]
+
         # Four amplifiers, and an unknown bus
         for rejected in ("17AA:38C7", "103C:8BE9"):
             res = subprocess.run(

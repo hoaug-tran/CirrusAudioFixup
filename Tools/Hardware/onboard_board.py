@@ -116,33 +116,28 @@ def build_import_commands(entry: dict) -> list[str]:
     wmfw = Path(wmfw_list[0]).name
     bins = [f for f in files if f.lower().endswith(".bin")]
     cmds: list[str] = []
-    if entry["family"] == "CS35L41":
-        groups: dict[int | None, dict[str, str]] = {}
-        for p in bins:
-            name = Path(p).name
-            low = name.lower()
-            sm = re.search(r"-spkid(\d+)", low)
-            sk = int(sm.group(1)) if sm else None
-            grp = groups.setdefault(sk, {})
-            if low.endswith("-l0.bin") or low.endswith("-l.bin"):
-                grp["l"] = name
-            elif low.endswith("-r0.bin") or low.endswith("-r.bin"):
-                grp["r"] = name
-        for sk in sorted(groups, key=lambda k: (-1 if k is None else k)):
-            grp = groups[sk]
-            if "l" in grp and "r" in grp:
-                spk_flag = "--generic-speaker" if sk is None else f"--spkid {sk}"
-                cmds.append(
-                    f"python3 Tools/Firmware/import_firmware.py --ssid {ssid_hex} --codec cs35l41 "
-                    f"{spk_flag} --wmfw firmware/{wmfw} --bin-l firmware/{grp['l']} --bin-r firmware/{grp['r']}"
-                )
-    else:
-        amp1 = next((Path(p).name for p in bins if "amp1" in p.lower()), None)
-        amp2 = next((Path(p).name for p in bins if "amp2" in p.lower()), None)
-        if amp1 and amp2:
+    left, right = (
+        (("-l0.bin", "-l.bin"), ("-r0.bin", "-r.bin"))
+        if entry["family"] == "CS35L41"
+        else (("-amp1.bin",), ("-amp2.bin",))
+    )
+    groups: dict[int | None, dict[str, str]] = {}
+    for p in bins:
+        name = Path(p).name
+        low = name.lower()
+        sm = re.search(r"-spkid(\d+)", low)
+        grp = groups.setdefault(int(sm.group(1)) if sm else None, {})
+        if low.endswith(left):
+            grp["l"] = name
+        elif low.endswith(right):
+            grp["r"] = name
+    for sk in sorted(groups, key=lambda k: (-1 if k is None else k)):
+        grp = groups[sk]
+        if "l" in grp and "r" in grp:
+            spk_flag = "--generic-speaker" if sk is None else f"--spkid {sk}"
             cmds.append(
-                f"python3 Tools/Firmware/import_firmware.py --ssid {ssid_hex} --codec cs35l56 "
-                f"--spkid 0 --wmfw firmware/{wmfw} --bin-l firmware/{amp1} --bin-r firmware/{amp2}"
+                f"python3 Tools/Firmware/import_firmware.py --ssid {ssid_hex} --codec {entry['family'].lower()} "
+                f"{spk_flag} --wmfw firmware/{wmfw} --bin-l firmware/{grp['l']} --bin-r firmware/{grp['r']}"
             )
     return cmds
 

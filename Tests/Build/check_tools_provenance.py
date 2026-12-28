@@ -202,7 +202,17 @@ with tempfile.TemporaryDirectory(prefix="cirrus-provenance-") as directory:
             "Cirrus_SPI_PMCSR": 18446744073172681430,
         },
         "IORegistryEntryChildren": [
-            {"IOObjectClass": "CirrusAudioFixup", "Cirrus_Driver_Verdict": "READ_ONLY"}
+            {
+                "IOObjectClass": "CirrusAudioFixup",
+                "Cirrus_Driver_Verdict": "READ_ONLY",
+                "Cirrus_PM_Registration_Return": 0,
+                "Cirrus_Runtime_Suspend_Return": 0,
+                "Cirrus_Runtime_Resume_Return": 0,
+                "Cirrus_SPI_Wake_Return": 0,
+                "Cirrus_SPI_Status": "SUSPENDED",
+                "Cirrus_Communication_Status": "SUSPENDED",
+                "Cirrus_Audio_Driver": "AppleHDA",
+            }
         ],
     }
     files = {
@@ -216,6 +226,12 @@ with tempfile.TemporaryDirectory(prefix="cirrus-provenance-") as directory:
     assert result["provenance"]["loaded_vs_supplied"] == "mismatch"
     assert result["provenance"]["loaded_source_commit"] is None
     assert len(result["live_services"]) == 1
+    summarized = {key for group in result["live_services"][0].values() for key in group}
+    assert summarized == {
+        key
+        for key in root_node["IORegistryEntryChildren"][0]
+        if key.startswith("Cirrus")
+    }
     files["services-xml.txt"] = plistlib.dumps(root_node)
     assert (
         compare.parse_archive(archive(files))["root_failure"] == result["root_failure"]
@@ -246,6 +262,17 @@ with tempfile.TemporaryDirectory(prefix="cirrus-provenance-") as directory:
         == "match"
     )
     files["binary-uuid.txt"] = saved_uuid
+    # A UUID conflict counts even without a hash of the binary.
+    saved_sha = files.pop("binary-sha256.txt")
+    manifest = files["build-manifest.plist"]
+    files["build-manifest.plist"] = plistlib.dumps(
+        dict(plistlib.loads(manifest), binary_uuid=stale)
+    )
+    result = compare.parse_archive(archive(files))
+    assert result["provenance"]["manifest_vs_supplied"] == "mismatch"
+    assert result["provenance"]["loaded_source_commit"] is None
+    files["build-manifest.plist"] = manifest
+    files["binary-sha256.txt"] = saved_sha
     files["binary-sha256.txt"] = "d" * 64 + "  replaced/binary"
     result = compare.parse_archive(archive(files))
     assert result["provenance"]["manifest_vs_supplied"] == "mismatch"

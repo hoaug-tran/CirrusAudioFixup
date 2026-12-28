@@ -36,6 +36,6 @@ The result is `AUDIO_AMP_LINUX_*.tar.gz` in your home directory.
 - `--output <folder>` changes the destination.
 - `--no-acpi` leaves out the ACPI tables.
 - `--max-mb <8-128>` limits the size of the collected data. The default is 24 MiB.
-- `--trace-seconds <0-15>` records amplifier register traffic while audio is playing. It is off by default.
+- `--trace-seconds <0-15>` records register, I2C, SPI and audio events while audio is playing. It covers all devices, not only the amplifiers, so review the file before you share it. It is off by default.
 
 Both collectors list anything missing or skipped in `status.json`.

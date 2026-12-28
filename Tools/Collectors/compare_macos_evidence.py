@@ -161,14 +161,14 @@ def parse_archive(path):
             )
         }
         patterns = dict(
-            first_failure=r"First|Failure|Error|Verdict|Runtime_Stage|Boot_Event|Boot_Checkpoint|Diagnostic_Schema",
-            pm=r"Power|PMCSR|Capability|Wait",
+            first_failure=r"First|Failure|Error|Verdict|Attach_|Runtime_Stage|Boot_Event|Boot_Checkpoint|Diagnostic_Schema",
+            pm=r"Power|PMCSR|Capability|Wait|PM_|Suspend|Resume|Wake",
             reset=r"Reset|GPIO_Group",
-            spi=r"Transaction|Transfer|FirstFrame|_ID_|SPI_MMIO|SPI_Engine|SPI_CS",
+            spi=r"Transaction|Transfer|FirstFrame|_ID_|SPI_MMIO|SPI_Engine|SPI_CS|SPI_Status|Communication_Status",
             id=r"DeviceID|Revision|REVID|Speaker|Discovery|Authorized|Detected|Candidate",
             firmware=r"Firmware|Tuning|Calibration|WMFW|Coeff",
             dsp=r"DSP|HALO",
-            hda=r"HDA|Stream|Audio_Event",
+            hda=r"HDA|Stream|Audio_Event|Audio_Driver|Route",
         )
         for key, value in properties.items():
             if not key.startswith("Cirrus"):
@@ -220,13 +220,19 @@ def parse_archive(path):
         if isinstance(raw_manifest_sha, str) and raw_manifest_sha.strip()
         else None
     )
+    # One contradiction is enough for a mismatch, even if other evidence is missing.
     manifest_state = (
-        "unknown"
-        if not manifest_uuid or not manifest_sha or not supplied_sha
+        "mismatch"
+        if any(
+            declared and supplied and declared != supplied
+            for declared, supplied in (
+                (manifest_uuid, supplied_uuid),
+                (manifest_sha, supplied_sha),
+            )
+        )
         else "match"
-        if (not supplied_uuid or manifest_uuid == supplied_uuid)
-        and manifest_sha == supplied_sha
-        else "mismatch"
+        if manifest_uuid and manifest_sha and supplied_sha
+        else "unknown"
     )
     loaded_manifest = (
         "unknown"

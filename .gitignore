@@ -24,3 +24,27 @@ __pycache__/
 /CirrusAudioFixup-*.zip
 /dist/
 /SHA256SUMS
+
+# AI assistants
+AGENTS.md
+AGENTS.override.md
+CLAUDE.md
+CLAUDE.local.md
+GEMINI.md
+.claude/
+.codex/
+.agents/
+.cursor/
+.cursorrules
+.cursorignore
+.windsurf/
+.windsurfrules
+.clinerules
+.roo/
+.gemini/
+.aider*
+.continue/
+.mcp.json
+.mcp-trash/
+.github/copilot-instructions.md
+graphify-out/

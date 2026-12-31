@@ -606,6 +606,7 @@ struct CS35L41Machine {
     uint32_t ch1;
     bool distinctLR;
     bool sharedSwitch{false}; // only the second amplifier controls the switch of the external boost
+    bool provideEfiCalibration{true};
 };
 
 static bool cs35l41ResourceCheck(uint16_t v, uint16_t d, uint32_t spk) {
@@ -693,12 +694,16 @@ static void runCS35L41Machine(const CS35L41Machine& m, const platform::Amplifier
                                         : buildEfiCalibration(uidEp1, r0Right, ambRight, uidEp0, r0Left, ambLeft);
     IORegistryEntry optionsEntry;
     OSData calDataObj;
-    calDataObj.bytes = calBytes;
-    optionsEntry.properties["1f81d000-0000-0000-0000-000000000000:CirrusSmartAmpCalibrationData"] = &calDataObj;
-    // Also populate canonical Cirrus EFI GUID key used by copyEFICalibrationProperty.
-    optionsEntry.properties["c0466c49-003b-4c5b-999d-d1f3a60e2a89:CirrusSmartAmpCalibrationData"] = &calDataObj;
-    optionsEntry.properties["CirrusSmartAmpCalibrationData"] = &calDataObj;
-    fixtureOptions = &optionsEntry;
+    if (m.provideEfiCalibration) {
+        calDataObj.bytes = calBytes;
+        optionsEntry.properties["1f81d000-0000-0000-0000-000000000000:CirrusSmartAmpCalibrationData"] = &calDataObj;
+        // Also populate canonical Cirrus EFI GUID key used by copyEFICalibrationProperty.
+        optionsEntry.properties["c0466c49-003b-4c5b-999d-d1f3a60e2a89:CirrusSmartAmpCalibrationData"] = &calDataObj;
+        optionsEntry.properties["CirrusSmartAmpCalibrationData"] = &calDataObj;
+        fixtureOptions = &optionsEntry;
+    } else {
+        fixtureOptions = nullptr;
+    }
 
     // Provide codec subsystem ID via fixtureCodecs (exercising SSID quirk for 17AA:3864 -> 17AA:386F too!)
     IOService codec;
@@ -764,15 +769,25 @@ static void runCS35L41Machine(const CS35L41Machine& m, const platform::Amplifier
         assert(std::string(rep.readyVerdict) == "READY_DSP");
     }
 
-    // Verify exact channel calibration landed on the logical Left/Right amplifier!
+    // Verify exact channel calibration landed on the logical Left/Right amplifier,
+    // or that absent EFI calibration reports NOT_AVAILABLE without blocking DSP boot.
     auto& leftChip = (m.ch0 == 0) ? chip0 : chip1;
     auto& rightChip = (m.ch0 == 0) ? chip1 : chip0;
-    assert(leftChip.regs[leftChip.calRAddr] == r0Left);
-    assert(rightChip.regs[rightChip.calRAddr] == r0Right);
-    assert(leftChip.regs[leftChip.calAmbientAddr] == uint32_t(ambLeft));
-    assert(rightChip.regs[rightChip.calAmbientAddr] == uint32_t(ambRight));
-    assert(leftChip.regs[leftChip.calChecksumAddr] == r0Left + 1);
-    assert(rightChip.regs[rightChip.calChecksumAddr] == r0Right + 1);
+    if (m.provideEfiCalibration) {
+        assert(leftChip.regs[leftChip.calRAddr] == r0Left);
+        assert(rightChip.regs[rightChip.calRAddr] == r0Right);
+        assert(leftChip.regs[leftChip.calAmbientAddr] == uint32_t(ambLeft));
+        assert(rightChip.regs[rightChip.calAmbientAddr] == uint32_t(ambRight));
+        assert(leftChip.regs[leftChip.calChecksumAddr] == r0Left + 1);
+        assert(rightChip.regs[rightChip.calChecksumAddr] == r0Right + 1);
+    } else {
+        auto& leftHost = (m.ch0 == 0) ? host0 : host1;
+        auto& rightHost = (m.ch0 == 0) ? host1 : host0;
+        assert(leftHost.textProps["Cirrus_Calibration_Status_left"] == "NOT_AVAILABLE");
+        assert(rightHost.textProps["Cirrus_Calibration_Status_right"] == "NOT_AVAILABLE");
+        assert(!leftChip.writtenRegs.count(leftChip.calRAddr));
+        assert(!rightChip.writtenRegs.count(rightChip.calRAddr));
+    }
 
     // Verify distinct L/R coefficients were uploaded when the board ships distinct L/R BINs!
     if (m.distinctLR) {
@@ -1004,9 +1019,10 @@ static void runCS35L41Machine(const CS35L41Machine& m, const platform::Amplifier
     fixtureCodecs.clear();
     fixtureOptions = nullptr;
     assert(fixtureLiveAllocations == 0);
-    printf("PASS CS35L41 E2E: %s (%04X:%04X %s spkid=%s)\n", m.label, m.vendor, m.device,
+    printf("PASS CS35L41 E2E: %s (%04X:%04X %s spkid=%s cal=%s)\n", m.label, m.vendor, m.device,
            m.bus == core::BusTransportType::SPI ? "SPI" : "I2C",
-           m.speakerId == UINT32_MAX ? "generic" : (m.speakerId == 0 ? "0" : "1"));
+           m.speakerId == UINT32_MAX ? "generic" : (m.speakerId == 0 ? "0" : "1"),
+           m.provideEfiCalibration ? "efi" : "none");
     fflush(stdout);
 }
 
@@ -1281,6 +1297,11 @@ int main() {
          l41::BoostTopology::ExternalWithSwitch, 0, 1, 0, true},
         {"Lenovo ThinkBook 16P G5 IRX (SSID quirk 3D3B->38F9)", 0x17AA, 0x3D3B, 0x38F9, "CSC3551", core::BusTransportType::I2C, 0x40, 0x41,
          1, false, true, false, l41::BoostTopology::ExternalWithSwitch, 0, 1, 0, true},
+        // 14. Lenovo ThinkBook 16p G4 IRH (17AA:38A9, I2C 0x40/0x41, spkid 0, external boost with switch, with & without EFI calibration)
+        {"Lenovo ThinkBook 16p G4 IRH (EFI calibration)", 0x17AA, 0x38A9, 0x38A9, "CSC3551", core::BusTransportType::I2C, 0x40, 0x41, 0,
+         false, true, false, l41::BoostTopology::ExternalWithSwitch, 0, 0, 1, true, false, true},
+        {"Lenovo ThinkBook 16p G4 IRH (no EFI calibration)", 0x17AA, 0x38A9, 0x38A9, "CSC3551", core::BusTransportType::I2C, 0x40, 0x41, 0,
+         false, true, false, l41::BoostTopology::ExternalWithSwitch, 0, 0, 1, true, false, false},
     };
 
     for (const auto& machine : cs35l41Machines) {
